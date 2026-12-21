@@ -91,6 +91,15 @@ interface BudgetBatch {
   fileName: string;
   totalRows: number;
   totalAllocatedAmount: number;
+  items?: {
+    costCenterId: string;
+    costCenterCode: string;
+    costCenterName: string;
+    budgetType: "CAPEX" | "OPEX";
+    itemName?: string;
+    annualBudget: number;
+    allocatedBudget: number;
+  }[];
   status: string;
   rejectReason: string | null;
   createdAt: string;
@@ -258,7 +267,8 @@ export function BudgetingConsole() {
   const [impRowErrors, setImpRowErrors] = useState<ImportRowError[]>([]);
   const [impFormError, setImpFormError] = useState<string | null>(null);
   const [impSubmitting, setImpSubmitting] = useState(false);
-  const [impCcFilter, setImpCcFilter] = useState<"ALL" | "ACTIVE" | "INACTIVE">("ALL");
+  const [impTypeFilter, setImpTypeFilter] = useState<"ALL" | "CAPEX" | "OPEX">("ALL");
+  const [budgetDetailTarget, setBudgetDetailTarget] = useState<BudgetAllocation | null>(null);
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
@@ -313,6 +323,7 @@ export function BudgetingConsole() {
         setAddModalOpen(false);
         setImportCcModalOpen(false);
         setImpModalOpen(false);
+        setBudgetDetailTarget(null);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -1629,44 +1640,50 @@ export function BudgetingConsole() {
         </div>
       )}
 
-      {/* TAB 4: IMPORT DATA ANGGARAN (1x Import merangkap seluruh unit / Cost Center Aktif) */}
+      {/* TAB 4: IMPORT DATA ANGGARAN (Tabel Data Anggaran berdasarkan Cost Center mengikuti kolom Template Excel + Detail) */}
       {activeTab === "imports" && (
         <div className="space-y-6">
-          {/* Daftar Cost Center (tanpa kolom Aksi; CC Rejected tidak ditampilkan) */}
           {(() => {
-            const activeCcs = data.costCenters.filter(
-              (c) => c.approvalStatus === "ACTIVE" && c.isActive,
-            );
-            const inactiveCcs = data.costCenters.filter(
-              (c) => !(c.approvalStatus === "ACTIVE" && c.isActive),
-            );
-            const filteredCcs =
-              impCcFilter === "ACTIVE"
-                ? activeCcs
-                : impCcFilter === "INACTIVE"
-                  ? inactiveCcs
-                  : data.costCenters;
-
             const availableYears = Array.from(
               new Set([impYear, new Date().getFullYear(), ...data.budgetAllocations.map((a) => a.fiscalYear)]),
             ).sort((a, b) => b - a);
 
-            const allocByKey = new Map<string, BudgetAllocation>();
-            for (const a of data.budgetAllocations) {
-              if (a.fiscalYear === impYear) {
-                allocByKey.set(`${a.costCenterId}::${a.budgetType}`, a);
+            // Kumpulkan nama pos anggaran dari batch import yang disetujui untuk tahun terpilih
+            const importItemsByKey = new Map<
+              string,
+              { itemName: string; allocatedBudget: number; fileName: string }[]
+            >();
+            for (const b of data.budgetImportBatches) {
+              if (b.status !== "APPROVED" || b.fiscalYear !== impYear || !b.items) continue;
+              for (const it of b.items) {
+                const key = `${it.costCenterId}::${it.budgetType}`;
+                const list = importItemsByKey.get(key) ?? [];
+                list.push({
+                  itemName: it.itemName?.trim() || `Alokasi ${it.budgetType}`,
+                  allocatedBudget: it.allocatedBudget,
+                  fileName: b.fileName,
+                });
+                importItemsByKey.set(key, list);
               }
             }
+
+            const yearAllocs = data.budgetAllocations.filter((a) => a.fiscalYear === impYear);
+            const capexCount = yearAllocs.filter((a) => a.budgetType === "CAPEX").length;
+            const opexCount = yearAllocs.filter((a) => a.budgetType === "OPEX").length;
+            const filteredAllocs =
+              impTypeFilter === "ALL"
+                ? yearAllocs
+                : yearAllocs.filter((a) => a.budgetType === impTypeFilter);
 
             return (
               <section className="rounded-[6px] border border-border bg-panel">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
                   <div>
                     <h2 className="text-base font-semibold text-ink">
-                      Daftar Cost Center &amp; Sisa Anggaran Real-Time ({impYear})
+                      Data Anggaran per Cost Center ({impYear})
                     </h2>
                     <p className="text-xs text-ink-secondary">
-                      Menampilkan sisa anggaran aktual (Alokasi - Realisasi - Hold) per Cost Center. Gunakan tombol <strong className="text-ink">&quot;Import Data Anggaran&quot;</strong> di kanan atas sejajar tab untuk mengunggah anggaran seluruh unit sekaligus.
+                      Menampilkan data anggaran aktif sesuai format template Excel beserta sisa anggaran real-time. Klik <strong className="text-ink">&quot;Lihat Detail&quot;</strong> untuk rincian alokasi, hold, dan mutasi.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -1687,36 +1704,36 @@ export function BudgetingConsole() {
                     </select>
                     <button
                       type="button"
-                      onClick={() => setImpCcFilter("ALL")}
+                      onClick={() => setImpTypeFilter("ALL")}
                       className={`h-7 rounded-[5px] border px-2.5 font-semibold ${
-                        impCcFilter === "ALL"
+                        impTypeFilter === "ALL"
                           ? "border-brand bg-brand-subtle text-brand"
                           : "border-border bg-panel text-ink-secondary hover:bg-subtle"
                       }`}
                     >
-                      Semua ({data.costCenters.length})
+                      Semua ({yearAllocs.length})
                     </button>
                     <button
                       type="button"
-                      onClick={() => setImpCcFilter("ACTIVE")}
+                      onClick={() => setImpTypeFilter("CAPEX")}
                       className={`h-7 rounded-[5px] border px-2.5 font-semibold ${
-                        impCcFilter === "ACTIVE"
-                          ? "border-success bg-success-bg text-success"
+                        impTypeFilter === "CAPEX"
+                          ? "border-brand bg-brand-subtle text-brand"
                           : "border-border bg-panel text-ink-secondary hover:bg-subtle"
                       }`}
                     >
-                      Aktif ({activeCcs.length})
+                      CapEx ({capexCount})
                     </button>
                     <button
                       type="button"
-                      onClick={() => setImpCcFilter("INACTIVE")}
+                      onClick={() => setImpTypeFilter("OPEX")}
                       className={`h-7 rounded-[5px] border px-2.5 font-semibold ${
-                        impCcFilter === "INACTIVE"
-                          ? "border-warning bg-warning-bg text-warning"
+                        impTypeFilter === "OPEX"
+                          ? "border-brand bg-brand-subtle text-brand"
                           : "border-border bg-panel text-ink-secondary hover:bg-subtle"
                       }`}
                     >
-                      Belum Aktif ({inactiveCcs.length})
+                      OpEx ({opexCount})
                     </button>
                   </div>
                 </div>
@@ -1725,90 +1742,68 @@ export function BudgetingConsole() {
                     <thead>
                       <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
                         <th className="px-4 py-2.5">Kode CC</th>
-                        <th className="px-4 py-2.5">Nama (Path Penuh)</th>
-                        <th className="px-4 py-2.5">Level</th>
-                        <th className="px-4 py-2.5">Status Cost Center</th>
-                        <th className="px-4 py-2.5 text-right">Sisa Anggaran CapEx</th>
-                        <th className="px-4 py-2.5 text-right">Sisa Anggaran OpEx</th>
+                        <th className="px-4 py-2.5">Nama Unit</th>
+                        <th className="px-4 py-2.5">Tipe Anggaran</th>
+                        <th className="px-4 py-2.5">Nama Anggaran</th>
+                        <th className="px-4 py-2.5 text-right">Nominal / Sisa Anggaran</th>
+                        <th className="px-4 py-2.5 text-right">Detail</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                      {filteredCcs.length === 0 ? (
+                      {filteredAllocs.length === 0 ? (
                         <tr>
                           <td colSpan={6} className="px-4 py-8 text-center text-ink-secondary">
-                            Tidak ada Cost Center pada filter ini.
+                            Belum ada data anggaran aktif untuk tahun {impYear}. Gunakan tombol &quot;Import Data Anggaran&quot; di kanan atas.
                           </td>
                         </tr>
                       ) : (
-                        filteredCcs.map((cc) => {
-                          const capex = allocByKey.get(`${cc.id}::CAPEX`);
-                          const opex = allocByKey.get(`${cc.id}::OPEX`);
-                          const capexRem = capex
-                            ? capex.allocatedAmount - capex.realizedAmount - capex.heldAmount
-                            : null;
-                          const opexRem = opex
-                            ? opex.allocatedAmount - opex.realizedAmount - opex.heldAmount
-                            : null;
+                        filteredAllocs.map((alloc) => {
+                          const cc = ccMap.get(alloc.costCenterId);
+                          const remaining =
+                            alloc.allocatedAmount - alloc.realizedAmount - alloc.heldAmount;
+                          const matchedItems =
+                            importItemsByKey.get(`${alloc.costCenterId}::${alloc.budgetType}`) ?? [];
+                          const namaAnggaranSummary =
+                            matchedItems.length > 0
+                              ? matchedItems.map((m) => m.itemName).join(", ")
+                              : `Anggaran ${alloc.budgetType} ${alloc.fiscalYear}`;
 
                           return (
-                            <tr key={cc.id}>
+                            <tr key={alloc.id} className="hover:bg-subtle/40">
                               <td className="px-4 py-2.5 font-mono font-semibold text-ink whitespace-nowrap">
-                                {cc.code}
+                                {cc?.code ?? "-"}
                               </td>
-                              <td className="px-4 py-2.5 font-medium text-ink">{cc.name}</td>
-                              <td className="px-4 py-2.5 text-ink-secondary whitespace-nowrap">
-                                {LEVEL_BADGE[cc.levelType]}
+                              <td className="px-4 py-2.5 font-medium text-ink">
+                                {cc?.name ?? "-"}
                               </td>
                               <td className="px-4 py-2.5 whitespace-nowrap">
-                                {cc.approvalStatus === "PENDING_APPROVAL" ? (
-                                  <span className="inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 font-semibold text-warning">
-                                    Menunggu Approval
-                                  </span>
-                                ) : cc.isActive ? (
-                                  <span className="inline-flex rounded-[4px] bg-success-bg px-2 py-0.5 font-semibold text-success">
-                                    Aktif
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex rounded-[4px] bg-danger-bg px-2 py-0.5 font-semibold text-danger">
-                                    Nonaktif
-                                  </span>
-                                )}
+                                <span className="inline-flex rounded-[4px] bg-brand-subtle px-2 py-0.5 font-mono font-semibold text-brand">
+                                  {alloc.budgetType}
+                                </span>
+                              </td>
+                              <td className="px-4 py-2.5 text-ink-secondary max-w-[240px] truncate" title={namaAnggaranSummary}>
+                                {namaAnggaranSummary}
                               </td>
                               <td className="px-4 py-2.5 text-right whitespace-nowrap">
-                                {capex && capexRem !== null ? (
-                                  <div>
-                                    <p
-                                      className={`font-mono font-semibold tabular-nums-strict ${
-                                        capexRem > 0 ? "text-success" : "text-danger"
-                                      }`}
-                                    >
-                                      {formatIDR(capexRem)}
-                                    </p>
-                                    <p className="font-mono text-[10px] text-ink-muted tabular-nums-strict">
-                                      Alokasi: {formatIDR(capex.allocatedAmount)} · Hold: {formatIDR(capex.heldAmount)}
-                                    </p>
-                                  </div>
-                                ) : (
-                                  <span className="text-ink-muted">-</span>
-                                )}
+                                <p
+                                  className={`font-mono font-semibold tabular-nums-strict ${
+                                    remaining > 0 ? "text-success" : "text-danger"
+                                  }`}
+                                >
+                                  Sisa: {formatIDR(remaining)}
+                                </p>
+                                <p className="font-mono text-[10px] text-ink-muted tabular-nums-strict">
+                                  Total: {formatIDR(alloc.allocatedAmount)} · Hold: {formatIDR(alloc.heldAmount)}
+                                </p>
                               </td>
                               <td className="px-4 py-2.5 text-right whitespace-nowrap">
-                                {opex && opexRem !== null ? (
-                                  <div>
-                                    <p
-                                      className={`font-mono font-semibold tabular-nums-strict ${
-                                        opexRem > 0 ? "text-success" : "text-danger"
-                                      }`}
-                                    >
-                                      {formatIDR(opexRem)}
-                                    </p>
-                                    <p className="font-mono text-[10px] text-ink-muted tabular-nums-strict">
-                                      Alokasi: {formatIDR(opex.allocatedAmount)} · Hold: {formatIDR(opex.heldAmount)}
-                                    </p>
-                                  </div>
-                                ) : (
-                                  <span className="text-ink-muted">-</span>
-                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => setBudgetDetailTarget(alloc)}
+                                  className="inline-flex h-7 items-center rounded-[5px] border border-brand bg-brand-subtle px-2.5 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg"
+                                >
+                                  Lihat Detail
+                                </button>
                               </td>
                             </tr>
                           );
@@ -3043,6 +3038,199 @@ export function BudgetingConsole() {
           </div>
         </div>
       )}
+
+      {/* MODAL DETAIL ANGGARAN PER COST CENTER */}
+      {budgetDetailTarget && (() => {
+        const cc = ccMap.get(budgetDetailTarget.costCenterId);
+        const remaining =
+          budgetDetailTarget.allocatedAmount -
+          budgetDetailTarget.realizedAmount -
+          budgetDetailTarget.heldAmount;
+        const relatedImportItems = data.budgetImportBatches
+          .filter(
+            (b) => b.status === "APPROVED" && b.fiscalYear === budgetDetailTarget.fiscalYear && b.items,
+          )
+          .flatMap((b) =>
+            (b.items ?? [])
+              .filter(
+                (it) =>
+                  it.costCenterId === budgetDetailTarget.costCenterId &&
+                  it.budgetType === budgetDetailTarget.budgetType,
+              )
+              .map((it) => ({
+                itemName: it.itemName?.trim() || `Alokasi ${it.budgetType}`,
+                allocatedBudget: it.allocatedBudget,
+                fileName: b.fileName,
+              })),
+          );
+        const relatedPlans = data.budgetPlans.filter(
+          (p) =>
+            p.costCenterId === budgetDetailTarget.costCenterId &&
+            p.budgetType === budgetDetailTarget.budgetType &&
+            p.plannedYear === budgetDetailTarget.fiscalYear,
+        );
+
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Detail Anggaran Cost Center"
+          >
+            <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[8px] border border-border bg-panel p-6 shadow-lg">
+              <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
+                <div>
+                  <p className="font-mono text-xs font-semibold text-brand">
+                    {cc?.code ?? "-"} · {budgetDetailTarget.budgetType} · Tahun {budgetDetailTarget.fiscalYear}
+                  </p>
+                  <h2 className="mt-0.5 text-base font-semibold text-ink">
+                    Detail Anggaran: {cc?.name ?? "-"}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setBudgetDetailTarget(null)}
+                  aria-label="Tutup modal detail anggaran"
+                  className="rounded-[4px] p-1 text-ink-secondary hover:bg-subtle"
+                >
+                  <X size={18} aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="mt-4 space-y-5">
+                <BudgetUtilizationMeter
+                  label={`Utilisasi Anggaran ${budgetDetailTarget.budgetType} ${budgetDetailTarget.fiscalYear}`}
+                  limitAmount={budgetDetailTarget.allocatedAmount}
+                  baseUsedAmount={budgetDetailTarget.realizedAmount}
+                  heldAmount={budgetDetailTarget.heldAmount}
+                  baseLabel="Realisasi"
+                  heldLabel="Budget Hold Aktif"
+                  limitLabel="Total Alokasi"
+                />
+
+                <dl className="divide-y divide-border rounded-[6px] border border-border bg-subtle/40 px-4 text-xs">
+                  <div className="flex items-center justify-between py-2.5">
+                    <dt className="text-ink-secondary">Anggaran Tahunan</dt>
+                    <dd className="font-mono font-semibold text-ink tabular-nums-strict">
+                      {formatIDR(budgetDetailTarget.annualAmount)}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between py-2.5">
+                    <dt className="text-ink-secondary">Alokasi Anggaran Aktif</dt>
+                    <dd className="font-mono font-semibold text-ink tabular-nums-strict">
+                      {formatIDR(budgetDetailTarget.allocatedAmount)}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between py-2.5">
+                    <dt className="text-ink-secondary">Realisasi</dt>
+                    <dd className="font-mono text-ink-secondary tabular-nums-strict">
+                      {formatIDR(budgetDetailTarget.realizedAmount)}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between py-2.5">
+                    <dt className="text-ink-secondary">Total Budget Hold Aktif</dt>
+                    <dd className="font-mono font-semibold text-warning tabular-nums-strict">
+                      {formatIDR(budgetDetailTarget.heldAmount)}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between py-3">
+                    <dt className="font-semibold text-ink">Sisa Anggaran Real-Time</dt>
+                    <dd
+                      className={`font-mono text-base font-semibold tabular-nums-strict ${
+                        remaining > 0 ? "text-success" : "text-danger"
+                      }`}
+                    >
+                      {formatIDR(remaining)}
+                    </dd>
+                  </div>
+                </dl>
+
+                {relatedImportItems.length > 0 && (
+                  <div>
+                    <h3 className="mb-2 text-xs font-semibold text-ink">
+                      Rincian Pos Anggaran (Hasil Import Disetujui)
+                    </h3>
+                    <div className="overflow-x-auto rounded-[6px] border border-border">
+                      <table className="w-full border-collapse text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                            <th className="px-3 py-2">Nama Anggaran</th>
+                            <th className="px-3 py-2">Sumber File</th>
+                            <th className="px-3 py-2 text-right">Nominal</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          {relatedImportItems.map((it, idx) => (
+                            <tr key={idx}>
+                              <td className="px-3 py-2 font-medium text-ink">{it.itemName}</td>
+                              <td className="px-3 py-2 font-mono text-[11px] text-ink-muted">
+                                {it.fileName}
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict">
+                                {formatIDR(it.allocatedBudget)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <h3 className="mb-2 text-xs font-semibold text-ink">
+                    Daftar Pengajuan Budget Hold ({relatedPlans.length})
+                  </h3>
+                  {relatedPlans.length === 0 ? (
+                    <p className="rounded-[6px] border border-border bg-subtle/40 px-3 py-3 text-xs text-ink-muted">
+                      Belum ada pengajuan Budget Hold pada Cost Center dan tipe anggaran ini.
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto rounded-[6px] border border-border">
+                      <table className="w-full border-collapse text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                            <th className="px-3 py-2">Kode</th>
+                            <th className="px-3 py-2">Judul Rencana Belanja</th>
+                            <th className="px-3 py-2">Status</th>
+                            <th className="px-3 py-2 text-right">Nominal</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          {relatedPlans.map((p) => (
+                            <tr key={p.id}>
+                              <td className="px-3 py-2 font-mono font-semibold text-brand whitespace-nowrap">
+                                {p.planCode}
+                              </td>
+                              <td className="px-3 py-2 text-ink">{p.title}</td>
+                              <td className="px-3 py-2 whitespace-nowrap text-ink-secondary">
+                                {p.status}
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict whitespace-nowrap">
+                                {formatIDR(p.estimatedAmount)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex justify-end border-t border-border pt-3">
+                  <button
+                    type="button"
+                    onClick={() => setBudgetDetailTarget(null)}
+                    className="h-9 rounded-[6px] border border-border-strong bg-panel px-4 text-xs font-medium text-ink hover:bg-subtle"
+                  >
+                    Tutup
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
