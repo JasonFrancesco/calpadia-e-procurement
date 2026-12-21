@@ -105,12 +105,26 @@ export async function GET() {
     }));
 
   const maxUploadMb = Math.min(5, getParamInt(data, "max_upload_mb", 5));
+  const currentUser = data.users.find((u) => u.id === session.id);
+  const userOrg =
+    (currentUser?.orgUnitId ? orgMap.get(currentUser.orgUnitId) : null) ??
+    data.organizationUnits.find((o) => o.isActive) ??
+    null;
+  const currentUserOrgUnit = userOrg
+    ? {
+        id: userOrg.id,
+        code: userOrg.code,
+        name: userOrg.name,
+        label: `${userOrg.code} - ${userOrg.name}`,
+      }
+    : null;
 
   return NextResponse.json({
     ok: true,
     purchaseRequisitions,
     eligibleBudgetPlans,
     organizationUnits: data.organizationUnits.filter((o) => o.isActive),
+    currentUserOrgUnit,
     activeCatalogItems,
     maxUploadMb,
     userRoles: session.roles,
@@ -300,7 +314,9 @@ export async function POST(request: Request) {
       }
     }
 
+    const submitterUser = data.users.find((u) => u.id === session.id);
     const effectiveOrgUnitId =
+      submitterUser?.orgUnitId ||
       orgUnitId ||
       existingPr?.orgUnitId ||
       data.costCenters.find((c) => c.id === plan.costCenterId)?.subSubUnitId ||

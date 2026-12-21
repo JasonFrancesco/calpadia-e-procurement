@@ -147,6 +147,12 @@ export function PrConsole() {
   const [prs, setPrs] = useState<PrRow[]>([]);
   const [eligiblePlans, setEligiblePlans] = useState<EligiblePlan[]>([]);
   const [orgUnits, setOrgUnits] = useState<OrgUnitOption[]>([]);
+  const [currentUserOrgUnit, setCurrentUserOrgUnit] = useState<{
+    id: string;
+    code: string;
+    name: string;
+    label: string;
+  } | null>(null);
   const [catalogItems, setCatalogItems] = useState<CatalogPickItem[]>([]);
   const [maxUploadMb, setMaxUploadMb] = useState(5);
   const [userRoles, setUserRoles] = useState<string[]>([]);
@@ -238,6 +244,7 @@ export function PrConsole() {
         purchaseRequisitions?: PrRow[];
         eligibleBudgetPlans?: EligiblePlan[];
         organizationUnits?: OrgUnitOption[];
+        currentUserOrgUnit?: { id: string; code: string; name: string; label: string } | null;
         activeCatalogItems?: CatalogPickItem[];
         maxUploadMb?: number;
         userRoles?: string[];
@@ -249,6 +256,7 @@ export function PrConsole() {
       setPrs(json.purchaseRequisitions ?? []);
       setEligiblePlans(json.eligibleBudgetPlans ?? []);
       setOrgUnits(json.organizationUnits ?? []);
+      setCurrentUserOrgUnit(json.currentUserOrgUnit ?? null);
       setCatalogItems(json.activeCatalogItems ?? []);
       setMaxUploadMb(json.maxUploadMb ?? 5);
       setUserRoles(json.userRoles ?? []);
@@ -290,7 +298,7 @@ export function PrConsole() {
       budgetType: plan.budgetType,
       costCenterLabel: `${plan.costCenterCode} - ${plan.costCenterName}`,
     });
-    setOrgUnitId(plan.defaultOrgUnitId || orgUnits[0]?.id || "");
+    setOrgUnitId(currentUserOrgUnit?.id || plan.defaultOrgUnitId || orgUnits[0]?.id || "");
     setTitle(plan.title);
     setSpecification("");
     setVolumeDescription("");
@@ -1404,20 +1412,21 @@ export function PrConsole() {
                   </div>
                   <div className="sm:col-span-6">
                     <label htmlFor="pr-org" className="field-label">
-                      Divisi &amp; Departemen / Unit Pemohon <span className="text-danger">*</span>
+                      Divisi &amp; Departemen / Unit Pemohon (Otomatis)
                     </label>
-                    <select
+                    <input
                       id="pr-org"
-                      value={orgUnitId}
-                      onChange={(e) => setOrgUnitId(e.target.value)}
-                      className="field-control-sm"
-                    >
-                      {orgUnits.map((o) => (
-                        <option key={o.id} value={o.id}>
-                          [{o.levelType}] {o.code} - {o.name}
-                        </option>
-                      ))}
-                    </select>
+                      type="text"
+                      readOnly
+                      value={
+                        currentUserOrgUnit?.label ??
+                        (() => {
+                          const found = orgUnits.find((o) => o.id === orgUnitId);
+                          return found ? `${found.code} - ${found.name}` : "-";
+                        })()
+                      }
+                      className="field-control-sm border-border bg-subtle text-ink-secondary"
+                    />
                   </div>
                   <div className="sm:col-span-7">
                     <label htmlFor="pr-title" className="field-label">
