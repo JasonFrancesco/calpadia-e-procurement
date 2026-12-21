@@ -15,8 +15,9 @@ const updatePriceSchema = z.object({
   changeReason: z
     .string()
     .trim()
-    .min(3, "Alasan perubahan harga wajib diisi.")
-    .max(1000),
+    .max(1000)
+    .optional()
+    .default(""),
 });
 
 export function computePriceDiffPercentage(oldPrice: number, newPrice: number): number {
@@ -48,7 +49,7 @@ export async function POST(
     serviceCost: formData.get("serviceCost") ?? 0,
     marginCost: formData.get("marginCost") ?? 0,
     taxCost: formData.get("taxCost") ?? 0,
-    changeReason: formData.get("changeReason"),
+    changeReason: formData.get("changeReason") ?? "",
   });
 
   if (!parsed.success) {
@@ -74,7 +75,7 @@ export async function POST(
   const analysisFile = formData.get("analysisFile");
   if (!(analysisFile instanceof File) || analysisFile.size === 0) {
     return NextResponse.json(
-      { ok: false, error: "Lampiran analisa harga pasar baru wajib diunggah (maksimal 5 MB)." },
+      { ok: false, error: "Lampiran analisa harga pasar baru wajib diunggah (maksimal 10 MB)." },
       { status: 400 },
     );
   }
@@ -98,7 +99,8 @@ export async function POST(
     );
   }
 
-  const maxBytes = getParamInt(snapshot, "max_upload_mb", 5) * 1024 * 1024;
+  // Khusus Lampiran Analisa Harga Pasar: maksimal 10 MB sesuai FSD
+  const maxBytes = 10 * 1024 * 1024;
   let storedMeta;
   try {
     storedMeta = await saveUploadedFile(analysisFile, maxBytes);
@@ -130,7 +132,7 @@ export async function POST(
       unitPrice: newUnitPrice,
       previousUnitPrice: oldPrice,
       diffPercentage,
-      changeReason: fields.changeReason,
+      changeReason: fields.changeReason || "Pembaruan harga katalog",
       analysisFile: storedMeta,
       createdBy: session.id,
       createdByUsername: session.username,

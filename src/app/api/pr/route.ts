@@ -161,6 +161,7 @@ export async function POST(request: Request) {
   const title = String(formData.get("title") ?? "").trim();
   const specification = String(formData.get("specification") ?? "").trim();
   const volumeDescription = String(formData.get("volumeDescription") ?? "").trim();
+  const neededDate = String(formData.get("neededDate") ?? "").trim();
   const needStartDate = String(formData.get("needStartDate") ?? "").trim();
   const needEndDate = String(formData.get("needEndDate") ?? "").trim();
   const businessJustification = String(formData.get("businessJustification") ?? "").trim();
@@ -213,8 +214,10 @@ export async function POST(request: Request) {
   ];
 
   for (const ff of fileFields) {
-    const entry = formData.get(ff.field);
-    if (entry instanceof File && entry.size > 0) {
+    const entries = formData
+      .getAll(ff.field)
+      .filter((e): e is File => e instanceof File && e.size > 0);
+    for (const entry of entries) {
       try {
         const meta = await saveUploadedFile(entry, maxBytes);
         uploadedAttachments.push({
@@ -345,10 +348,16 @@ export async function POST(request: Request) {
           body: { ok: false, error: "Volume / kuantitas kebutuhan wajib diisi." },
         };
       }
-      if (!needStartDate || !needEndDate || needEndDate < needStartDate) {
+      if (!neededDate && !needStartDate) {
         return {
           status: 400 as const,
-          body: { ok: false, error: "Periode kebutuhan wajib diisi dan tanggal akhir >= tanggal mulai." },
+          body: { ok: false, error: "Tanggal Dibutuhkan wajib diisi." },
+        };
+      }
+      if (needStartDate && needEndDate && needEndDate < needStartDate) {
+        return {
+          status: 400 as const,
+          body: { ok: false, error: "Periode Pelaksanaan Selesai tidak boleh sebelum Periode Mulai." },
         };
       }
       if (businessJustification.length < 10) {
@@ -408,8 +417,9 @@ export async function POST(request: Request) {
       existingPr.userRequirement = {
         specification,
         volumeDescription,
-        needStartDate,
-        needEndDate,
+        neededDate: neededDate || needStartDate,
+        needStartDate: needStartDate || neededDate,
+        needEndDate: needEndDate || needStartDate || neededDate,
         businessJustification,
       };
       existingPr.items = parsedItems;
@@ -448,8 +458,9 @@ export async function POST(request: Request) {
         userRequirement: {
           specification,
           volumeDescription,
-          needStartDate,
-          needEndDate,
+          neededDate: neededDate || needStartDate,
+          needStartDate: needStartDate || neededDate,
+          needEndDate: needEndDate || needStartDate || neededDate,
           businessJustification,
         },
         items: parsedItems,

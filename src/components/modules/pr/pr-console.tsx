@@ -182,6 +182,7 @@ export function PrConsole() {
   const [title, setTitle] = useState("");
   const [specification, setSpecification] = useState("");
   const [volumeDescription, setVolumeDescription] = useState("");
+  const [neededDate, setNeededDate] = useState("");
   const [needStartDate, setNeedStartDate] = useState("");
   const [needEndDate, setNeedEndDate] = useState("");
   const [businessJustification, setBusinessJustification] = useState("");
@@ -193,14 +194,16 @@ export function PrConsole() {
   const [manualEstimate, setManualEstimate] = useState("");
   const [kakFile, setKakFile] = useState<File | null>(null);
   const [justFile, setJustFile] = useState<File | null>(null);
-  const [suppFile, setSuppFile] = useState<File | null>(null);
+  const [suppFiles, setSuppFiles] = useState<File[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
   // Review Tim E-Proc (SCR-22)
   const [eprocUrOk, setEprocUrOk] = useState(true);
   const [eprocKakOk, setEprocKakOk] = useState(true);
   const [eprocBudgetOk, setEprocBudgetOk] = useState(true);
-  const [eprocMethod, setEprocMethod] = useState<"OPEN" | "CLOSED">("OPEN");
+  const [eprocMethod, setEprocMethod] = useState<
+    "DIRECT_APPOINTMENT" | "RFQ" | "E_BIDDING" | "REVERSE_AUCTION"
+  >("RFQ");
   const [eprocNotes, setEprocNotes] = useState("");
   const [reviewing, setReviewing] = useState(false);
 
@@ -294,15 +297,16 @@ export function PrConsole() {
     setSpecification("");
     setVolumeDescription("");
     const today = new Date().toISOString().slice(0, 10);
-    setNeedStartDate(today);
-    setNeedEndDate(today);
+    setNeededDate(today);
+    setNeedStartDate("");
+    setNeedEndDate("");
     setBusinessJustification("");
     setPrItems([]);
     setManualEstimate(String(plan.estimatedAmount));
     setExistingAttachments([]);
     setKakFile(null);
     setJustFile(null);
-    setSuppFile(null);
+    setSuppFiles([]);
     setRevisionBanner(null);
     setWizardError(null);
     setWizardStep(1);
@@ -324,6 +328,10 @@ export function PrConsole() {
     setTitle(pr.title);
     setSpecification(pr.userRequirement.specification);
     setVolumeDescription(pr.userRequirement.volumeDescription);
+    setNeededDate(
+      (pr.userRequirement as { neededDate?: string }).neededDate ??
+        pr.userRequirement.needStartDate,
+    );
     setNeedStartDate(pr.userRequirement.needStartDate);
     setNeedEndDate(pr.userRequirement.needEndDate);
     setBusinessJustification(pr.userRequirement.businessJustification);
@@ -332,7 +340,7 @@ export function PrConsole() {
     setExistingAttachments(pr.attachments);
     setKakFile(null);
     setJustFile(null);
-    setSuppFile(null);
+    setSuppFiles([]);
     setRevisionBanner(
       pr.status === "NEED_REVISION" && pr.lastRevisionNote
         ? `Catatan Revisi (${pr.lastRevisionByName ?? "Reviewer"}): ${pr.lastRevisionNote}`
@@ -391,6 +399,7 @@ export function PrConsole() {
       fd.set("title", title);
       fd.set("specification", specification);
       fd.set("volumeDescription", volumeDescription);
+      fd.set("neededDate", neededDate);
       fd.set("needStartDate", needStartDate);
       fd.set("needEndDate", needEndDate);
       fd.set("businessJustification", businessJustification);
@@ -398,7 +407,9 @@ export function PrConsole() {
       fd.set("estimatedAmount", String(effectiveEstimate));
       if (kakFile) fd.set("kakDraftFile", kakFile);
       if (justFile) fd.set("justificationFile", justFile);
-      if (suppFile) fd.set("supportingFile", suppFile);
+      for (const sf of suppFiles) {
+        fd.append("supportingFile", sf);
+      }
 
       const res = await fetch("/api/pr", { method: "POST", body: fd });
       const json = (await res.json()) as {
@@ -853,33 +864,35 @@ export function PrConsole() {
 
                 <fieldset className="space-y-2 text-xs">
                   <legend className="font-semibold text-ink">Metode Pengadaan (Wajib jika Sesuai)</legend>
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="flex items-center gap-2 rounded-[4px] border border-border px-3 py-2 text-ink">
-                      <input
-                        type="radio"
-                        name="eproc-method"
-                        value="OPEN"
-                        checked={eprocMethod === "OPEN"}
-                        onChange={() => setEprocMethod("OPEN")}
-                      />
-                      Terbuka (OPEN)
-                    </label>
-                    <label className="flex items-center gap-2 rounded-[4px] border border-border px-3 py-2 text-ink">
-                      <input
-                        type="radio"
-                        name="eproc-method"
-                        value="CLOSED"
-                        checked={eprocMethod === "CLOSED"}
-                        onChange={() => setEprocMethod("CLOSED")}
-                      />
-                      Tertutup (CLOSED)
-                    </label>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {(
+                      [
+                        { value: "DIRECT_APPOINTMENT", label: "Penunjukan Langsung" },
+                        { value: "RFQ", label: "RFQ" },
+                        { value: "E_BIDDING", label: "E-Bidding" },
+                        { value: "REVERSE_AUCTION", label: "Reverse Auction" },
+                      ] as const
+                    ).map((opt) => (
+                      <label
+                        key={opt.value}
+                        className="flex items-center gap-2 rounded-[4px] border border-border px-3 py-2 text-ink"
+                      >
+                        <input
+                          type="radio"
+                          name="eproc-method"
+                          value={opt.value}
+                          checked={eprocMethod === opt.value}
+                          onChange={() => setEprocMethod(opt.value)}
+                        />
+                        {opt.label}
+                      </label>
+                    ))}
                   </div>
                 </fieldset>
 
                 <div>
                   <label htmlFor="eproc-notes" className="mb-1 block text-xs font-semibold text-ink">
-                    Catatan Review Tim E-Proc (Wajib min 10 karakter)
+                    Catatan Review (Wajib jika Tidak Sesuai / Opsional jika Sesuai)
                   </label>
                   <textarea
                     id="eproc-notes"
@@ -1128,7 +1141,7 @@ export function PrConsole() {
                   />
                 </div>
 
-                <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
                   <div>
                     <label htmlFor="ur-vol" className="field-label">
                       Volume / Kuantitas <span className="text-danger">*</span>
@@ -1143,8 +1156,20 @@ export function PrConsole() {
                     />
                   </div>
                   <div>
+                    <label htmlFor="ur-needed" className="field-label">
+                      Tanggal Dibutuhkan <span className="text-danger">*</span>
+                    </label>
+                    <input
+                      id="ur-needed"
+                      type="date"
+                      value={neededDate}
+                      onChange={(e) => setNeededDate(e.target.value)}
+                      className="field-control-sm"
+                    />
+                  </div>
+                  <div>
                     <label htmlFor="ur-start" className="field-label">
-                      Jadwal Mulai Kebutuhan <span className="text-danger">*</span>
+                      Periode Pelaksanaan Mulai <span className="font-normal text-ink-muted">(Opsional, untuk jasa)</span>
                     </label>
                     <input
                       id="ur-start"
@@ -1156,7 +1181,7 @@ export function PrConsole() {
                   </div>
                   <div>
                     <label htmlFor="ur-end" className="field-label">
-                      Jadwal Akhir Kebutuhan <span className="text-danger">*</span>
+                      Periode Pelaksanaan Selesai <span className="font-normal text-ink-muted">(Opsional, untuk jasa)</span>
                     </label>
                     <input
                       id="ur-end"
@@ -1432,15 +1457,21 @@ export function PrConsole() {
                   </div>
                   <div>
                     <label htmlFor="file-supp" className="field-label">
-                      Lampiran Pendukung (Opsional)
+                      Lampiran Pendukung (Opsional, boleh lebih dari 1 file)
                     </label>
                     <input
                       id="file-supp"
                       type="file"
+                      multiple
                       accept=".pdf,.xlsx,.csv,.jpg,.jpeg,.png"
-                      onChange={(e) => setSuppFile(e.target.files?.[0] ?? null)}
+                      onChange={(e) => setSuppFiles(Array.from(e.target.files ?? []))}
                       className="field-file-box"
                     />
+                    {suppFiles.length > 0 && (
+                      <p className="mt-1 text-[11px] text-ink-secondary">
+                        {suppFiles.length} file dipilih: {suppFiles.map((f) => f.name).join(", ")}
+                      </p>
+                    )}
                   </div>
                 </div>
 

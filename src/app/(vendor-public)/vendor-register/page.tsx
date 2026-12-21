@@ -5,24 +5,22 @@ import { useState, type FormEvent } from "react";
 import { ArrowLeft, CheckCircle, PaperPlaneTilt, WarningCircle } from "@phosphor-icons/react";
 import { BrandLogo } from "@/components/shell/brand-logo";
 import { ThemeToggle } from "@/components/shell/theme-toggle";
-
-const BUSINESS_CATEGORIES = [
-  "IT & Infrastruktur",
-  "Konstruksi & Sipil",
-  "ATK & Perlengkapan Kantor",
-  "Jasa Konsultansi",
-  "Logistik & Transportasi",
-  "Pemeliharaan Gedung",
-];
+import {
+  INDONESIA_REGIONS,
+  VENDOR_ENTITY_TYPES,
+  VENDOR_KBLI_CATEGORIES,
+} from "@/config/vendor-options";
 
 export default function VendorRegisterPage() {
   const [companyName, setCompanyName] = useState("");
   const [businessEntityType, setBusinessEntityType] = useState("PT");
-  const [categories, setCategories] = useState<string[]>(["IT & Infrastruktur"]);
+  const [categories, setCategories] = useState<string[]>([VENDOR_KBLI_CATEGORIES[0]]);
   const [address, setAddress] = useState("");
-  const [city, setCity] = useState("");
-  const [province, setProvince] = useState("");
+  const [province, setProvince] = useState(INDONESIA_REGIONS[0].province);
+  const [city, setCity] = useState(INDONESIA_REGIONS[0].cities[0].city);
+  const [postalCode, setPostalCode] = useState(INDONESIA_REGIONS[0].cities[0].postalCodes[0]);
   const [phone, setPhone] = useState("");
+  const [website, setWebsite] = useState("");
   const [picName, setPicName] = useState("");
   const [picTitle, setPicTitle] = useState("");
   const [picPhone, setPicPhone] = useState("");
@@ -31,11 +29,17 @@ export default function VendorRegisterPage() {
   const [npwp, setNpwp] = useState("");
   const [deedNumber, setDeedNumber] = useState("");
   const [deedDate, setDeedDate] = useState("");
+  const [notaryName, setNotaryName] = useState("");
 
   const [fileNib, setFileNib] = useState<File | null>(null);
   const [fileNpwp, setFileNpwp] = useState<File | null>(null);
   const [fileDeed, setFileDeed] = useState<File | null>(null);
-  const [fileQual, setFileQual] = useState<File | null>(null);
+  const [fileQuals, setFileQuals] = useState<File[]>([]);
+
+  const selectedProvObj =
+    INDONESIA_REGIONS.find((r) => r.province === province) ?? INDONESIA_REGIONS[0];
+  const selectedCityObj =
+    selectedProvObj.cities.find((c) => c.city === city) ?? selectedProvObj.cities[0];
 
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -56,7 +60,9 @@ export default function VendorRegisterPage() {
       fd.set("address", address);
       fd.set("city", city);
       fd.set("province", province);
+      fd.set("postalCode", postalCode);
       fd.set("phone", phone);
+      fd.set("website", website);
       fd.set("picName", picName);
       fd.set("picTitle", picTitle);
       fd.set("picPhone", picPhone);
@@ -65,10 +71,13 @@ export default function VendorRegisterPage() {
       fd.set("npwp", npwp);
       fd.set("deedNumber", deedNumber);
       fd.set("deedDate", deedDate);
+      fd.set("notaryName", notaryName);
       if (fileNib) fd.set("fileNib", fileNib);
       if (fileNpwp) fd.set("fileNpwp", fileNpwp);
       if (fileDeed) fd.set("fileDeed", fileDeed);
-      if (fileQual) fd.set("fileQualification", fileQual);
+      for (const f of fileQuals) {
+        fd.append("fileQualification", f);
+      }
 
       const res = await fetch("/api/vendor/register", { method: "POST", body: fd });
       const json = (await res.json()) as {
@@ -194,22 +203,21 @@ export default function VendorRegisterPage() {
                     onChange={(e) => setBusinessEntityType(e.target.value)}
                     className="field-control"
                   >
-                    <option value="PT">PT</option>
-                    <option value="CV">CV</option>
-                    <option value="Firma">Firma</option>
-                    <option value="Koperasi">Koperasi</option>
-                    <option value="Perorangan">Perorangan</option>
-                    <option value="Lainnya">Lainnya</option>
+                    {VENDOR_ENTITY_TYPES.map((ent) => (
+                      <option key={ent} value={ent}>
+                        {ent}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
                 <div className="sm:col-span-12">
                   <fieldset>
                     <legend className="field-label">
-                      Bidang Usaha (pilih minimal 1) <span className="text-danger">*</span>
+                      Kategori Usaha (KBLI) (pilih minimal 1) <span className="text-danger">*</span>
                     </legend>
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                      {BUSINESS_CATEGORIES.map((cat) => {
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                      {VENDOR_KBLI_CATEGORIES.map((cat) => {
                         const checked = categories.includes(cat);
                         return (
                           <label
@@ -257,42 +265,83 @@ export default function VendorRegisterPage() {
                 </div>
 
                 <div className="sm:col-span-4">
-                  <label htmlFor="vr-city" className="field-label">
-                    Kota / Kabupaten <span className="text-danger">*</span>
-                  </label>
-                  <input
-                    id="vr-city"
-                    type="text"
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    placeholder="Nama kota/kabupaten"
-                    className="field-control placeholder:text-ink-muted"
-                  />
-                  {fieldErrors.city?.[0] && (
-                    <p className="mt-1 text-xs text-danger">{fieldErrors.city[0]}</p>
-                  )}
-                </div>
-
-                <div className="sm:col-span-4">
                   <label htmlFor="vr-prov" className="field-label">
                     Provinsi <span className="text-danger">*</span>
                   </label>
-                  <input
+                  <select
                     id="vr-prov"
-                    type="text"
                     value={province}
-                    onChange={(e) => setProvince(e.target.value)}
-                    placeholder="Nama provinsi"
-                    className="field-control placeholder:text-ink-muted"
-                  />
+                    onChange={(e) => {
+                      const nextProv = e.target.value;
+                      setProvince(nextProv);
+                      const found = INDONESIA_REGIONS.find((r) => r.province === nextProv);
+                      const firstCity = found?.cities[0];
+                      setCity(firstCity?.city ?? "");
+                      setPostalCode(firstCity?.postalCodes[0] ?? "");
+                    }}
+                    className="field-control"
+                  >
+                    {INDONESIA_REGIONS.map((r) => (
+                      <option key={r.province} value={r.province}>
+                        {r.province}
+                      </option>
+                    ))}
+                  </select>
                   {fieldErrors.province?.[0] && (
                     <p className="mt-1 text-xs text-danger">{fieldErrors.province[0]}</p>
                   )}
                 </div>
 
                 <div className="sm:col-span-4">
+                  <label htmlFor="vr-city" className="field-label">
+                    Kota / Kabupaten <span className="text-danger">*</span>
+                  </label>
+                  <select
+                    id="vr-city"
+                    value={city}
+                    onChange={(e) => {
+                      const nextCity = e.target.value;
+                      setCity(nextCity);
+                      const foundCity = selectedProvObj.cities.find((c) => c.city === nextCity);
+                      setPostalCode(foundCity?.postalCodes[0] ?? "");
+                    }}
+                    className="field-control"
+                  >
+                    {selectedProvObj.cities.map((c) => (
+                      <option key={c.city} value={c.city}>
+                        {c.city}
+                      </option>
+                    ))}
+                  </select>
+                  {fieldErrors.city?.[0] && (
+                    <p className="mt-1 text-xs text-danger">{fieldErrors.city[0]}</p>
+                  )}
+                </div>
+
+                <div className="sm:col-span-4">
+                  <label htmlFor="vr-postal" className="field-label">
+                    Kode Pos <span className="text-danger">*</span>
+                  </label>
+                  <select
+                    id="vr-postal"
+                    value={postalCode}
+                    onChange={(e) => setPostalCode(e.target.value)}
+                    className="field-control font-mono"
+                  >
+                    {selectedCityObj.postalCodes.map((pc) => (
+                      <option key={pc} value={pc}>
+                        {pc}
+                      </option>
+                    ))}
+                  </select>
+                  {fieldErrors.postalCode?.[0] && (
+                    <p className="mt-1 text-xs text-danger">{fieldErrors.postalCode[0]}</p>
+                  )}
+                </div>
+
+                <div className="sm:col-span-6">
                   <label htmlFor="vr-phone" className="field-label">
-                    Telepon Kantor <span className="text-danger">*</span>
+                    Nomor Telepon Perusahaan <span className="text-danger">*</span>
                   </label>
                   <input
                     id="vr-phone"
@@ -305,6 +354,20 @@ export default function VendorRegisterPage() {
                   {fieldErrors.phone?.[0] && (
                     <p className="mt-1 text-xs text-danger">{fieldErrors.phone[0]}</p>
                   )}
+                </div>
+
+                <div className="sm:col-span-6">
+                  <label htmlFor="vr-website" className="field-label">
+                    Website Perusahaan (Opsional)
+                  </label>
+                  <input
+                    id="vr-website"
+                    type="url"
+                    value={website}
+                    onChange={(e) => setWebsite(e.target.value)}
+                    placeholder="https://perusahaan.co.id"
+                    className="field-control placeholder:text-ink-muted"
+                  />
                 </div>
               </div>
             </section>
@@ -460,7 +523,7 @@ export default function VendorRegisterPage() {
 
                 <div className="sm:col-span-5">
                   <label htmlFor="vr-deed-date" className="field-label">
-                    Tanggal Akta <span className="text-danger">*</span>
+                    Tanggal Akta Pendirian <span className="text-danger">*</span>
                   </label>
                   <input
                     id="vr-deed-date"
@@ -472,6 +535,20 @@ export default function VendorRegisterPage() {
                   {fieldErrors.deedDate?.[0] && (
                     <p className="mt-1 text-xs text-danger">{fieldErrors.deedDate[0]}</p>
                   )}
+                </div>
+
+                <div className="sm:col-span-12">
+                  <label htmlFor="vr-notary" className="field-label">
+                    Nama Notaris (Opsional)
+                  </label>
+                  <input
+                    id="vr-notary"
+                    type="text"
+                    value={notaryName}
+                    onChange={(e) => setNotaryName(e.target.value)}
+                    placeholder="Nama notaris penerbit akta pendirian"
+                    className="field-control placeholder:text-ink-muted"
+                  />
                 </div>
               </div>
             </section>
@@ -488,18 +565,18 @@ export default function VendorRegisterPage() {
                     <p className="text-xs text-ink-muted">Unggah scan dokumen legalitas yang jelas dan terbaca.</p>
                   </div>
                 </div>
-                <span className="font-mono text-xs text-ink-muted">PDF / JPG / PNG, maks. 5 MB</span>
+                <span className="font-mono text-xs text-ink-muted">File PDF, maks. 5 MB per file</span>
               </div>
 
               <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
                 <div>
                   <label htmlFor="vr-file-nib" className="field-label">
-                    Salinan NIB <span className="text-danger">*</span>
+                    Dokumen NIB (PDF, maks. 5 MB) <span className="text-danger">*</span>
                   </label>
                   <input
                     id="vr-file-nib"
                     type="file"
-                    accept=".pdf,.jpg,.jpeg,.png"
+                    accept=".pdf"
                     onChange={(e) => setFileNib(e.target.files?.[0] ?? null)}
                     className="field-file-box"
                   />
@@ -510,12 +587,12 @@ export default function VendorRegisterPage() {
 
                 <div>
                   <label htmlFor="vr-file-npwp" className="field-label">
-                    Salinan NPWP <span className="text-danger">*</span>
+                    Dokumen NPWP (PDF, maks. 5 MB) <span className="text-danger">*</span>
                   </label>
                   <input
                     id="vr-file-npwp"
                     type="file"
-                    accept=".pdf,.jpg,.jpeg,.png"
+                    accept=".pdf"
                     onChange={(e) => setFileNpwp(e.target.files?.[0] ?? null)}
                     className="field-file-box"
                   />
@@ -526,7 +603,7 @@ export default function VendorRegisterPage() {
 
                 <div>
                   <label htmlFor="vr-file-deed" className="field-label">
-                    Salinan Akta Perusahaan (PDF) <span className="text-danger">*</span>
+                    Dokumen Akta Pendirian (PDF, maks. 5 MB) <span className="text-danger">*</span>
                   </label>
                   <input
                     id="vr-file-deed"
@@ -542,15 +619,21 @@ export default function VendorRegisterPage() {
 
                 <div>
                   <label htmlFor="vr-file-qual" className="field-label">
-                    Dokumen Kualifikasi Pendukung (Opsional)
+                    Dokumen Kualifikasi Lainnya (Opsional, PDF, boleh lebih dari 1 file)
                   </label>
                   <input
                     id="vr-file-qual"
                     type="file"
-                    accept=".pdf,.jpg,.jpeg,.png"
-                    onChange={(e) => setFileQual(e.target.files?.[0] ?? null)}
+                    multiple
+                    accept=".pdf"
+                    onChange={(e) => setFileQuals(Array.from(e.target.files ?? []))}
                     className="field-file-box"
                   />
+                  {fileQuals.length > 0 && (
+                    <p className="mt-1 text-xs text-ink-secondary">
+                      {fileQuals.length} file dipilih: {fileQuals.map((f) => f.name).join(", ")}
+                    </p>
+                  )}
                 </div>
               </div>
             </section>

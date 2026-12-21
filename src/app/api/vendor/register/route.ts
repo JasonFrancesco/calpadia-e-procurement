@@ -13,12 +13,25 @@ import {
 
 export const vendorFieldsSchema = z.object({
   companyName: z.string().trim().min(2, "Nama perusahaan wajib diisi.").max(200),
-  businessEntityType: z.enum(["PT", "CV", "Firma", "Koperasi", "Perorangan", "Lainnya"]),
-  categories: z.array(z.string().trim().min(1)).min(1, "Pilih minimal 1 bidang usaha."),
+  businessEntityType: z.enum([
+    "PT",
+    "CV",
+    "Koperasi",
+    "Perseorangan",
+    "BUMN",
+    "BUMD",
+    "Fa",
+    "Firma",
+    "Perorangan",
+    "Lainnya",
+  ]),
+  categories: z.array(z.string().trim().min(1)).min(1, "Pilih minimal 1 kategori usaha (KBLI)."),
   address: z.string().trim().min(5, "Alamat perusahaan wajib diisi.").max(500),
-  city: z.string().trim().min(2, "Kota wajib diisi.").max(100),
-  province: z.string().trim().min(2, "Provinsi wajib diisi.").max(100),
+  city: z.string().trim().min(2, "Kota/Kabupaten wajib dipilih.").max(100),
+  province: z.string().trim().min(2, "Provinsi wajib dipilih.").max(100),
+  postalCode: z.string().trim().min(5, "Kode Pos wajib dipilih.").max(10),
   phone: z.string().trim().min(8, "Telepon perusahaan minimal 8 digit.").max(30),
+  website: z.string().trim().max(255).optional().default(""),
   picName: z.string().trim().min(2, "Nama PIC wajib diisi.").max(150),
   picTitle: z.string().trim().min(2, "Jabatan PIC wajib diisi.").max(100),
   picPhone: z.string().trim().min(8, "No. HP PIC minimal 8 digit.").max(30),
@@ -32,11 +45,12 @@ export const vendorFieldsSchema = z.object({
     .trim()
     .transform((v) => v.replace(/[.\-\s]/g, ""))
     .refine((v) => /^\d{15,16}$/.test(v), "Nomor NPWP wajib 15 atau 16 digit angka."),
-  deedNumber: z.string().trim().min(2, "Nomor akta perusahaan wajib diisi.").max(100),
+  deedNumber: z.string().trim().min(2, "Nomor akta pendirian wajib diisi.").max(100),
   deedDate: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Tanggal akta wajib berformat YYYY-MM-DD.")
     .refine((v) => new Date(v).getTime() <= Date.now(), "Tanggal akta tidak boleh melebihi hari ini."),
+  notaryName: z.string().trim().max(150).optional().default(""),
 });
 
 export async function POST(request: Request) {
@@ -62,7 +76,9 @@ export async function POST(request: Request) {
     address: formData.get("address"),
     city: formData.get("city"),
     province: formData.get("province"),
+    postalCode: formData.get("postalCode"),
     phone: formData.get("phone"),
+    website: formData.get("website") ?? "",
     picName: formData.get("picName"),
     picTitle: formData.get("picTitle"),
     picPhone: formData.get("picPhone"),
@@ -71,6 +87,7 @@ export async function POST(request: Request) {
     npwp: formData.get("npwp"),
     deedNumber: formData.get("deedNumber"),
     deedDate: formData.get("deedDate"),
+    notaryName: formData.get("notaryName") ?? "",
   });
 
   if (!parsed.success) {
@@ -87,7 +104,9 @@ export async function POST(request: Request) {
   const fileNib = formData.get("fileNib");
   const fileNpwp = formData.get("fileNpwp");
   const fileDeed = formData.get("fileDeed");
-  const fileQual = formData.get("fileQualification");
+  const fileQualList = formData
+    .getAll("fileQualification")
+    .filter((f): f is File => f instanceof File && f.size > 0);
 
   const fileErrors: Record<string, string[]> = {};
   if (!(fileNib instanceof File) || fileNib.size === 0) {
@@ -160,8 +179,8 @@ export async function POST(request: Request) {
     const deedMeta = await saveUploadedFile(fileDeed as File, maxBytes);
     uploadedDocs.push({ ...deedMeta, docType: "DEED", revisionNo: 1 });
 
-    if (fileQual instanceof File && fileQual.size > 0) {
-      const qualMeta = await saveUploadedFile(fileQual, maxBytes);
+    for (const qFile of fileQualList) {
+      const qualMeta = await saveUploadedFile(qFile, maxBytes);
       uploadedDocs.push({ ...qualMeta, docType: "QUALIFICATION", revisionNo: 1 });
     }
   } catch (err) {

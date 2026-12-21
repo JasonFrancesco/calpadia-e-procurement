@@ -16,8 +16,10 @@ const createPlanSchema = z.object({
   budgetType: z.enum(["CAPEX", "OPEX"]),
   title: z.string().trim().min(3, "Judul rencana belanja minimal 3 karakter.").max(200),
   estimatedAmount: z.coerce.number().positive("Estimasi nominal harus lebih dari 0."),
-  plannedQuarter: z.enum(["Q1", "Q2", "Q3", "Q4"]),
-  plannedYear: z.coerce.number().int().min(2020).max(2100),
+  plannedStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Periode Rencana Mulai wajib diisi.").optional(),
+  plannedEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Periode Rencana Selesai wajib diisi.").optional(),
+  plannedQuarter: z.enum(["Q1", "Q2", "Q3", "Q4"]).optional(),
+  plannedYear: z.coerce.number().int().min(2020).max(2100).optional(),
 });
 
 export async function POST(request: Request) {
@@ -38,6 +40,19 @@ export async function POST(request: Request) {
   }
 
   const input = parsed.data;
+  if (input.plannedStartDate && input.plannedEndDate && input.plannedEndDate < input.plannedStartDate) {
+    return NextResponse.json(
+      { ok: false, error: "Periode Rencana Selesai tidak boleh sebelum Periode Rencana Mulai." },
+      { status: 400 },
+    );
+  }
+  const derivedDate = input.plannedStartDate ? new Date(input.plannedStartDate) : new Date();
+  const derivedMonth = derivedDate.getMonth() + 1;
+  const resolvedQuarter: "Q1" | "Q2" | "Q3" | "Q4" =
+    input.plannedQuarter ??
+    (derivedMonth <= 3 ? "Q1" : derivedMonth <= 6 ? "Q2" : derivedMonth <= 9 ? "Q3" : "Q4");
+  const resolvedYear = input.plannedYear ?? derivedDate.getFullYear();
+
   const ipAddress = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "127.0.0.1";
 
   const result = await mutateStore((data) => {
@@ -70,7 +85,7 @@ export async function POST(request: Request) {
     const alloc = data.budgetAllocations.find(
       (a) =>
         a.costCenterId === cc.id &&
-        a.fiscalYear === input.plannedYear &&
+        a.fiscalYear === resolvedYear &&
         a.budgetType === input.budgetType,
     );
 
@@ -79,7 +94,7 @@ export async function POST(request: Request) {
         status: 400 as const,
         body: {
           ok: false,
-          error: `HARD BLOCK: Anggaran ${input.budgetType} tahun ${input.plannedYear} untuk ${cc.code} belum diaktifkan oleh Finance Head.`,
+          error: `HARD BLOCK: Anggaran ${input.budgetType} tahun ${resolvedYear} untuk ${cc.code} belum diaktifkan oleh Finance Head.`,
         },
       };
     }
@@ -101,7 +116,7 @@ export async function POST(request: Request) {
     alloc.updatedAt = now;
     const balanceAfter = computeRemainingBudget(alloc);
 
-    const planCode = `BPL-${input.plannedYear}-${String(data.budgetPlans.length + 1).padStart(4, "0")}`;
+    const planCode = `BPL-${resolvedYear}-${String(data.budgetPlans.length + 1).padStart(4, "0")}`;
     const plan = {
       id: crypto.randomUUID(),
       planCode,
@@ -110,8 +125,10 @@ export async function POST(request: Request) {
       budgetType: input.budgetType,
       title: input.title,
       estimatedAmount: input.estimatedAmount,
-      plannedQuarter: input.plannedQuarter,
-      plannedYear: input.plannedYear,
+      plannedQuarter: resolvedQuarter,
+      plannedYear: resolvedYear,
+      plannedStartDate: input.plannedStartDate,
+      plannedEndDate: input.plannedEndDate,
       status: "HOLD_BUDGET_SUBMITTED" as const,
       cancelReason: null,
       createdBy: session.id,

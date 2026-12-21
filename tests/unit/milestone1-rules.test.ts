@@ -33,6 +33,7 @@ describe("Milestone 1 Business Rules (FR-01, FR-02, FR-03)", () => {
       address: "Jl. Sudirman Kav. 10 Jakarta Selatan",
       city: "Jakarta Selatan",
       province: "DKI Jakarta",
+      postalCode: "12190",
       phone: "0215550100",
       picName: "Penanggung Jawab",
       picTitle: "Direktur",

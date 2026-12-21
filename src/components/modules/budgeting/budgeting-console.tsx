@@ -215,7 +215,8 @@ export function BudgetingConsole() {
   const [selectedType, setSelectedType] = useState<"CAPEX" | "OPEX">("OPEX");
   const [planTitle, setPlanTitle] = useState("");
   const [planEstimate, setPlanEstimate] = useState("");
-  const [planQuarter, setPlanQuarter] = useState<"Q1" | "Q2" | "Q3" | "Q4">("Q1");
+  const [planStartDate, setPlanStartDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [planEndDate, setPlanEndDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [submittingPlan, setSubmittingPlan] = useState(false);
 
   // Bagian E: Pembatalan Budget Hold Modal
@@ -384,7 +385,8 @@ export function BudgetingConsole() {
           budgetType: selectedType,
           title: planTitle,
           estimatedAmount: Number(planEstimate),
-          plannedQuarter: planQuarter,
+          plannedStartDate: planStartDate,
+          plannedEndDate: planEndDate,
           plannedYear: selectedYear,
         }),
       });
@@ -1089,27 +1091,29 @@ export function BudgetingConsole() {
 
                   <div className="grid grid-cols-2 gap-3.5">
                     <div>
-                      <label htmlFor="bp-q" className="field-label">Kuartal Rencana</label>
-                      <select
-                        id="bp-q"
-                        value={planQuarter}
-                        onChange={(e) => setPlanQuarter(e.target.value as "Q1" | "Q2" | "Q3" | "Q4")}
+                      <label htmlFor="bp-start" className="field-label">
+                        Periode Rencana Mulai <span className="text-danger">*</span>
+                      </label>
+                      <input
+                        id="bp-start"
+                        type="date"
+                        required
+                        value={planStartDate}
+                        onChange={(e) => setPlanStartDate(e.target.value)}
                         className="field-control"
-                      >
-                        <option value="Q1">Q1</option>
-                        <option value="Q2">Q2</option>
-                        <option value="Q3">Q3</option>
-                        <option value="Q4">Q4</option>
-                      </select>
+                      />
                     </div>
                     <div>
-                      <label htmlFor="bp-y" className="field-label">Tahun</label>
+                      <label htmlFor="bp-end" className="field-label">
+                        Periode Rencana Selesai <span className="text-danger">*</span>
+                      </label>
                       <input
-                        id="bp-y"
-                        type="number"
-                        value={selectedYear}
-                        readOnly
-                        className="field-control border-border bg-subtle font-mono text-ink-secondary"
+                        id="bp-end"
+                        type="date"
+                        required
+                        value={planEndDate}
+                        onChange={(e) => setPlanEndDate(e.target.value)}
+                        className="field-control"
                       />
                     </div>
                   </div>

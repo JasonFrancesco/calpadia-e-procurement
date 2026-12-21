@@ -9,10 +9,10 @@
 | Atribut | Keterangan |
 |---|---|
 | **Nama Produk** | Sistem Web E-Procurement Internal |
-| **Versi Dokumen** | **1.4** (Revisi Repository Budgeting Import Terpusat & Sinkronisasi FSD Fase 1) |
+| **Versi Dokumen** | **1.5** (Sinkronisasi Field FSD 7 Halaman, Pop-up Katalog PR, Katalog 10 MB & Logo Transparan) |
 | **Tanggal** | 21 Desember 2026 |
 | **Status** | Aktif (Live di Vercel + Supabase) |
-| **Arsip Versioning** | Seluruh riwayat versi (`v1.0` s/d `v1.4`) tersimpan di [docs/prd/CHANGELOG.md](./prd/CHANGELOG.md) |
+| **Arsip Versioning** | Seluruh riwayat versi (`v1.0` s/d `v1.5`) tersimpan di [docs/prd/CHANGELOG.md](./prd/CHANGELOG.md) |
 | **Target Platform** | Web Application — Desktop-First (optimal `≥ 1280px`, minimal `1024px`) |
 | **Model Arsitektur** | Standalone (tanpa integrasi API ERP/SSO eksternal; dukungan Import/Export Excel/CSV dan notifikasi SMTP Email) |
 | **Acuan Utama** | **Konteks Alur Besar:** Global Flow (`BSN Global Flow (6)–(9)`)<br>**Spesifikasi Detail Fase 1:** 6 Modul FSD (`Login`, `Registrasi Vendor`, `Repository Budgeting`, `Repository Katalog`, `Purchase Requisition`, `Repository HPS`) |

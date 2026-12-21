@@ -112,7 +112,9 @@ export interface VendorRegistrationRecord {
   address: string;
   city: string;
   province: string;
+  postalCode?: string;
   phone: string;
+  website?: string;
   picName: string;
   picTitle: string;
   picPhone: string;
@@ -121,6 +123,7 @@ export interface VendorRegistrationRecord {
   npwp: string;
   deedNumber: string;
   deedDate: string;
+  notaryName?: string;
   status: "WAITING_VERIFICATION" | "NEED_REVISION" | "APPROVED" | "REJECTED";
   submissionCount: number;
   documents: VendorDocRecord[];
@@ -140,7 +143,9 @@ export interface VendorRecord {
   address: string;
   city: string;
   province: string;
+  postalCode?: string;
   phone: string;
+  website?: string;
   picName: string;
   picTitle: string;
   picPhone: string;
@@ -149,6 +154,7 @@ export interface VendorRecord {
   npwp: string;
   deedNumber: string;
   deedDate: string;
+  notaryName?: string;
   documents: VendorDocRecord[];
   status: "ACTIVE" | "SUSPENDED" | "BLACKLISTED";
   createdAt: string;
@@ -313,6 +319,8 @@ export interface BudgetPlanRecord {
   estimatedAmount: number;
   plannedQuarter: "Q1" | "Q2" | "Q3" | "Q4";
   plannedYear: number;
+  plannedStartDate?: string;
+  plannedEndDate?: string;
   status:
     | "HOLD_BUDGET_SUBMITTED"
     | "USED_IN_PR"
@@ -450,7 +458,14 @@ export interface PurchaseRequisitionRecord {
   title: string;
   budgetType: "CAPEX" | "OPEX";
   estimatedAmount: number;
-  procurementMethod: "OPEN" | "CLOSED" | null;
+  procurementMethod:
+    | "DIRECT_APPOINTMENT"
+    | "RFQ"
+    | "E_BIDDING"
+    | "REVERSE_AUCTION"
+    | "OPEN"
+    | "CLOSED"
+    | null;
   currentVersion: number;
   status:
     | "DRAFT"
@@ -463,6 +478,7 @@ export interface PurchaseRequisitionRecord {
   userRequirement: {
     specification: string;
     volumeDescription: string;
+    neededDate?: string;
     needStartDate: string;
     needEndDate: string;
     businessJustification: string;

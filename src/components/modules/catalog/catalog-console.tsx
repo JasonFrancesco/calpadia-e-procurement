@@ -880,7 +880,7 @@ export function CatalogConsole() {
 
               <div>
                 <label htmlFor="ci-file" className="field-label">
-                  Lampiran Analisa Harga Pasar (Wajib, PDF/XLSX/JPG/PNG, maks. 5 MB)
+                  Lampiran Analisa Harga Pasar (Wajib, PDF/XLSX/JPG/PNG, maks. 10 MB)
                 </label>
                 <input id="ci-file" type="file" required accept=".pdf,.xlsx,.jpg,.jpeg,.png" onChange={(e) => setNewFile(e.target.files?.[0] ?? null)} className="field-file-box" />
               </div>
@@ -969,11 +969,11 @@ export function CatalogConsole() {
                 Harga Satuan Baru: <span className="font-mono font-semibold text-brand">{formatIDR(autoUpdatedPrice)}</span>
               </div>
               <div>
-                <label htmlFor="up-reason" className="mb-1 block text-xs font-semibold text-ink">Alasan Perubahan Harga (Wajib)</label>
-                <textarea id="up-reason" rows={2} required value={pReason} onChange={(e) => setPReason(e.target.value)} className="w-full rounded-[4px] border border-border-strong bg-panel p-2 text-xs text-ink" />
+                <label htmlFor="up-reason" className="mb-1 block text-xs font-semibold text-ink">Alasan Perubahan Harga (Opsional)</label>
+                <textarea id="up-reason" rows={2} value={pReason} onChange={(e) => setPReason(e.target.value)} className="w-full rounded-[4px] border border-border-strong bg-panel p-2 text-xs text-ink" />
               </div>
               <div>
-                <label htmlFor="up-file" className="field-label">Lampiran Analisa Harga Pasar Baru (Wajib, maks. 5 MB)</label>
+                <label htmlFor="up-file" className="field-label">Lampiran Analisa Harga Pasar Baru (Wajib, maks. 10 MB)</label>
                 <input id="up-file" type="file" required accept=".pdf,.xlsx,.jpg,.jpeg,.png" onChange={(e) => setPFile(e.target.files?.[0] ?? null)} className="field-file-box" />
               </div>
               <div className="flex justify-end gap-2 pt-2">

@@ -169,7 +169,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ok: false,
-        error: "Lampiran analisa harga pasar wajib diunggah (maksimal 5 MB).",
+        error: "Lampiran analisa harga pasar wajib diunggah (maksimal 10 MB).",
         fieldErrors: { analysisFile: ["Lampiran analisa harga pasar wajib diunggah."] },
       },
       { status: 400 },
@@ -194,7 +194,8 @@ export async function POST(request: Request) {
     );
   }
 
-  const maxBytes = getParamInt(snapshot, "max_upload_mb", 5) * 1024 * 1024;
+  // Khusus Lampiran Analisa Harga Pasar: maksimal 10 MB sesuai FSD
+  const maxBytes = 10 * 1024 * 1024;
   let storedMeta;
   try {
     storedMeta = await saveUploadedFile(analysisFile, maxBytes);

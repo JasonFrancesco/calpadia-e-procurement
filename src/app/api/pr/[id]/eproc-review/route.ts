@@ -8,13 +8,15 @@ import { appendAuditLog, mutateStore, queueEmailOutbox } from "@/lib/store";
 
 const reviewSchema = z.object({
   decision: z.enum(["APPROVE_EPROC", "REVISION"]),
-  procurementMethod: z.enum(["OPEN", "CLOSED"]).optional(),
+  procurementMethod: z
+    .enum(["DIRECT_APPOINTMENT", "RFQ", "E_BIDDING", "REVERSE_AUCTION", "OPEN", "CLOSED"])
+    .optional(),
   checklist: z.object({
     urComplete: z.boolean(),
     kakAttached: z.boolean(),
     budgetMatched: z.boolean(),
   }),
-  notes: z.string().trim().min(10, "Catatan review Tim E-Proc minimal 10 karakter.").max(1500),
+  notes: z.string().trim().max(1500).optional().default(""),
 });
 
 export async function POST(
@@ -38,10 +40,16 @@ export async function POST(
   }
 
   const { decision, procurementMethod, checklist, notes } = parsed.data;
+  if (decision === "REVISION" && notes.length < 5) {
+    return NextResponse.json(
+      { ok: false, error: "Catatan review wajib diisi (minimal 5 karakter) jika hasil Tidak Sesuai / Minta Revisi." },
+      { status: 400 },
+    );
+  }
   if (decision === "APPROVE_EPROC") {
     if (!procurementMethod) {
       return NextResponse.json(
-        { ok: false, error: "Metode pengadaan (Terbuka / Tertutup) wajib dipilih jika dokumen sesuai." },
+        { ok: false, error: "Metode pengadaan (Penunjukan Langsung / RFQ / E-Bidding / Reverse Auction) wajib dipilih jika dokumen sesuai." },
         { status: 400 },
       );
     }
