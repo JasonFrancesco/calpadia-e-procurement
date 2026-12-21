@@ -718,6 +718,34 @@ export function BudgetingConsole() {
   const activeTab: BudgetingTab =
     tab && tabs.some((t) => t.id === tab) ? tab : (tabs[0]?.id ?? "monitoring");
 
+  const [resettingDemo, setResettingDemo] = useState(false);
+
+  const handleResetDemoBudgeting = async () => {
+    if (
+      !window.confirm(
+        "Hapus seluruh data dummy Cost Center & Anggaran lama, lalu ganti dengan data dummy baru (Divisi IT Rp 5 M + Divisi Operasional Rp 3 M = Total Perusahaan Rp 8 M) untuk testing user?",
+      )
+    ) {
+      return;
+    }
+    setNotice(null);
+    setResettingDemo(true);
+    try {
+      const res = await fetch("/api/admin/seed-budgeting-demo", { method: "POST" });
+      const json = (await res.json()) as { ok: boolean; error?: string; message?: string };
+      if (!res.ok || !json.ok) {
+        setNotice({ type: "err", text: json.error ?? "Gagal mereset data dummy budgeting." });
+        return;
+      }
+      setNotice({ type: "ok", text: json.message ?? "Data dummy budgeting baru berhasil dimuat." });
+      await loadOverview();
+    } catch {
+      setNotice({ type: "err", text: "Gangguan jaringan saat mereset data dummy." });
+    } finally {
+      setResettingDemo(false);
+    }
+  };
+
   const handleAdminDelete = async (
     entityType: "COST_CENTER" | "COST_CENTER_BATCH" | "BUDGET_PLAN" | "BUDGET_IMPORT_BATCH",
     id: string,
@@ -791,22 +819,35 @@ export function BudgetingConsole() {
           })}
         </div>
 
-        {isFinanceTeam && (
-          <button
-            type="button"
-            disabled={activeCostCenterCount === 0}
-            title={
-              activeCostCenterCount > 0
-                ? "Import Data Anggaran untuk seluruh unit / Cost Center Aktif sekaligus"
-                : "Minimal harus ada 1 Cost Center berstatus Aktif sebelum import anggaran"
-            }
-            onClick={openImportBudgetModal}
-            className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-brand px-3.5 text-xs font-semibold text-brand-fg hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <UploadSimple size={15} weight="bold" aria-hidden="true" />
-            <span>Import Data Anggaran</span>
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {isFinanceTeam && (
+            <button
+              type="button"
+              disabled={activeCostCenterCount === 0}
+              title={
+                activeCostCenterCount > 0
+                  ? "Import Data Anggaran untuk seluruh unit / Cost Center Aktif sekaligus"
+                  : "Minimal harus ada 1 Cost Center berstatus Aktif sebelum import anggaran"
+              }
+              onClick={openImportBudgetModal}
+              className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-brand px-3.5 text-xs font-semibold text-brand-fg hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <UploadSimple size={15} weight="bold" aria-hidden="true" />
+              <span>Import Data Anggaran</span>
+            </button>
+          )}
+          {isSuperAdmin && (
+            <button
+              type="button"
+              disabled={resettingDemo}
+              onClick={() => void handleResetDemoBudgeting()}
+              className="inline-flex h-9 items-center gap-1.5 rounded-[6px] border border-danger/40 bg-danger-bg px-3.5 text-xs font-semibold text-danger hover:opacity-90 disabled:opacity-50"
+            >
+              <Trash size={14} aria-hidden="true" />
+              <span>{resettingDemo ? "Mereset..." : "Reset & Isi Dummy Baru"}</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* TAB 1: MONITORING & AJUKAN PENGGUNAAN BUDGET (BAGIAN D) */}
