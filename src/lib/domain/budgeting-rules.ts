@@ -569,3 +569,110 @@ export function computeBudgetRollupSummary(params: {
     units,
   };
 }
+
+/**
+ * Mengidentifikasi apakah sebuah pos anggaran merupakan kantong Ad-hoc
+ * (misal Nama Anggaran: "Adhoc", "Ad-hoc", "Ad Hoc CapEx", "Anggaran Adhoc").
+ */
+export function isAdhocBudgetName(budgetName?: string | null): boolean {
+  if (!budgetName) return false;
+  return /\bad[\s-]*hoc\b/i.test(budgetName.trim());
+}
+
+export interface AdhocUsageEvaluation {
+  allowed: boolean;
+  hardBlocked: boolean;
+  regularHoldAmount: number;
+  adhocHoldAmount: number;
+  shortfall: number;
+  usesAdhoc: boolean;
+  requiresPrAdhocApproval: boolean;
+}
+
+/**
+ * Evaluasi pengajuan penggunaan budget (Bagian D Poin 9 & 10):
+ * - Mode REGULAR: jika <= sisa pos Excel -> normal; jika melebihi -> selisihnya boleh ambil dari sisa Ad-hoc; jika tetap kurang -> HARD BLOCK.
+ * - Mode ADHOC_ONLY: belanja di luar daftar Excel, langsung memotong sisa Ad-hoc; jika > sisa Ad-hoc -> HARD BLOCK.
+ * - Setiap penggunaan Ad-hoc ditandai memerlukan approval di tahap PR.
+ */
+export function evaluateBudgetUsageWithAdhoc(params: {
+  estimatedAmount: number;
+  mode: "REGULAR" | "ADHOC_ONLY";
+  regularRemaining: number;
+  adhocRemaining: number;
+}): AdhocUsageEvaluation {
+  const est = Math.max(0, Number(params.estimatedAmount) || 0);
+  const regRem = Math.max(0, Number(params.regularRemaining) || 0);
+  const adhocRem = Math.max(0, Number(params.adhocRemaining) || 0);
+
+  if (est <= 0) {
+    return {
+      allowed: false,
+      hardBlocked: true,
+      regularHoldAmount: 0,
+      adhocHoldAmount: 0,
+      shortfall: 0,
+      usesAdhoc: params.mode === "ADHOC_ONLY",
+      requiresPrAdhocApproval: params.mode === "ADHOC_ONLY",
+    };
+  }
+
+  if (params.mode === "ADHOC_ONLY") {
+    if (est > adhocRem) {
+      return {
+        allowed: false,
+        hardBlocked: true,
+        regularHoldAmount: 0,
+        adhocHoldAmount: adhocRem,
+        shortfall: est - adhocRem,
+        usesAdhoc: true,
+        requiresPrAdhocApproval: true,
+      };
+    }
+    return {
+      allowed: true,
+      hardBlocked: false,
+      regularHoldAmount: 0,
+      adhocHoldAmount: est,
+      shortfall: 0,
+      usesAdhoc: true,
+      requiresPrAdhocApproval: true,
+    };
+  }
+
+  // Mode REGULAR
+  if (est <= regRem) {
+    return {
+      allowed: true,
+      hardBlocked: false,
+      regularHoldAmount: est,
+      adhocHoldAmount: 0,
+      shortfall: 0,
+      usesAdhoc: false,
+      requiresPrAdhocApproval: false,
+    };
+  }
+
+  const overage = est - regRem;
+  if (overage <= adhocRem) {
+    return {
+      allowed: true,
+      hardBlocked: false,
+      regularHoldAmount: regRem,
+      adhocHoldAmount: overage,
+      shortfall: 0,
+      usesAdhoc: true,
+      requiresPrAdhocApproval: true,
+    };
+  }
+
+  return {
+    allowed: false,
+    hardBlocked: true,
+    regularHoldAmount: regRem,
+    adhocHoldAmount: adhocRem,
+    shortfall: overage - adhocRem,
+    usesAdhoc: true,
+    requiresPrAdhocApproval: true,
+  };
+}

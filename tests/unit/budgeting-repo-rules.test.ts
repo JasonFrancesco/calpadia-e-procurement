@@ -5,10 +5,12 @@ import {
   canEditCostCenter,
   computeBudgetRollupSummary,
   deriveCostCenterAbbr,
+  evaluateBudgetUsageWithAdhoc,
   generateHierarchicalCostCenterCode,
   generateNextCostCenterCode,
   hasActiveBudgetHoldInSubtree,
   hasPendingDeactivationForCostCenter,
+  isAdhocBudgetName,
   isCostCenterUsableForBudget,
   isNameUniqueUnderParent,
   previewEditImpact,
@@ -329,5 +331,71 @@ describe("Repository Budgeting Updated Rules (RepoBudget.drawio.png)", () => {
     expect(unitIt.children[0].rollupAllocated).toBe(4_500_000_000);
     expect(unitIt.children[0].children[0].rollupAllocated).toBe(1_000_000_000);
     expect(unitIt.children[0].children[0].directItemCount).toBe(2);
+  });
+
+  it("mendeteksi pos Ad-hoc dan mengevaluasi pengajuan reguler, over-budget nyomot Ad-hoc, Ad-hoc only, dan Hard Block", () => {
+    expect(isAdhocBudgetName("Adhoc")).toBe(true);
+    expect(isAdhocBudgetName("Ad-hoc CapEx Network")).toBe(true);
+    expect(isAdhocBudgetName("Anggaran Ad Hoc OpEx")).toBe(true);
+    expect(isAdhocBudgetName("Pengadaan Switch & Router Core")).toBe(false);
+
+    // 1. Dalam batas pos Excel (600jt) -> normal, tanpa Ad-hoc
+    const normal = evaluateBudgetUsageWithAdhoc({
+      estimatedAmount: 500_000_000,
+      mode: "REGULAR",
+      regularRemaining: 600_000_000,
+      adhocRemaining: 200_000_000,
+    });
+    expect(normal.allowed).toBe(true);
+    expect(normal.usesAdhoc).toBe(false);
+    expect(normal.regularHoldAmount).toBe(500_000_000);
+    expect(normal.adhocHoldAmount).toBe(0);
+
+    // 2. Melebihi pos Excel (700jt > 600jt) tapi selisih 100jt <= Ad-hoc (200jt) -> lolos + approval di PR
+    const overflow = evaluateBudgetUsageWithAdhoc({
+      estimatedAmount: 700_000_000,
+      mode: "REGULAR",
+      regularRemaining: 600_000_000,
+      adhocRemaining: 200_000_000,
+    });
+    expect(overflow.allowed).toBe(true);
+    expect(overflow.usesAdhoc).toBe(true);
+    expect(overflow.requiresPrAdhocApproval).toBe(true);
+    expect(overflow.regularHoldAmount).toBe(600_000_000);
+    expect(overflow.adhocHoldAmount).toBe(100_000_000);
+
+    // 3. Melebihi gabungan pos Excel (600jt) + Ad-hoc (200jt) = 850jt -> HARD BLOCK
+    const blocked = evaluateBudgetUsageWithAdhoc({
+      estimatedAmount: 850_000_000,
+      mode: "REGULAR",
+      regularRemaining: 600_000_000,
+      adhocRemaining: 200_000_000,
+    });
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.hardBlocked).toBe(true);
+    expect(blocked.shortfall).toBe(50_000_000);
+
+    // 4. Belanja Ad-hoc di luar Excel (150jt <= 200jt) -> lolos + approval di PR
+    const adhocOnlyOk = evaluateBudgetUsageWithAdhoc({
+      estimatedAmount: 150_000_000,
+      mode: "ADHOC_ONLY",
+      regularRemaining: 0,
+      adhocRemaining: 200_000_000,
+    });
+    expect(adhocOnlyOk.allowed).toBe(true);
+    expect(adhocOnlyOk.usesAdhoc).toBe(true);
+    expect(adhocOnlyOk.regularHoldAmount).toBe(0);
+    expect(adhocOnlyOk.adhocHoldAmount).toBe(150_000_000);
+
+    // 5. Belanja Ad-hoc di luar Excel melebihi sisa Ad-hoc (250jt > 200jt) -> HARD BLOCK
+    const adhocOnlyBlocked = evaluateBudgetUsageWithAdhoc({
+      estimatedAmount: 250_000_000,
+      mode: "ADHOC_ONLY",
+      regularRemaining: 0,
+      adhocRemaining: 200_000_000,
+    });
+    expect(adhocOnlyBlocked.allowed).toBe(false);
+    expect(adhocOnlyBlocked.hardBlocked).toBe(true);
+    expect(adhocOnlyBlocked.shortfall).toBe(50_000_000);
   });
 });

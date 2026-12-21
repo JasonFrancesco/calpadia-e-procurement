@@ -49,33 +49,66 @@ export async function POST(
     }
 
     const alloc = data.budgetAllocations.find((a) => a.id === plan.budgetAllocationId);
+    const adhocAlloc = plan.adhocAllocationId
+      ? data.budgetAllocations.find((a) => a.id === plan.adhocAllocationId)
+      : undefined;
     const cc = data.costCenters.find((c) => c.id === plan.costCenterId);
-    if (!alloc || !cc) {
+    if ((!alloc && !adhocAlloc) || !cc) {
       return { status: 404 as const, body: { ok: false, error: "Alokasi anggaran terkait tidak ditemukan." } };
     }
 
     const now = new Date().toISOString();
-    alloc.heldAmount = Math.max(0, alloc.heldAmount - plan.estimatedAmount);
-    alloc.updatedAt = now;
-    const balanceAfter = computeRemainingBudget(alloc);
+    const adhocRelease = plan.adhocHoldAmount ?? 0;
+    const regularRelease =
+      typeof plan.regularHoldAmount === "number"
+        ? plan.regularHoldAmount
+        : adhocRelease > 0 && alloc?.id === adhocAlloc?.id
+          ? 0
+          : plan.estimatedAmount - adhocRelease;
+
+    let balanceAfter = 0;
+    if (alloc && regularRelease > 0) {
+      alloc.heldAmount = Math.max(0, alloc.heldAmount - regularRelease);
+      alloc.updatedAt = now;
+      balanceAfter = computeRemainingBudget(alloc);
+      data.budgetLedgerHistories.unshift({
+        id: crypto.randomUUID(),
+        budgetAllocationId: alloc.id,
+        budgetPlanId: plan.id,
+        costCenterCode: cc.code,
+        budgetType: plan.budgetType,
+        movementType: "RELEASE_CANCEL",
+        amountDelta: regularRelease,
+        balanceAfter,
+        notes: `Release Budget Hold [${plan.planCode}]: ${parsed.data.cancelReason}`,
+        actorUsername: session.username,
+        createdAt: now,
+      });
+    }
+
+    if (adhocAlloc && adhocRelease > 0) {
+      adhocAlloc.heldAmount = Math.max(0, adhocAlloc.heldAmount - adhocRelease);
+      adhocAlloc.updatedAt = now;
+      const adhocBalanceAfter = computeRemainingBudget(adhocAlloc);
+      if (regularRelease === 0) balanceAfter = adhocBalanceAfter;
+      data.budgetLedgerHistories.unshift({
+        id: crypto.randomUUID(),
+        budgetAllocationId: adhocAlloc.id,
+        budgetPlanId: plan.id,
+        costCenterCode: cc.code,
+        budgetType: plan.budgetType,
+        movementType: "RELEASE_CANCEL",
+        amountDelta: adhocRelease,
+        balanceAfter: adhocBalanceAfter,
+        notes: `Release Budget Hold Ad-hoc [${plan.planCode}]: ${parsed.data.cancelReason}`,
+        actorUsername: session.username,
+        createdAt: now,
+      });
+    }
 
     plan.status = "CANCELLED";
     plan.cancelReason = parsed.data.cancelReason;
     plan.updatedAt = now;
-
-    data.budgetLedgerHistories.unshift({
-      id: crypto.randomUUID(),
-      budgetAllocationId: alloc.id,
-      budgetPlanId: plan.id,
-      costCenterCode: cc.code,
-      budgetType: plan.budgetType,
-      movementType: "RELEASE_CANCEL",
-      amountDelta: plan.estimatedAmount,
-      balanceAfter,
-      notes: `Release Budget Hold [${plan.planCode}]: ${parsed.data.cancelReason}`,
-      actorUsername: session.username,
-      createdAt: now,
-    });
 
     queueEmailOutbox(data, {
       to: session.email,

@@ -19,6 +19,8 @@ import {
 import { BudgetUtilizationMeter } from "@/components/ui/procurement-visuals";
 import {
   computeBudgetRollupSummary,
+  evaluateBudgetUsageWithAdhoc,
+  isAdhocBudgetName,
   type BudgetRollupNode,
 } from "@/lib/domain/budgeting-rules";
 import { formatDateTimeID, formatIDR } from "@/lib/format";
@@ -80,10 +82,16 @@ interface BudgetAllocation {
 interface BudgetPlan {
   id: string;
   planCode: string;
+  budgetAllocationId?: string;
+  budgetName?: string;
   costCenterId: string;
   budgetType: "CAPEX" | "OPEX";
   title: string;
   estimatedAmount: number;
+  regularHoldAmount?: number;
+  adhocHoldAmount?: number;
+  usesAdhoc?: boolean;
+  adhocApprovalStage?: "PR" | null;
   plannedQuarter: "Q1" | "Q2" | "Q3" | "Q4";
   plannedYear: number;
   status: string;
@@ -232,6 +240,7 @@ export function BudgetingConsole() {
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
   const [selectedCcId, setSelectedCcId] = useState("");
   const [selectedType, setSelectedType] = useState<"CAPEX" | "OPEX">("OPEX");
+  const [selectedAllocId, setSelectedAllocId] = useState<string>("");
   const [planTitle, setPlanTitle] = useState("");
   const [planEstimate, setPlanEstimate] = useState("");
   const [planStartDate, setPlanStartDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -368,33 +377,79 @@ export function BudgetingConsole() {
   const usableSet = new Set(data.meta.usableCostCenterIds);
   const usableCostCenters = data.costCenters.filter((c) => usableSet.has(c.id));
 
-  // Ringkasan saldo per CapEx & OpEx untuk CC terpilih (agregasi seluruh pos Nama Anggaran di CC tsb)
+  // Ringkasan saldo per CapEx & OpEx untuk CC terpilih (pisahkan Pos Reguler Excel vs Kantong Ad-hoc)
   const opexAllocs = data.budgetAllocations.filter(
     (a) => a.costCenterId === selectedCcId && a.fiscalYear === selectedYear && a.budgetType === "OPEX",
   );
   const capexAllocs = data.budgetAllocations.filter(
     (a) => a.costCenterId === selectedCcId && a.fiscalYear === selectedYear && a.budgetType === "CAPEX",
   );
-  const opexRemaining =
-    opexAllocs.length > 0
-      ? opexAllocs.reduce((s, a) => s + (a.allocatedAmount - a.realizedAmount - a.heldAmount), 0)
-      : null;
-  const capexRemaining =
-    capexAllocs.length > 0
-      ? capexAllocs.reduce((s, a) => s + (a.allocatedAmount - a.realizedAmount - a.heldAmount), 0)
-      : null;
+  const opexRegularAllocs = opexAllocs.filter((a) => !isAdhocBudgetName(a.budgetName));
+  const opexAdhocAllocs = opexAllocs.filter((a) => isAdhocBudgetName(a.budgetName));
+  const capexRegularAllocs = capexAllocs.filter((a) => !isAdhocBudgetName(a.budgetName));
+  const capexAdhocAllocs = capexAllocs.filter((a) => isAdhocBudgetName(a.budgetName));
+
+  const sumRem = (list: BudgetAllocation[]) =>
+    list.reduce((s, a) => s + (a.allocatedAmount - a.realizedAmount - a.heldAmount), 0);
+
+  const opexRemaining = opexRegularAllocs.length > 0 ? sumRem(opexRegularAllocs) : null;
+  const opexAdhocRemaining = opexAdhocAllocs.length > 0 ? sumRem(opexAdhocAllocs) : null;
+  const capexRemaining = capexRegularAllocs.length > 0 ? sumRem(capexRegularAllocs) : null;
+  const capexAdhocRemaining = capexAdhocAllocs.length > 0 ? sumRem(capexAdhocAllocs) : null;
+
+  const activeRegularAllocs = selectedType === "OPEX" ? opexRegularAllocs : capexRegularAllocs;
+  const activeAdhocAllocs = selectedType === "OPEX" ? opexAdhocAllocs : capexAdhocAllocs;
+  const activeAdhocAlloc = activeAdhocAllocs[0];
+  const activeAdhocAllocated = activeAdhocAllocs.reduce((s, a) => s + a.allocatedAmount, 0);
+  const activeAdhocRemaining = Math.max(0, sumRem(activeAdhocAllocs));
+
+  const effectiveAllocId =
+    selectedAllocId === "ADHOC_ONLY" && activeAdhocAllocs.length > 0
+      ? "ADHOC_ONLY"
+      : activeRegularAllocs.some((a) => a.id === selectedAllocId)
+        ? selectedAllocId
+        : (activeRegularAllocs[0]?.id ?? (activeAdhocAllocs.length > 0 ? "ADHOC_ONLY" : ""));
+
+  const isAdhocOnlySelection = effectiveAllocId === "ADHOC_ONLY";
+  const selectedRegularAlloc = isAdhocOnlySelection
+    ? undefined
+    : activeRegularAllocs.find((a) => a.id === effectiveAllocId);
 
   const matchingAllocs = selectedType === "OPEX" ? opexAllocs : capexAllocs;
-  const matchingAlloc = matchingAllocs.length > 0 ? matchingAllocs[0] : undefined;
-  const annualAmt = matchingAllocs.reduce((s, a) => s + a.annualAmount, 0);
-  const allocatedAmt = matchingAllocs.reduce((s, a) => s + a.allocatedAmount, 0);
-  const realizedAmt = matchingAllocs.reduce((s, a) => s + a.realizedAmount, 0);
-  const heldAmt = matchingAllocs.reduce((s, a) => s + a.heldAmount, 0);
-  const remainingAmt = allocatedAmt - realizedAmt - heldAmt;
+  const matchingAlloc = selectedRegularAlloc ?? activeAdhocAlloc;
+  const annualAmt = selectedRegularAlloc
+    ? selectedRegularAlloc.annualAmount
+    : isAdhocOnlySelection
+      ? activeAdhocAllocs.reduce((s, a) => s + a.annualAmount, 0)
+      : matchingAllocs.reduce((s, a) => s + a.annualAmount, 0);
+  const allocatedAmt = selectedRegularAlloc
+    ? selectedRegularAlloc.allocatedAmount
+    : isAdhocOnlySelection
+      ? activeAdhocAllocated
+      : matchingAllocs.reduce((s, a) => s + a.allocatedAmount, 0);
+  const realizedAmt = selectedRegularAlloc
+    ? selectedRegularAlloc.realizedAmount
+    : isAdhocOnlySelection
+      ? activeAdhocAllocs.reduce((s, a) => s + a.realizedAmount, 0)
+      : matchingAllocs.reduce((s, a) => s + a.realizedAmount, 0);
+  const heldAmt = selectedRegularAlloc
+    ? selectedRegularAlloc.heldAmount
+    : isAdhocOnlySelection
+      ? activeAdhocAllocs.reduce((s, a) => s + a.heldAmount, 0)
+      : matchingAllocs.reduce((s, a) => s + a.heldAmount, 0);
+  const remainingAmt = Math.max(0, allocatedAmt - realizedAmt - heldAmt);
 
   const estNumber = Number(planEstimate || 0);
+  const planEval = evaluateBudgetUsageWithAdhoc({
+    estimatedAmount: estNumber,
+    mode: isAdhocOnlySelection ? "ADHOC_ONLY" : "REGULAR",
+    regularRemaining: selectedRegularAlloc
+      ? Math.max(0, selectedRegularAlloc.allocatedAmount - selectedRegularAlloc.realizedAmount - selectedRegularAlloc.heldAmount)
+      : 0,
+    adhocRemaining: activeAdhocRemaining,
+  });
   const isHardBlocked =
-    !matchingAlloc || !selectedCcId || (estNumber > 0 && estNumber > remainingAmt);
+    !effectiveAllocId || !selectedCcId || (estNumber > 0 && planEval.hardBlocked);
 
   // Handlers
   const handleSubmitPlan = async (e: FormEvent) => {
@@ -408,6 +463,7 @@ export function BudgetingConsole() {
         body: JSON.stringify({
           costCenterId: selectedCcId,
           budgetType: selectedType,
+          budgetAllocationId: effectiveAllocId || undefined,
           title: planTitle,
           estimatedAmount: Number(planEstimate),
           plannedStartDate: planStartDate,
@@ -1063,7 +1119,7 @@ export function BudgetingConsole() {
             )
           ) : (
             <div className="space-y-6">
-              {companyRollupSection}
+              {canViewFinanceTabs && companyRollupSection}
 
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
               {/* Kiri: Ringkasan Ledger Anggaran + Histori Mutasi */}
@@ -1105,18 +1161,22 @@ export function BudgetingConsole() {
                     </div>
                   </div>
 
-                  {/* Pilihan CapEx / OpEx beserta Sisa Anggaran masing-masing (Bagian D Step 31) */}
+                  {/* Pilihan CapEx / OpEx beserta Sisa Anggaran Reguler & Ad-hoc masing-masing (Bagian D Poin 9 & 10) */}
                   <div className="mt-3 grid grid-cols-2 gap-3" role="radiogroup" aria-label="Pilih Jenis Anggaran">
                     {(["OPEX", "CAPEX"] as const).map((bType) => {
                       const active = selectedType === bType;
                       const rem = bType === "OPEX" ? opexRemaining : capexRemaining;
+                      const adhocRem = bType === "OPEX" ? opexAdhocRemaining : capexAdhocRemaining;
                       return (
                         <button
                           key={bType}
                           type="button"
                           role="radio"
                           aria-checked={active}
-                          onClick={() => setSelectedType(bType)}
+                          onClick={() => {
+                            setSelectedType(bType);
+                            setSelectedAllocId("");
+                          }}
                           className={`rounded-[6px] border px-3.5 py-2.5 text-left transition-colors ${
                             active
                               ? "border-brand bg-brand-subtle/70 ring-1 ring-brand/30"
@@ -1131,7 +1191,7 @@ export function BudgetingConsole() {
                               </span>
                             )}
                           </div>
-                          <p className="mt-1 text-[11px] text-ink-muted">Sisa Anggaran</p>
+                          <p className="mt-1 text-[11px] text-ink-muted">Sisa Anggaran (Excel)</p>
                           <p
                             className={`font-mono text-sm font-semibold tabular-nums-strict ${
                               rem === null ? "text-ink-muted" : rem > 0 ? "text-success" : "text-danger"
@@ -1139,10 +1199,98 @@ export function BudgetingConsole() {
                           >
                             {rem === null ? "Belum diaktifkan" : formatIDR(rem)}
                           </p>
+                          <div className="mt-2 flex items-center justify-between border-t border-border/70 pt-1.5 text-[11px]">
+                            <span className="font-medium text-warning">Anggaran Ad-hoc:</span>
+                            <span className="font-mono font-semibold text-ink tabular-nums-strict">
+                              {adhocRem === null ? "Belum ada" : formatIDR(adhocRem)}
+                            </span>
+                          </div>
                         </button>
                       );
                     })}
                   </div>
+
+                  {/* Tabel Pos Nama Anggaran (dari Excel) + Ad-hoc untuk CC & Jenis terpilih */}
+                  {(activeRegularAllocs.length > 0 || activeAdhocAllocs.length > 0) && (
+                    <div className="mt-4 overflow-hidden rounded-[6px] border border-border">
+                      <div className="border-b border-border bg-subtle/60 px-3.5 py-2 text-[11px] font-semibold text-ink-secondary">
+                        Daftar Nama Anggaran {selectedType} {selectedYear} (klik baris untuk memilih di form)
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full border-collapse text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-border bg-subtle/30 text-[11px] font-semibold text-ink-muted">
+                              <th className="px-3 py-2">Nama Anggaran</th>
+                              <th className="px-3 py-2 text-center">Kuartal</th>
+                              <th className="px-3 py-2 text-right">Alokasi Excel</th>
+                              <th className="px-3 py-2 text-right">Sisa</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border">
+                            {activeRegularAllocs.map((a) => {
+                              const rem = Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount);
+                              const isSelected = effectiveAllocId === a.id;
+                              return (
+                                <tr
+                                  key={a.id}
+                                  onClick={() => setSelectedAllocId(a.id)}
+                                  className={`cursor-pointer transition-colors ${
+                                    isSelected ? "bg-brand-subtle/60" : "hover:bg-subtle/50"
+                                  }`}
+                                >
+                                  <td className="px-3 py-2 font-medium text-ink">
+                                    <div className="flex items-center gap-1.5">
+                                      <span>{a.budgetName}</span>
+                                      {isSelected && (
+                                        <span className="rounded-[4px] bg-brand px-1.5 py-0.5 text-[10px] font-semibold text-brand-fg">
+                                          Aktif
+                                        </span>
+                                      )}
+                                    </div>
+                                  </td>
+                                  <td className="px-3 py-2 text-center font-mono text-ink-secondary">
+                                    {a.implementationQuarter ?? "Q1"}
+                                  </td>
+                                  <td className="px-3 py-2 text-right font-mono tabular-nums-strict text-ink-secondary whitespace-nowrap">
+                                    {formatIDR(a.allocatedAmount)}
+                                  </td>
+                                  <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict text-success whitespace-nowrap">
+                                    {formatIDR(rem)}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                            {activeAdhocAllocs.length > 0 && (
+                              <tr
+                                onClick={() => setSelectedAllocId("ADHOC_ONLY")}
+                                className={`cursor-pointer transition-colors ${
+                                  isAdhocOnlySelection
+                                    ? "bg-warning-bg/80"
+                                    : "bg-warning-bg/30 hover:bg-warning-bg/60"
+                                }`}
+                              >
+                                <td className="px-3 py-2 font-semibold text-warning">
+                                  <div className="flex items-center gap-1.5">
+                                    <span>Anggaran Ad-hoc {selectedType}</span>
+                                    <span className="rounded-[4px] bg-warning/15 px-1.5 py-0.5 text-[10px] font-semibold text-warning">
+                                      Approval di PR
+                                    </span>
+                                  </div>
+                                </td>
+                                <td className="px-3 py-2 text-center font-mono text-ink-muted">-</td>
+                                <td className="px-3 py-2 text-right font-mono tabular-nums-strict text-ink-secondary whitespace-nowrap">
+                                  {formatIDR(activeAdhocAllocated)}
+                                </td>
+                                <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict text-warning whitespace-nowrap">
+                                  {formatIDR(activeAdhocRemaining)}
+                                </td>
+                              </tr>
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
 
                   {!matchingAlloc ? (
                     <p className="py-6 text-sm text-ink-secondary">
@@ -1246,15 +1394,45 @@ export function BudgetingConsole() {
                   <div>
                     <h2 className="text-base font-semibold text-ink">Ajukan Penggunaan Budget</h2>
                     <p className="mt-0.5 text-xs text-ink-secondary">
-                      Tanpa approval: budget langsung di-hold saat disimpan. Nominal melebihi Sisa Anggaran = hard block.
+                      Pilih Nama Anggaran dari tabel Excel. Nominal melebihi pos Excel dapat mengambil Sisa Ad-hoc (approval di tahap PR).
                     </p>
                   </div>
                   <span className="page-eyebrow shrink-0">{selectedType} {selectedYear}</span>
                 </div>
                 <form onSubmit={handleSubmitPlan} className="mt-4 space-y-4">
                   <div>
+                    <label htmlFor="bp-alloc" className="field-label">
+                      Nama Anggaran (dari Tabel Excel) <span className="text-danger">*</span>
+                    </label>
+                    <select
+                      id="bp-alloc"
+                      value={effectiveAllocId}
+                      onChange={(e) => setSelectedAllocId(e.target.value)}
+                      className="field-control"
+                      disabled={activeRegularAllocs.length === 0 && activeAdhocAllocs.length === 0}
+                    >
+                      {activeRegularAllocs.length === 0 && activeAdhocAllocs.length === 0 && (
+                        <option value="">Belum ada pos anggaran aktif</option>
+                      )}
+                      {activeRegularAllocs.map((a) => {
+                        const rem = Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount);
+                        return (
+                          <option key={a.id} value={a.id}>
+                            {a.budgetName} ({a.implementationQuarter ?? "Q1"}) — Sisa {formatIDR(rem)}
+                          </option>
+                        );
+                      })}
+                      {activeAdhocAllocs.length > 0 && (
+                        <option value="ADHOC_ONLY">
+                          Belanja Ad-hoc (Di luar rencana Excel) — Sisa Ad-hoc {formatIDR(activeAdhocRemaining)}
+                        </option>
+                      )}
+                    </select>
+                  </div>
+
+                  <div>
                     <label htmlFor="bp-title" className="field-label">
-                      Judul Rencana Belanja <span className="text-danger">*</span>
+                      Judul / Keterangan Pengajuan <span className="text-danger">*</span>
                     </label>
                     <input
                       id="bp-title"
@@ -1321,20 +1499,39 @@ export function BudgetingConsole() {
                     className={
                       isHardBlocked
                         ? "rounded-[4px] border border-danger/50 bg-danger-bg p-3 text-xs text-danger"
-                        : "rounded-[4px] border border-success/40 bg-success-bg p-3 text-xs text-success"
+                        : estNumber > 0 && planEval.usesAdhoc
+                          ? "rounded-[4px] border border-warning/50 bg-warning-bg p-3 text-xs text-warning"
+                          : "rounded-[4px] border border-success/40 bg-success-bg p-3 text-xs text-success"
                     }
                   >
                     <div className="flex justify-between font-semibold">
-                      <span>Sisa Anggaran ({selectedType}):</span>
+                      <span>
+                        {isAdhocOnlySelection
+                          ? `Sisa Ad-hoc (${selectedType}):`
+                          : `Sisa Pos Excel (${selectedType}):`}
+                      </span>
                       <span className="font-mono">{formatIDR(remainingAmt)}</span>
                     </div>
-                    {estNumber > remainingAmt && matchingAlloc && (
-                      <p className="mt-1 font-semibold">
-                        HARD BLOCK: Estimasi nominal melebihi Sisa Anggaran sebesar{" "}
-                        {formatIDR(estNumber - remainingAmt)}. Pengajuan tidak dapat disimpan.
+                    {!isAdhocOnlySelection && activeAdhocAllocs.length > 0 && (
+                      <div className="mt-1 flex justify-between text-[11px] opacity-90">
+                        <span>Sisa Cadangan Ad-hoc ({selectedType}):</span>
+                        <span className="font-mono font-semibold">{formatIDR(activeAdhocRemaining)}</span>
+                      </div>
+                    )}
+                    {estNumber > 0 && planEval.hardBlocked && effectiveAllocId && (
+                      <p className="mt-1.5 font-semibold">
+                        HARD BLOCK: Estimasi nominal melebihi batas anggaran tersedia sebesar{" "}
+                        {formatIDR(planEval.shortfall)}. Pengajuan tidak dapat disimpan.
                       </p>
                     )}
-                    {!matchingAlloc && (
+                    {estNumber > 0 && !planEval.hardBlocked && planEval.usesAdhoc && (
+                      <p className="mt-1.5 font-semibold">
+                        {isAdhocOnlySelection
+                          ? `Menggunakan Anggaran Ad-hoc sebesar ${formatIDR(planEval.adhocHoldAmount)}. Approval penggunaan Ad-hoc akan diproses di tahap PR.`
+                          : `Melebihi pos Excel: mengambil ${formatIDR(planEval.regularHoldAmount)} dari pos Excel + ${formatIDR(planEval.adhocHoldAmount)} dari Sisa Ad-hoc. Approval Ad-hoc diproses di tahap PR.`}
+                      </p>
+                    )}
+                    {!effectiveAllocId && (
                       <p className="mt-1 font-semibold">
                         Anggaran belum tersedia atau belum disetujui Finance Head.
                       </p>
@@ -1343,10 +1540,14 @@ export function BudgetingConsole() {
 
                   <button
                     type="submit"
-                    disabled={submittingPlan || !matchingAlloc || (estNumber > 0 && estNumber > remainingAmt)}
+                    disabled={submittingPlan || !effectiveAllocId || (estNumber > 0 && planEval.hardBlocked)}
                     className="h-10 w-full rounded-[6px] bg-brand px-4 text-sm font-semibold text-brand-fg hover:bg-brand-hover disabled:opacity-50"
                   >
-                    {submittingPlan ? "Memproses Budget Hold..." : "Submit Pengajuan Budget"}
+                    {submittingPlan
+                      ? "Memproses Budget Hold..."
+                      : estNumber > 0 && !planEval.hardBlocked && planEval.usesAdhoc
+                        ? "Submit Pengajuan (Dengan Ad-hoc · Approval PR)"
+                        : "Submit Pengajuan Budget"}
                   </button>
                 </form>
               </section>
@@ -1395,6 +1596,16 @@ export function BudgetingConsole() {
                         </td>
                         <td className="px-4 py-3">
                           <p className="font-medium text-ink">{plan.title}</p>
+                          {plan.budgetName && (
+                            <p className="mt-0.5 text-[11px] text-ink-muted">
+                              Pos Anggaran: <span className="font-medium text-ink-secondary">{plan.budgetName}</span>
+                            </p>
+                          )}
+                          {plan.usesAdhoc && (plan.adhocHoldAmount ?? 0) > 0 && (
+                            <span className="mt-1 inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 text-[10px] font-semibold text-warning">
+                              Pakai Ad-hoc {formatIDR(plan.adhocHoldAmount ?? 0)} · Approval di PR
+                            </span>
+                          )}
                           {plan.cancelReason && (
                             <p className="mt-0.5 text-xs text-danger">Alasan batal: {plan.cancelReason}</p>
                           )}
