@@ -351,24 +351,6 @@ export function PrConsole() {
     ]);
   };
 
-  const addNonCatalogRow = () => {
-    setPrItems((prev) => [
-      ...prev,
-      {
-        id: `tmp-${Date.now()}-${Math.random()}`,
-        source: "NON_CATALOG",
-        catalogItemId: null,
-        itemCode: "NON-CAT",
-        itemName: "",
-        uom: "Unit",
-        quantity: 1,
-        unitPrice: 0,
-        subtotal: 0,
-        specificationNote: "",
-      },
-    ]);
-  };
-
   const updatePrItem = (idx: number, patch: Partial<PrItemRow>) => {
     setPrItems((prev) =>
       prev.map((row, i) => {
@@ -1197,35 +1179,36 @@ export function PrConsole() {
                     <p className="text-xs font-semibold text-ink">
                       Pilih Item dari Repository Katalog (Opsional)
                     </p>
-                    <div className="flex flex-wrap gap-2">
-                      {catalogItems.length > 0 && (
-                        <select
-                          aria-label="Tambah item dari katalog aktif"
-                          defaultValue=""
-                          onChange={(e) => {
-                            const found = catalogItems.find((c) => c.id === e.target.value);
-                            if (found) addCatalogItemToPr(found);
-                            e.target.value = "";
-                          }}
-                          className="h-8 rounded-[4px] border border-border-strong bg-panel px-2.5 text-xs text-ink"
-                        >
-                          <option value="">+ Pilih dari Katalog Aktif...</option>
-                          {catalogItems.map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.itemCode} - {c.name} ({formatIDR(c.currentUnitPrice)}/{c.uom})
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                      <button
-                        type="button"
-                        onClick={addNonCatalogRow}
-                        className="h-8 rounded-[4px] border border-border-strong bg-panel px-2.5 text-xs font-semibold text-ink hover:bg-subtle"
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        aria-label="Tambah item dari katalog aktif"
+                        defaultValue=""
+                        disabled={catalogItems.length === 0}
+                        onChange={(e) => {
+                          const found = catalogItems.find((c) => c.id === e.target.value);
+                          if (found) addCatalogItemToPr(found);
+                          e.target.value = "";
+                        }}
+                        className="h-8 rounded-[4px] border border-border-strong bg-panel px-2.5 text-xs font-semibold text-ink disabled:cursor-not-allowed disabled:opacity-60"
                       >
-                        + Item Non-Katalog
-                      </button>
+                        <option value="">
+                          {catalogItems.length > 0
+                            ? "+ Item Katalog"
+                            : "+ Item Katalog (Belum ada item aktif)"}
+                        </option>
+                        {catalogItems.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.itemCode} - {c.name} ({formatIDR(c.currentUnitPrice)}/{c.uom})
+                          </option>
+                        ))}
+                      </select>
                     </div>
                   </div>
+                  {catalogItems.length === 0 && (
+                    <p className="text-[11px] text-ink-muted">
+                      Belum ada item aktif di Repository Katalog. Item dapat ditambahkan oleh Tim E-Proc melalui menu Repository Katalog.
+                    </p>
+                  )}
 
                   {prItems.length > 0 && (
                     <div className="overflow-x-auto">
