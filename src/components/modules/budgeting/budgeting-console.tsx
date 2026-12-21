@@ -260,6 +260,7 @@ export function BudgetingConsole() {
 
   // Bagian B: Modal Edit Cost Center & Tambah Turunan
   const [expandedCcIds, setExpandedCcIds] = useState<Set<string>>(() => new Set());
+  const [expandedRollupIds, setExpandedRollupIds] = useState<Set<string>>(() => new Set());
   const [editTarget, setEditTarget] = useState<CostCenter | null>(null);
   const [editOwnName, setEditOwnName] = useState("");
   const [editIsActive, setEditIsActive] = useState(true);
@@ -770,26 +771,36 @@ export function BudgetingConsole() {
 
       {companyRollup.units.length > 0 && (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[780px] border-collapse text-left text-xs">
+          <div className="flex items-center justify-between border-b border-border bg-subtle/40 px-4 py-2 text-[11px] text-ink-muted">
+            <span>Klik baris Unit atau Sub-unit untuk melihat rincian anggaran di bawahnya.</span>
+            <button
+              type="button"
+              onClick={() => {
+                const allParentIds: string[] = [];
+                const collect = (n: BudgetRollupNode) => {
+                  if (n.children.length > 0) {
+                    allParentIds.push(n.costCenterId);
+                    for (const c of n.children) collect(c);
+                  }
+                };
+                for (const u of companyRollup.units) collect(u);
+                if (expandedRollupIds.size >= allParentIds.length && allParentIds.length > 0) {
+                  setExpandedRollupIds(new Set());
+                } else {
+                  setExpandedRollupIds(new Set(allParentIds));
+                }
+              }}
+              className="font-medium text-brand hover:underline"
+            >
+              {expandedRollupIds.size > 0 ? "Tutup Semua" : "Buka Semua"}
+            </button>
+          </div>
+          <table className="w-full min-w-[560px] border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
-                <th className="px-4 py-2.5 align-top">Unit / Sub-unit / Sub sub-unit</th>
-                <th className="px-4 py-2.5 text-right align-top">
-                  <div>Anggaran Sendiri</div>
-                  <div className="text-[10px] font-normal text-ink-muted">Khusus level ini</div>
-                </th>
-                <th className="px-4 py-2.5 text-right align-top">
-                  <div>Total dari Bawahan</div>
-                  <div className="text-[10px] font-normal text-ink-muted">Sub-unit di bawahnya</div>
-                </th>
-                <th className="px-4 py-2.5 text-right align-top">
-                  <div>Total Anggaran</div>
-                  <div className="text-[10px] font-normal text-ink-muted">Sendiri + Bawahan</div>
-                </th>
-                <th className="px-4 py-2.5 text-right align-top">
-                  <div>Sisa Tersedia</div>
-                  <div className="text-[10px] font-normal text-ink-muted">Belum terpakai / di-hold</div>
-                </th>
+                <th className="px-4 py-2.5">Unit / Sub-unit / Sub sub-unit</th>
+                <th className="px-4 py-2.5 text-right">Total Anggaran</th>
+                <th className="px-4 py-2.5 text-right">Sisa Tersedia</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -797,45 +808,91 @@ export function BudgetingConsole() {
                 const rows: { node: BudgetRollupNode; depth: number }[] = [];
                 const visit = (node: BudgetRollupNode, depth: number) => {
                   rows.push({ node, depth });
-                  for (const child of node.children) visit(child, depth + 1);
+                  if (expandedRollupIds.has(node.costCenterId)) {
+                    for (const child of node.children) visit(child, depth + 1);
+                  }
                 };
                 for (const u of companyRollup.units) visit(u, 0);
-                return rows.map(({ node, depth }) => (
-                  <tr
-                    key={node.costCenterId}
-                    className={
-                      depth === 0
-                        ? "bg-subtle/30 font-semibold"
-                        : depth === 1
-                          ? "bg-panel"
-                          : "bg-panel text-ink-secondary"
-                    }
-                  >
-                    <td className="px-4 py-2.5">
-                      <div style={{ paddingLeft: `${depth * 20}px` }} className="flex items-center gap-2">
-                        <span className="font-mono text-[11px] font-semibold text-brand">
-                          {node.code}
-                        </span>
-                        <span className="text-ink">{node.ownName}</span>
-                        <span className="rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
-                          {LEVEL_BADGE[node.levelType]}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="px-4 py-2.5 text-right font-mono tabular-nums-strict whitespace-nowrap">
-                      {formatIDR(node.ownAllocated)}
-                    </td>
-                    <td className="px-4 py-2.5 text-right font-mono tabular-nums-strict text-ink-secondary whitespace-nowrap">
-                      {node.children.length > 0 ? formatIDR(node.childrenAllocated) : "-"}
-                    </td>
-                    <td className="px-4 py-2.5 text-right font-mono font-semibold text-ink tabular-nums-strict whitespace-nowrap">
-                      {formatIDR(node.rollupAllocated)}
-                    </td>
-                    <td className="px-4 py-2.5 text-right font-mono font-semibold text-success tabular-nums-strict whitespace-nowrap">
-                      {formatIDR(node.rollupRemaining)}
-                    </td>
-                  </tr>
-                ));
+
+                const toggleNode = (id: string) => {
+                  setExpandedRollupIds((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(id)) next.delete(id);
+                    else next.add(id);
+                    return next;
+                  });
+                };
+
+                return rows.map(({ node, depth }) => {
+                  const hasChildren = node.children.length > 0;
+                  const isExpanded = expandedRollupIds.has(node.costCenterId);
+                  return (
+                    <tr
+                      key={node.costCenterId}
+                      onClick={hasChildren ? () => toggleNode(node.costCenterId) : undefined}
+                      className={`${
+                        depth === 0
+                          ? "bg-subtle/30 font-semibold"
+                          : depth === 1
+                            ? "bg-panel"
+                            : "bg-panel text-ink-secondary"
+                      } ${hasChildren ? "cursor-pointer hover:bg-subtle/60" : ""}`}
+                    >
+                      <td className="px-4 py-2.5">
+                        <div
+                          style={{ paddingLeft: `${depth * 22}px` }}
+                          className="flex items-center gap-2"
+                        >
+                          {hasChildren ? (
+                            <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center text-ink-muted">
+                              {isExpanded ? (
+                                <CaretDown className="h-3.5 w-3.5" weight="bold" />
+                              ) : (
+                                <CaretRight className="h-3.5 w-3.5" weight="bold" />
+                              )}
+                            </span>
+                          ) : (
+                            <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center text-ink-muted/60">
+                              {depth > 0 ? "└" : ""}
+                            </span>
+                          )}
+                          <span className="font-mono text-[11px] font-semibold text-brand">
+                            {node.code}
+                          </span>
+                          <span className="text-ink">{node.ownName}</span>
+                          <span className="rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+                            {LEVEL_BADGE[node.levelType]}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                        <div className="font-mono font-semibold text-ink tabular-nums-strict">
+                          {formatIDR(node.rollupAllocated)}
+                        </div>
+                        {node.ownAllocated > 0 && node.childrenAllocated > 0 ? (
+                          <div className="mt-0.5 text-[10px] font-normal text-ink-muted">
+                            Sendiri {formatIDR(node.ownAllocated)} + Bawahan {formatIDR(node.childrenAllocated)}
+                          </div>
+                        ) : hasChildren && node.ownAllocated === 0 ? (
+                          <div className="mt-0.5 text-[10px] font-normal text-ink-muted">
+                            Dari {node.children.length}{" "}
+                            {node.levelType === "UNIT" ? "sub-unit" : "sub sub-unit"}
+                          </div>
+                        ) : null}
+                      </td>
+                      <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                        <div className="font-mono font-semibold text-success tabular-nums-strict">
+                          {formatIDR(node.rollupRemaining)}
+                        </div>
+                        {node.rollupHeld > 0 && (
+                          <div className="mt-0.5 text-[10px] font-normal text-warning">
+                            Di-hold {formatIDR(node.rollupHeld)}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                });
               })()}
             </tbody>
           </table>
