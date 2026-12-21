@@ -412,3 +412,158 @@ export function getCostCenterDisplayStatus(
   if (hasPendingEdit) return "MENUNGGU_APPROVAL";
   return cc.isActive ? "AKTIF" : "NONAKTIF";
 }
+
+export interface BudgetRollupNode {
+  costCenterId: string;
+  code: string;
+  name: string;
+  ownName: string;
+  levelType: CostCenterLevelType;
+  parentCostCenterId: string | null;
+  ownAllocated: number;
+  ownRealized: number;
+  ownHeld: number;
+  ownRemaining: number;
+  childrenAllocated: number;
+  rollupAllocated: number;
+  rollupRealized: number;
+  rollupHeld: number;
+  rollupRemaining: number;
+  capexAllocated: number;
+  opexAllocated: number;
+  capexRemaining: number;
+  opexRemaining: number;
+  directItemCount: number;
+  children: BudgetRollupNode[];
+}
+
+export interface CompanyBudgetRollupSummary {
+  fiscalYear: number;
+  companyAllocated: number;
+  companyRealized: number;
+  companyHeld: number;
+  companyRemaining: number;
+  companyCapexAllocated: number;
+  companyOpexAllocated: number;
+  companyCapexRemaining: number;
+  companyOpexRemaining: number;
+  unitCount: number;
+  units: BudgetRollupNode[];
+}
+
+export function computeBudgetRollupSummary(params: {
+  costCenters: CostCenterRecord[];
+  budgetAllocations: BudgetAllocationRecord[];
+  fiscalYear: number;
+}): CompanyBudgetRollupSummary {
+  const activeCcs = params.costCenters.filter((c) => c.approvalStatus === "ACTIVE");
+  const ccById = new Map(activeCcs.map((c) => [c.id, c]));
+  const childrenMap = new Map<string, CostCenterRecord[]>();
+
+  for (const cc of activeCcs) {
+    if (cc.parentCostCenterId && ccById.has(cc.parentCostCenterId)) {
+      const list = childrenMap.get(cc.parentCostCenterId) ?? [];
+      list.push(cc);
+      childrenMap.set(cc.parentCostCenterId, list);
+    }
+  }
+
+  const allocsByCc = new Map<string, BudgetAllocationRecord[]>();
+  for (const a of params.budgetAllocations) {
+    if (a.fiscalYear !== params.fiscalYear) continue;
+    const list = allocsByCc.get(a.costCenterId) ?? [];
+    list.push(a);
+    allocsByCc.set(a.costCenterId, list);
+  }
+
+  const buildNode = (cc: CostCenterRecord): BudgetRollupNode => {
+    const directAllocs = allocsByCc.get(cc.id) ?? [];
+    let ownAllocated = 0;
+    let ownRealized = 0;
+    let ownHeld = 0;
+    let ownCapexAlloc = 0;
+    let ownOpexAlloc = 0;
+    let ownCapexRem = 0;
+    let ownOpexRem = 0;
+
+    for (const a of directAllocs) {
+      const rem = a.allocatedAmount - a.realizedAmount - a.heldAmount;
+      ownAllocated += a.allocatedAmount;
+      ownRealized += a.realizedAmount;
+      ownHeld += a.heldAmount;
+      if (a.budgetType === "CAPEX") {
+        ownCapexAlloc += a.allocatedAmount;
+        ownCapexRem += rem;
+      } else {
+        ownOpexAlloc += a.allocatedAmount;
+        ownOpexRem += rem;
+      }
+    }
+
+    const childRecords = (childrenMap.get(cc.id) ?? []).sort((a, b) =>
+      a.code.localeCompare(b.code),
+    );
+    const childNodes = childRecords.map(buildNode);
+
+    const childrenAllocated = childNodes.reduce((s, c) => s + c.rollupAllocated, 0);
+    const childrenRealized = childNodes.reduce((s, c) => s + c.rollupRealized, 0);
+    const childrenHeld = childNodes.reduce((s, c) => s + c.rollupHeld, 0);
+    const childrenCapexAlloc = childNodes.reduce((s, c) => s + c.capexAllocated, 0);
+    const childrenOpexAlloc = childNodes.reduce((s, c) => s + c.opexAllocated, 0);
+    const childrenCapexRem = childNodes.reduce((s, c) => s + c.capexRemaining, 0);
+    const childrenOpexRem = childNodes.reduce((s, c) => s + c.opexRemaining, 0);
+
+    const rollupAllocated = ownAllocated + childrenAllocated;
+    const rollupRealized = ownRealized + childrenRealized;
+    const rollupHeld = ownHeld + childrenHeld;
+
+    return {
+      costCenterId: cc.id,
+      code: cc.code,
+      name: cc.name,
+      ownName: cc.ownName,
+      levelType: cc.levelType,
+      parentCostCenterId: cc.parentCostCenterId,
+      ownAllocated,
+      ownRealized,
+      ownHeld,
+      ownRemaining: ownAllocated - ownRealized - ownHeld,
+      childrenAllocated,
+      rollupAllocated,
+      rollupRealized,
+      rollupHeld,
+      rollupRemaining: rollupAllocated - rollupRealized - rollupHeld,
+      capexAllocated: ownCapexAlloc + childrenCapexAlloc,
+      opexAllocated: ownOpexAlloc + childrenOpexAlloc,
+      capexRemaining: ownCapexRem + childrenCapexRem,
+      opexRemaining: ownOpexRem + childrenOpexRem,
+      directItemCount: directAllocs.length,
+      children: childNodes,
+    };
+  };
+
+  // Root nodes = semua UNIT aktif (plus node tanpa parent aktif jika ada)
+  const rootCcs = activeCcs
+    .filter((c) => c.levelType === "UNIT" || !c.parentCostCenterId || !ccById.has(c.parentCostCenterId))
+    .sort((a, b) => a.code.localeCompare(b.code));
+
+  const units = rootCcs.map(buildNode);
+
+  const companyAllocated = units.reduce((s, u) => s + u.rollupAllocated, 0);
+  const companyRealized = units.reduce((s, u) => s + u.rollupRealized, 0);
+  const companyHeld = units.reduce((s, u) => s + u.rollupHeld, 0);
+
+  return {
+    fiscalYear: params.fiscalYear,
+    companyAllocated,
+    companyRealized,
+    companyHeld,
+    companyRemaining: companyAllocated - companyRealized - companyHeld,
+    companyCapexAllocated: units.reduce((s, u) => s + u.capexAllocated, 0),
+    companyOpexAllocated: units.reduce((s, u) => s + u.opexAllocated, 0),
+    companyCapexRemaining: units.reduce((s, u) => s + u.capexRemaining, 0),
+    companyOpexRemaining: units.reduce((s, u) => s + u.opexRemaining, 0),
+    unitCount: units.length,
+    units,
+  };
+}

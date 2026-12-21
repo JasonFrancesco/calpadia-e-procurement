@@ -30,17 +30,29 @@ describe("Milestone 2 Business Rules (FR-04 Budgeting & FR-05 Katalog)", () => {
     const bgWb = new ExcelJS.Workbook();
     await bgWb.xlsx.load(bgBuf as unknown as ArrayBuffer);
     const bgWs = bgWb.worksheets[0];
-    expect(bgWs?.rowCount).toBe(3);
     expect([
       bgWs?.getRow(1).getCell(1).value,
       bgWs?.getRow(1).getCell(2).value,
       bgWs?.getRow(1).getCell(3).value,
       bgWs?.getRow(1).getCell(4).value,
       bgWs?.getRow(1).getCell(5).value,
-    ]).toEqual(["Kode CC", "Nama Unit", "Tipe Anggaran", "Nama Anggaran", "Nominal"]);
+      bgWs?.getRow(1).getCell(6).value,
+    ]).toEqual([
+      "Kode CC",
+      "Nama Unit",
+      "Tipe Anggaran",
+      "Nama Anggaran",
+      "Kuartal Implementasi",
+      "Nominal",
+    ]);
     expect(bgWs?.getRow(2).getCell(1).value).toBe("CC-01");
     expect(bgWs?.getRow(2).getCell(2).value).toBe("IT");
     expect(bgWs?.getRow(3).getCell(1).value).toBe("CC-01-INF");
+    // Verifikasi dropdown Excel dari Master_Cost_Center & Kuartal Implementasi
+    expect(bgWb.getWorksheet("Master_Cost_Center")).toBeDefined();
+    expect(bgWs?.getCell("A2").dataValidation?.type).toBe("list");
+    expect(bgWs?.getCell("A2").dataValidation?.formulae?.[0]).toBe("=Master_Cost_Center!$A$2:$A$3");
+    expect(bgWs?.getCell("E2").dataValidation?.formulae?.[0]).toBe('"Q1,Q2,Q3,Q4"');
   });
 
   it("menolak file spreadsheet import yang melebihi batas 5 MB", async () => {

@@ -273,7 +273,9 @@ export interface BudgetImportItemRecord {
   costCenterId: string;
   costCenterCode: string;
   costCenterName: string;
+  budgetName: string;
   budgetType: "CAPEX" | "OPEX";
+  implementationQuarter: "Q1" | "Q2" | "Q3" | "Q4";
   itemName?: string;
   annualBudget: number;
   allocatedBudget: number;
@@ -301,7 +303,9 @@ export interface BudgetAllocationRecord {
   id: string;
   costCenterId: string;
   fiscalYear: number;
+  budgetName: string;
   budgetType: "CAPEX" | "OPEX";
+  implementationQuarter: "Q1" | "Q2" | "Q3" | "Q4";
   annualAmount: number;
   allocatedAmount: number;
   realizedAmount: number;
@@ -1026,8 +1030,25 @@ async function normalizeLoadedStore(
     }),
     costCenterBatches: parsed.costCenterBatches ?? [],
     costCenterChangeRequests: parsed.costCenterChangeRequests ?? [],
-    budgetImportBatches: parsed.budgetImportBatches ?? [],
-    budgetAllocations: parsed.budgetAllocations ?? [],
+    budgetImportBatches: (parsed.budgetImportBatches ?? []).map((b) => ({
+      ...b,
+      items: (b.items ?? []).map((it) => {
+        const legacy = it as Partial<BudgetImportItemRecord>;
+        return {
+          ...it,
+          budgetName: legacy.budgetName ?? legacy.itemName ?? `Anggaran ${it.budgetType}`,
+          implementationQuarter: legacy.implementationQuarter ?? "Q1",
+        };
+      }),
+    })),
+    budgetAllocations: (parsed.budgetAllocations ?? []).map((a) => {
+      const legacy = a as Partial<BudgetAllocationRecord>;
+      return {
+        ...a,
+        budgetName: legacy.budgetName ?? `Anggaran ${a.budgetType}`,
+        implementationQuarter: legacy.implementationQuarter ?? "Q1",
+      };
+    }),
     budgetPlans: parsed.budgetPlans ?? [],
     budgetLedgerHistories: parsed.budgetLedgerHistories ?? [],
     catalogItems: parsed.catalogItems ?? [],

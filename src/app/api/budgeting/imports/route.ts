@@ -18,8 +18,11 @@ const REQUIRED_COLUMNS = [
   "nama_unit",
   "tipe_anggaran",
   "nama_anggaran",
+  "kuartal_implementasi",
   "nominal",
 ];
+
+const VALID_QUARTERS = new Set(["Q1", "Q2", "Q3", "Q4"]);
 
 export async function POST(request: Request) {
   const session = await getCurrentSession();
@@ -70,7 +73,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ok: false,
-        error: `Kolom wajib tidak ditemukan: ${missingCols.join(", ")}. Gunakan template resmi dengan kolom: Kode CC, Nama Unit, Tipe Anggaran, Nama Anggaran, Nominal.`,
+        error: `Kolom wajib tidak ditemukan: ${missingCols.join(", ")}. Gunakan template resmi dengan kolom: Kode CC, Nama Unit, Tipe Anggaran, Nama Anggaran, Kuartal Implementasi, Nominal.`,
       },
       { status: 400 },
     );
@@ -80,16 +83,18 @@ export async function POST(request: Request) {
   }
 
   const rowErrors: ImportRowError[] = [];
+  const seenKeys = new Set<string>();
   const items: BudgetImportItemRecord[] = [];
 
   for (const row of parsedSheet.rows) {
     const ccCode = (row.values.kode_cc ?? "").trim().toUpperCase();
     const tipeRaw = (row.values.tipe_anggaran ?? "").trim().toUpperCase();
     const itemName = (row.values.nama_anggaran ?? row.values.anggaran ?? "").trim();
+    const quarterRaw = (row.values.kuartal_implementasi ?? "").trim().toUpperCase();
     const nominalRaw = (row.values.nominal ?? "").replace(/[.,\s]/g, "").trim();
 
     // Lewati baris template pre-generated yang belum diisi anggarannya oleh Tim Finance
-    if (!tipeRaw && !itemName && !nominalRaw) {
+    if (!tipeRaw && !itemName && !quarterRaw && !nominalRaw) {
       continue;
     }
 
@@ -123,6 +128,29 @@ export async function POST(request: Request) {
       });
     }
 
+    if (!VALID_QUARTERS.has(quarterRaw)) {
+      rowErrors.push({
+        rowNo: row.rowNo,
+        column: "Kuartal Implementasi",
+        value: row.values.kuartal_implementasi ?? "",
+        message: "Kuartal Implementasi wajib Q1, Q2, Q3, atau Q4.",
+      });
+    }
+
+    // 1 Sub sub-unit boleh memiliki banyak Nama Anggaran; duplikat hanya jika kombinasi identik
+    const dupKey = `${ccCode}::${itemName.toLowerCase()}::${tipeRaw}::${quarterRaw}`;
+    if (ccCode && itemName && (tipeRaw === "CAPEX" || tipeRaw === "OPEX") && VALID_QUARTERS.has(quarterRaw)) {
+      if (seenKeys.has(dupKey)) {
+        rowErrors.push({
+          rowNo: row.rowNo,
+          column: "Nama Anggaran",
+          value: `${ccCode} / ${itemName} (${tipeRaw} ${quarterRaw})`,
+          message: "Baris duplikat untuk kombinasi Kode CC, Nama Anggaran, Tipe Anggaran, dan Kuartal yang sama.",
+        });
+      }
+      seenKeys.add(dupKey);
+    }
+
     const isDigitsOnly = /^\d+$/.test(nominalRaw);
     const nominalNum = Number(nominalRaw);
     if (!nominalRaw || !isDigitsOnly || !Number.isFinite(nominalNum) || nominalNum <= 0) {
@@ -138,6 +166,7 @@ export async function POST(request: Request) {
       cc &&
       (tipeRaw === "CAPEX" || tipeRaw === "OPEX") &&
       itemName.length > 0 &&
+      VALID_QUARTERS.has(quarterRaw) &&
       isDigitsOnly &&
       Number.isFinite(nominalNum) &&
       nominalNum > 0
@@ -146,7 +175,9 @@ export async function POST(request: Request) {
         costCenterId: cc.id,
         costCenterCode: cc.code,
         costCenterName: cc.name,
+        budgetName: itemName,
         budgetType: tipeRaw,
+        implementationQuarter: quarterRaw as "Q1" | "Q2" | "Q3" | "Q4",
         itemName,
         annualBudget: nominalNum,
         allocatedBudget: nominalNum,

@@ -118,7 +118,9 @@ export const budgetImportItems = pgTable("budget_import_items", {
   costCenterId: uuid("cost_center_id")
     .notNull()
     .references(() => costCenters.id),
+  budgetName: varchar("budget_name", { length: 200 }).notNull(),
   budgetType: varchar("budget_type", { length: 10 }).notNull(), // CAPEX | OPEX
+  implementationQuarter: varchar("implementation_quarter", { length: 5 }).notNull().default("Q1"), // Q1 | Q2 | Q3 | Q4
   annualBudget: numeric("annual_budget", { precision: 18, scale: 2 }).notNull(),
   allocatedBudget: numeric("allocated_budget", { precision: 18, scale: 2 }).notNull(),
 });
@@ -131,7 +133,9 @@ export const budgetAllocations = pgTable(
       .notNull()
       .references(() => costCenters.id),
     fiscalYear: integer("fiscal_year").notNull(),
+    budgetName: varchar("budget_name", { length: 200 }).notNull(),
     budgetType: varchar("budget_type", { length: 10 }).notNull(), // CAPEX | OPEX
+    implementationQuarter: varchar("implementation_quarter", { length: 5 }).notNull().default("Q1"), // Q1 | Q2 | Q3 | Q4
     annualAmount: numeric("annual_amount", { precision: 18, scale: 2 }).notNull().default("0"),
     allocatedAmount: numeric("allocated_amount", { precision: 18, scale: 2 }).notNull().default("0"),
     realizedAmount: numeric("realized_amount", { precision: 18, scale: 2 }).notNull().default("0"),
@@ -139,7 +143,13 @@ export const budgetAllocations = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    unique("uq_budget_alloc_cc_year_type").on(t.costCenterId, t.fiscalYear, t.budgetType),
+    unique("uq_budget_alloc_cc_year_name_type_q").on(
+      t.costCenterId,
+      t.fiscalYear,
+      t.budgetName,
+      t.budgetType,
+      t.implementationQuarter,
+    ),
     check(
       "chk_budget_alloc_non_negative_remaining",
       sql`${t.allocatedAmount} - ${t.realizedAmount} - ${t.heldAmount} >= 0`,

@@ -3,6 +3,7 @@ import {
   applyCostCenterEditCascade,
   buildCostCenterPath,
   canEditCostCenter,
+  computeBudgetRollupSummary,
   deriveCostCenterAbbr,
   generateHierarchicalCostCenterCode,
   generateNextCostCenterCode,
@@ -177,7 +178,9 @@ describe("Repository Budgeting Updated Rules (RepoBudget.drawio.png)", () => {
         id: "al-1",
         costCenterId: "cc-subsub",
         fiscalYear: 2026,
+        budgetName: "Operasional Network",
         budgetType: "OPEX",
+        implementationQuarter: "Q1",
         annualAmount: 100_000_000,
         allocatedAmount: 100_000_000,
         realizedAmount: 0,
@@ -233,5 +236,98 @@ describe("Repository Budgeting Updated Rules (RepoBudget.drawio.png)", () => {
     expect(
       isCostCenterUsableForBudget({ costCenters: ccs, costCenterBatches: batches }, ccs[2]),
     ).toBe(false);
+  });
+
+  it("menghitung akumulasi anggaran bottom-up (4 Sub sub-unit -> Sub-unit -> Unit -> Total Perusahaan)", () => {
+    const now = "2026-12-21T00:00:00.000Z";
+    const mkCc = (
+      id: string,
+      code: string,
+      ownName: string,
+      levelType: CostCenterRecord["levelType"],
+      parentCostCenterId: string | null,
+      unitName: string,
+      subUnitName: string | null = null,
+      subSubUnitName: string | null = null,
+    ): CostCenterRecord => ({
+      id,
+      code,
+      name: buildCostCenterPath(unitName, subUnitName, subSubUnitName),
+      ownName,
+      levelType,
+      parentCostCenterId,
+      unitName,
+      subUnitName,
+      subSubUnitName,
+      unitId: null,
+      subUnitId: null,
+      subSubUnitId: null,
+      approvalStatus: "ACTIVE",
+      isActive: true,
+      batchId: "b-rollup",
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const ccs: CostCenterRecord[] = [
+      mkCc("u1", "CC-01", "Divisi IT", "UNIT", null, "Divisi IT"),
+      mkCc("su1", "CC-01-INF", "Infra", "SUB_UNIT", "u1", "Divisi IT", "Infra"),
+      mkCc("ss1", "CC-01-INF-S1", "Tim 1", "SUB_SUB_UNIT", "su1", "Divisi IT", "Infra", "Tim 1"),
+      mkCc("ss2", "CC-01-INF-S2", "Tim 2", "SUB_SUB_UNIT", "su1", "Divisi IT", "Infra", "Tim 2"),
+      mkCc("ss3", "CC-01-INF-S3", "Tim 3", "SUB_SUB_UNIT", "su1", "Divisi IT", "Infra", "Tim 3"),
+      mkCc("ss4", "CC-01-INF-S4", "Tim 4", "SUB_SUB_UNIT", "su1", "Divisi IT", "Infra", "Tim 4"),
+      mkCc("u2", "CC-02", "Divisi Finance", "UNIT", null, "Divisi Finance"),
+    ];
+
+    const mkAlloc = (
+      id: string,
+      costCenterId: string,
+      budgetName: string,
+      budgetType: "CAPEX" | "OPEX",
+      q: "Q1" | "Q2" | "Q3" | "Q4",
+      amt: number,
+    ): BudgetAllocationRecord => ({
+      id,
+      costCenterId,
+      fiscalYear: 2026,
+      budgetName,
+      budgetType,
+      implementationQuarter: q,
+      annualAmount: amt,
+      allocatedAmount: amt,
+      realizedAmount: 0,
+      heldAmount: 0,
+      updatedAt: now,
+    });
+
+    // Skenario bisnis: 4 sub sub-unit @ 1M (Tim 1 punya 2 Nama Anggaran: 600jt + 400jt = 1M),
+    // Sub-unit punya 500jt langsung -> 4.5M, Unit punya 500jt langsung -> 5M,
+    // Divisi Finance punya 3M -> Total Perusahaan = 8M
+    const allocs: BudgetAllocationRecord[] = [
+      mkAlloc("a1", "ss1", "Server", "CAPEX", "Q1", 600_000_000),
+      mkAlloc("a2", "ss1", "Lisensi Cloud", "OPEX", "Q2", 400_000_000),
+      mkAlloc("a3", "ss2", "Jaringan", "CAPEX", "Q1", 1_000_000_000),
+      mkAlloc("a4", "ss3", "Keamanan", "OPEX", "Q3", 1_000_000_000),
+      mkAlloc("a5", "ss4", "Perangkat", "CAPEX", "Q4", 1_000_000_000),
+      mkAlloc("a6", "su1", "Cadangan Sub-unit", "OPEX", "Q2", 500_000_000),
+      mkAlloc("a7", "u1", "Cadangan Unit", "OPEX", "Q1", 500_000_000),
+      mkAlloc("a8", "u2", "Operasional Finance", "OPEX", "Q1", 3_000_000_000),
+    ];
+
+    const summary = computeBudgetRollupSummary({
+      costCenters: ccs,
+      budgetAllocations: allocs,
+      fiscalYear: 2026,
+    });
+
+    expect(summary.unitCount).toBe(2);
+    expect(summary.companyAllocated).toBe(8_000_000_000);
+    const unitIt = summary.units.find((u) => u.costCenterId === "u1")!;
+    expect(unitIt.ownAllocated).toBe(500_000_000);
+    expect(unitIt.childrenAllocated).toBe(4_500_000_000);
+    expect(unitIt.rollupAllocated).toBe(5_000_000_000);
+    expect(unitIt.children[0].rollupAllocated).toBe(4_500_000_000);
+    expect(unitIt.children[0].children[0].rollupAllocated).toBe(1_000_000_000);
+    expect(unitIt.children[0].children[0].directItemCount).toBe(2);
   });
 });

@@ -26,7 +26,9 @@ interface CostCenterSnapshot {
 interface BudgetImportItemRow {
   costCenterCode: string;
   costCenterName: string;
+  budgetName?: string;
   budgetType: string;
+  implementationQuarter?: string;
   itemName?: string;
   annualBudget: number;
   allocatedBudget: number;
@@ -777,6 +779,7 @@ export function ApprovalConsole() {
                             <th className="px-3 py-2">Nama Unit</th>
                             <th className="px-3 py-2">Tipe Anggaran</th>
                             <th className="px-3 py-2">Nama Anggaran</th>
+                            <th className="px-3 py-2">Kuartal</th>
                             <th className="px-3 py-2 text-right">Nominal</th>
                           </tr>
                         </thead>
@@ -788,7 +791,8 @@ export function ApprovalConsole() {
                               </td>
                               <td className="px-3 py-2 text-ink">{row.costCenterName}</td>
                               <td className="px-3 py-2 font-mono text-brand">{row.budgetType}</td>
-                              <td className="px-3 py-2 text-ink">{row.itemName ?? "-"}</td>
+                              <td className="px-3 py-2 text-ink">{row.budgetName ?? row.itemName ?? "-"}</td>
+                              <td className="px-3 py-2 font-mono text-ink-secondary">{row.implementationQuarter ?? "Q1"}</td>
                               <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict whitespace-nowrap">
                                 {formatIDR(row.allocatedBudget)}
                               </td>
