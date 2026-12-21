@@ -29,7 +29,7 @@ export async function POST(request: Request) {
     const ccBatchId = crypto.randomUUID();
     const budgetBatchId = crypto.randomUUID();
 
-    // 1. Bersihkan seluruh data dummy budgeting lama
+    // 1. Reset koleksi budgeting agar bersih tanpa duplikasi
     data.costCenters = [];
     data.costCenterBatches = [];
     data.costCenterChangeRequests = [];
@@ -38,7 +38,6 @@ export async function POST(request: Request) {
     data.budgetPlans = [];
     data.budgetLedgerHistories = [];
 
-    // Helper buat Cost Center aktif
     const mkCc = (
       code: string,
       ownName: string,
@@ -71,20 +70,40 @@ export async function POST(request: Request) {
       return rec;
     };
 
-    // 2. Struktur Cost Center baru (2 Unit -> Sub-unit -> Sub sub-unit)
-    // Unit 1: Divisi IT (Total Bottom-Up = Rp 5.000.000.000)
-    const uIt = mkCc("CC-01", "Divisi IT", "UNIT", null, "Divisi IT");
-    const suInf = mkCc("CC-01-INF", "Infrastruktur", "SUB_UNIT", uIt.id, "Divisi IT", "Infrastruktur");
-    const ssNet = mkCc("CC-01-INF-NET", "Network", "SUB_SUB_UNIT", suInf.id, "Divisi IT", "Infrastruktur", "Network");
-    const ssCld = mkCc("CC-01-INF-CLD", "Cloud", "SUB_SUB_UNIT", suInf.id, "Divisi IT", "Infrastruktur", "Cloud");
-    const ssSec = mkCc("CC-01-INF-SEC", "Security", "SUB_SUB_UNIT", suInf.id, "Divisi IT", "Infrastruktur", "Security");
-    const ssEnd = mkCc("CC-01-INF-END", "End User Device", "SUB_SUB_UNIT", suInf.id, "Divisi IT", "Infrastruktur", "End User Device");
+    // =========================================================================
+    // A. DATA DUMMY SEBELUMNYA (DIKEMBALIKAN PERSIS)
+    // =========================================================================
+    // Unit CC-01: IT
+    const uItOld = mkCc("CC-01", "IT", "UNIT", null, "IT");
+    const suItInf = mkCc("CC-01-INF", "Infra", "SUB_UNIT", uItOld.id, "IT", "Infra");
+    const suItDev = mkCc("CC-01-DEV", "DevSecOps", "SUB_UNIT", uItOld.id, "IT", "DevSecOps");
+    const ssItSeciron = mkCc("CC-01-DEV-SEC", "Seciron", "SUB_SUB_UNIT", suItDev.id, "IT", "DevSecOps", "Seciron");
+    const suItEcm = mkCc("CC-01-ECM", "ECM", "SUB_UNIT", uItOld.id, "IT", "ECM");
+    const suItCus = mkCc("CC-01-CUS", "CustomApps", "SUB_UNIT", uItOld.id, "IT", "CustomApps");
+    const ssItOt = mkCc("CC-01-ECM-OT", "Open Text", "SUB_SUB_UNIT", suItEcm.id, "IT", "ECM", "Open Text");
+    const ssItMf = mkCc("CC-01-ECM-MF", "M Files", "SUB_SUB_UNIT", suItEcm.id, "IT", "ECM", "M Files");
 
-    // Unit 2: Divisi Operasional (Total Bottom-Up = Rp 3.000.000.000)
+    // Unit CC-03: Auditor
+    const uAud = mkCc("CC-03", "Auditor", "UNIT", null, "Auditor");
+    const suAudOpe = mkCc("CC-03-OPE", "Operasional", "SUB_UNIT", uAud.id, "Auditor", "Operasional");
+    const ssAudCab = mkCc("CC-03-OPE-CAB", "Cabang", "SUB_SUB_UNIT", suAudOpe.id, "Auditor", "Operasional", "Cabang");
+
+    // =========================================================================
+    // B. TAMBAHAN DATA DUMMY BARU (FLOW TERBARU: BOTTOM-UP 5M + OPERASIONAL 3M)
+    // =========================================================================
+    // Unit CC-02: Divisi Operasional (Total Bottom-Up = Rp 3.000.000.000)
     const uOps = mkCc("CC-02", "Divisi Operasional", "UNIT", null, "Divisi Operasional");
     const suLog = mkCc("CC-02-LOG", "Logistik & Umum", "SUB_UNIT", uOps.id, "Divisi Operasional", "Logistik & Umum");
     const ssArm = mkCc("CC-02-LOG-ARM", "Armada", "SUB_SUB_UNIT", suLog.id, "Divisi Operasional", "Logistik & Umum", "Armada");
     const ssGdg = mkCc("CC-02-LOG-GDG", "Gudang", "SUB_SUB_UNIT", suLog.id, "Divisi Operasional", "Logistik & Umum", "Gudang");
+
+    // Unit CC-04: Divisi Teknologi (Total Bottom-Up = Rp 5.000.000.000: 4 Sub sub-unit @ 1M -> Sub-unit 4,5M -> Unit 5M)
+    const uTek = mkCc("CC-04", "Divisi Teknologi", "UNIT", null, "Divisi Teknologi");
+    const suTekInf = mkCc("CC-04-INF", "Infrastruktur", "SUB_UNIT", uTek.id, "Divisi Teknologi", "Infrastruktur");
+    const ssTekNet = mkCc("CC-04-INF-NET", "Network", "SUB_SUB_UNIT", suTekInf.id, "Divisi Teknologi", "Infrastruktur", "Network");
+    const ssTekCld = mkCc("CC-04-INF-CLD", "Cloud", "SUB_SUB_UNIT", suTekInf.id, "Divisi Teknologi", "Infrastruktur", "Cloud");
+    const ssTekSec = mkCc("CC-04-INF-SEC", "Security", "SUB_SUB_UNIT", suTekInf.id, "Divisi Teknologi", "Infrastruktur", "Security");
+    const ssTekEnd = mkCc("CC-04-INF-END", "End User Device", "SUB_SUB_UNIT", suTekInf.id, "Divisi Teknologi", "Infrastruktur", "End User Device");
 
     data.costCenterBatches.push({
       id: ccBatchId,
@@ -98,12 +117,12 @@ export async function POST(request: Request) {
       submittedByName: session.fullName,
       decidedBy: session.id,
       decidedByName: "Kepala Divisi Finance",
-      decisionNotes: "Inisialisasi struktur Cost Center demo untuk UAT",
+      decisionNotes: "Struktur Cost Center lengkap (data sebelumnya + data demo baru)",
       createdAt: now,
       decidedAt: now,
     });
 
-    // 3. Data Anggaran baru dengan Nama Anggaran, CapEx/OpEx, dan Kuartal Implementasi (Q1-Q4)
+    // Helper tambah pos anggaran
     const importItems: BudgetImportItemRecord[] = [];
     const addBudget = (
       cc: CostCenterRecord,
@@ -152,27 +171,36 @@ export async function POST(request: Request) {
       });
     };
 
-    // Divisi IT = Rp 5.000.000.000 (4 Sub sub-unit @ 1M = 4M + Sub-unit 0,5M = 4,5M + Unit 0,5M = 5M)
-    addBudget(ssNet, "Pengadaan Switch & Router Core", "CAPEX", "Q1", 600_000_000);
-    addBudget(ssNet, "Sewa Bandwidth & Firewall", "OPEX", "Q2", 400_000_000);
-    addBudget(ssCld, "Langganan Cloud Server Produksi", "OPEX", "Q1", 700_000_000);
-    addBudget(ssCld, "Backup & Disaster Recovery", "OPEX", "Q3", 300_000_000);
-    addBudget(ssSec, "Lisensi SIEM & Endpoint Protection", "CAPEX", "Q2", 1_000_000_000);
-    addBudget(ssEnd, "Pengadaan Laptop & Workstation", "CAPEX", "Q4", 1_000_000_000);
-    addBudget(suInf, "Pemeliharaan Data Center", "OPEX", "Q2", 500_000_000);
-    addBudget(uIt, "Cadangan Strategis Divisi IT", "OPEX", "Q1", 500_000_000);
+    // Anggaran untuk data sebelumnya (CC-01 IT & CC-03 Auditor)
+    addBudget(suItInf, "Pemeliharaan Infrastruktur IT", "OPEX", "Q1", 500_000_000);
+    addBudget(ssItSeciron, "Lisensi Seciron & Vulnerability Scan", "CAPEX", "Q2", 750_000_000);
+    addBudget(ssItOt, "Implementasi Open Text DMS", "CAPEX", "Q2", 600_000_000);
+    addBudget(ssItMf, "Langganan M Files Enterprise", "OPEX", "Q3", 450_000_000);
+    addBudget(suItCus, "Pengembangan Aplikasi Internal", "OPEX", "Q1", 700_000_000);
+    addBudget(ssAudCab, "Audit Operasional Cabang", "OPEX", "Q1", 400_000_000);
+    addBudget(ssAudCab, "Perangkat Audit Lapangan", "CAPEX", "Q2", 300_000_000);
 
-    // Divisi Operasional = Rp 3.000.000.000 (Armada 1,8M + Gudang 1,2M = 3M)
+    // Anggaran untuk data baru: Divisi Operasional = Rp 3.000.000.000
     addBudget(ssArm, "Pengadaan Kendaraan Operasional", "CAPEX", "Q1", 1_200_000_000);
     addBudget(ssArm, "Perawatan & BBM Armada", "OPEX", "Q2", 600_000_000);
     addBudget(ssGdg, "Renovasi Rak & Sistem Gudang", "CAPEX", "Q3", 800_000_000);
     addBudget(ssGdg, "ATK & Perlengkapan Gudang", "OPEX", "Q1", 400_000_000);
 
+    // Anggaran untuk data baru: Divisi Teknologi = Rp 5.000.000.000 (4 Sub sub-unit @ 1M + Sub-unit 0,5M + Unit 0,5M)
+    addBudget(ssTekNet, "Pengadaan Switch & Router Core", "CAPEX", "Q1", 600_000_000);
+    addBudget(ssTekNet, "Sewa Bandwidth & Firewall", "OPEX", "Q2", 400_000_000);
+    addBudget(ssTekCld, "Langganan Cloud Server Produksi", "OPEX", "Q1", 700_000_000);
+    addBudget(ssTekCld, "Backup & Disaster Recovery", "OPEX", "Q3", 300_000_000);
+    addBudget(ssTekSec, "Lisensi SIEM & Endpoint Protection", "CAPEX", "Q2", 1_000_000_000);
+    addBudget(ssTekEnd, "Pengadaan Laptop & Workstation", "CAPEX", "Q4", 1_000_000_000);
+    addBudget(suTekInf, "Pemeliharaan Data Center", "OPEX", "Q2", 500_000_000);
+    addBudget(uTek, "Cadangan Strategis Divisi Teknologi", "OPEX", "Q1", 500_000_000);
+
     const totalAllocated = importItems.reduce((s, i) => s + i.allocatedBudget, 0);
     data.budgetImportBatches.push({
       id: budgetBatchId,
       fiscalYear,
-      fileName: `seed-anggaran-demo-${fiscalYear}.xlsx`,
+      fileName: `seed-anggaran-lengkap-${fiscalYear}.xlsx`,
       totalRows: importItems.length,
       totalAnnualAmount: totalAllocated,
       totalAllocatedAmount: totalAllocated,
@@ -201,7 +229,7 @@ export async function POST(request: Request) {
         allocationCount: data.budgetAllocations.length,
         totalCompanyBudget: totalAllocated,
       },
-      notes: `Super Admin mereset data dummy budgeting lama dan memuat ${data.costCenters.length} Cost Center serta ${data.budgetAllocations.length} pos anggaran baru (Total Perusahaan: Rp ${totalAllocated.toLocaleString("id-ID")}).`,
+      notes: `Super Admin memuat ulang data Cost Center sebelumnya + data demo baru (${data.costCenters.length} CC, ${data.budgetAllocations.length} pos anggaran, Total Perusahaan: Rp ${totalAllocated.toLocaleString("id-ID")}).`,
     });
 
     return {
@@ -214,6 +242,6 @@ export async function POST(request: Request) {
   return NextResponse.json({
     ok: true,
     summary,
-    message: `Data dummy budgeting lama berhasil dihapus dan diganti dengan ${summary.costCenterCount} Cost Center serta ${summary.allocationCount} pos anggaran baru (Total Perusahaan: Rp ${(summary.totalCompanyBudget / 1_000_000_000).toFixed(1)} Miliar).`,
+    message: `Berhasil memuat ${summary.costCenterCount} Cost Center (data sebelumnya + data baru) dan ${summary.allocationCount} pos anggaran (Total Perusahaan: Rp ${(summary.totalCompanyBudget / 1_000_000_000).toFixed(1)} Miliar).`,
   });
 }
