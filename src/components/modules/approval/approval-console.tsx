@@ -27,6 +27,7 @@ interface BudgetImportItemRow {
   costCenterCode: string;
   costCenterName: string;
   budgetType: string;
+  itemName?: string;
   annualBudget: number;
   allocatedBudget: number;
 }
@@ -772,23 +773,23 @@ export function ApprovalConsole() {
                       <table className="w-full border-collapse text-left text-xs">
                         <thead>
                           <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
-                            <th className="px-3 py-2">Cost Center</th>
-                            <th className="px-3 py-2">Jenis</th>
-                            <th className="px-3 py-2 text-right">Anggaran Tahunan</th>
-                            <th className="px-3 py-2 text-right">Alokasi Anggaran</th>
+                            <th className="px-3 py-2">Kode CC</th>
+                            <th className="px-3 py-2">Nama Unit</th>
+                            <th className="px-3 py-2">Tipe Anggaran</th>
+                            <th className="px-3 py-2">Anggaran</th>
+                            <th className="px-3 py-2 text-right">Nominal</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-border">
                           {activeSelected.detail.items.map((row, idx) => (
                             <tr key={idx}>
-                              <td className="px-3 py-2 font-mono font-semibold text-ink">
-                                {row.costCenterCode} ({row.costCenterName})
+                              <td className="px-3 py-2 font-mono font-semibold text-ink whitespace-nowrap">
+                                {row.costCenterCode}
                               </td>
+                              <td className="px-3 py-2 text-ink">{row.costCenterName}</td>
                               <td className="px-3 py-2 font-mono text-brand">{row.budgetType}</td>
-                              <td className="px-3 py-2 text-right font-mono tabular-nums-strict">
-                                {formatIDR(row.annualBudget)}
-                              </td>
-                              <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict">
+                              <td className="px-3 py-2 text-ink">{row.itemName ?? "-"}</td>
+                              <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict whitespace-nowrap">
                                 {formatIDR(row.allocatedBudget)}
                               </td>
                             </tr>

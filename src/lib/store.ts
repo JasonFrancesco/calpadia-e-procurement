@@ -268,6 +268,7 @@ export interface BudgetImportItemRecord {
   costCenterCode: string;
   costCenterName: string;
   budgetType: "CAPEX" | "OPEX";
+  itemName?: string;
   annualBudget: number;
   allocatedBudget: number;
 }

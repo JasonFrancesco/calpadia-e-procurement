@@ -24,29 +24,33 @@ export async function GET() {
   }
 
   const data = await readStore();
-  const pendingEditIds = data.costCenters
+  // Cost Center berstatus REJECTED tidak lagi ditampilkan di Master Cost Center maupun Import Anggaran (hanya tersimpan di Audit Trail)
+  const visibleCostCenters = data.costCenters.filter(
+    (cc) => cc.approvalStatus !== "REJECTED",
+  );
+  const pendingEditIds = visibleCostCenters
     .filter((cc) => hasPendingEditBatch(data.costCenterBatches, cc.id))
     .map((cc) => cc.id);
-  const pendingAncestorEditIds = data.costCenters
+  const pendingAncestorEditIds = visibleCostCenters
     .filter((cc) =>
       hasPendingAncestorEdit(
-        { costCenters: data.costCenters, costCenterBatches: data.costCenterBatches },
+        { costCenters: visibleCostCenters, costCenterBatches: data.costCenterBatches },
         cc.id,
       ),
     )
     .map((cc) => cc.id);
-  const pendingDeactivationIds = data.costCenters
+  const pendingDeactivationIds = visibleCostCenters
     .filter((cc) =>
       hasPendingDeactivationForCostCenter(
-        { costCenters: data.costCenters, costCenterBatches: data.costCenterBatches },
+        { costCenters: visibleCostCenters, costCenterBatches: data.costCenterBatches },
         cc.id,
       ),
     )
     .map((cc) => cc.id);
-  const usableCostCenterIds = data.costCenters
+  const usableCostCenterIds = visibleCostCenters
     .filter((cc) =>
       isCostCenterUsableForBudget(
-        { costCenters: data.costCenters, costCenterBatches: data.costCenterBatches },
+        { costCenters: visibleCostCenters, costCenterBatches: data.costCenterBatches },
         cc,
       ),
     )
@@ -60,7 +64,7 @@ export async function GET() {
     ok: true,
     userRoles: session.roles,
     organizationUnits: data.organizationUnits,
-    costCenters: data.costCenters,
+    costCenters: visibleCostCenters,
     costCenterBatches: data.costCenterBatches,
     costCenterChangeRequests: data.costCenterChangeRequests,
     budgetImportBatches: data.budgetImportBatches,

@@ -14,7 +14,9 @@ import {
 import type { ImportRowError } from "@/app/api/budgeting/cost-centers/import/route";
 
 const REQUIRED_COLUMNS = [
-  "cost_center",
+  "kode_cc",
+  "nama_unit",
+  "tipe_anggaran",
   "anggaran",
   "nominal",
 ];
@@ -64,7 +66,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ok: false,
-        error: `Kolom wajib tidak ditemukan: ${missingCols.join(", ")}. Gunakan template resmi dengan kolom: Cost Center, Anggaran, Nominal.`,
+        error: `Kolom wajib tidak ditemukan: ${missingCols.join(", ")}. Gunakan template resmi dengan kolom: Kode CC, Nama Unit, Tipe Anggaran, Anggaran, Nominal.`,
       },
       { status: 400 },
     );
@@ -74,13 +76,18 @@ export async function POST(request: Request) {
   }
 
   const rowErrors: ImportRowError[] = [];
-  const seenKeys = new Set<string>();
   const items: BudgetImportItemRecord[] = [];
 
   for (const row of parsedSheet.rows) {
-    const ccCode = (row.values.cost_center ?? "").trim().toUpperCase();
-    const jenisRaw = (row.values.anggaran ?? "").trim().toUpperCase();
+    const ccCode = (row.values.kode_cc ?? "").trim().toUpperCase();
+    const tipeRaw = (row.values.tipe_anggaran ?? "").trim().toUpperCase();
+    const itemName = (row.values.anggaran ?? "").trim();
     const nominalRaw = (row.values.nominal ?? "").replace(/[.,\s]/g, "").trim();
+
+    // Lewati baris template pre-generated yang belum diisi anggarannya oleh Tim Finance
+    if (!tipeRaw && !itemName && !nominalRaw) {
+      continue;
+    }
 
     const cc = snapshot.costCenters.find(
       (c) => c.code.toUpperCase() === ccCode && c.approvalStatus === "ACTIVE" && c.isActive,
@@ -88,61 +95,69 @@ export async function POST(request: Request) {
     if (!cc) {
       rowErrors.push({
         rowNo: row.rowNo,
-        column: "Cost Center",
+        column: "Kode CC",
         value: ccCode,
-        message: "Cost Center tidak terdaftar, masih Menunggu Approval, atau berstatus Nonaktif.",
+        message: "Kode CC tidak terdaftar, masih Menunggu Approval, atau berstatus Nonaktif.",
       });
     }
 
-    if (jenisRaw !== "CAPEX" && jenisRaw !== "OPEX") {
+    if (tipeRaw !== "CAPEX" && tipeRaw !== "OPEX") {
+      rowErrors.push({
+        rowNo: row.rowNo,
+        column: "Tipe Anggaran",
+        value: row.values.tipe_anggaran ?? "",
+        message: "Tipe Anggaran wajib Capex atau Opex.",
+      });
+    }
+
+    if (!itemName) {
       rowErrors.push({
         rowNo: row.rowNo,
         column: "Anggaran",
-        value: jenisRaw,
-        message: "Jenis Anggaran wajib CAPEX atau OPEX.",
+        value: itemName,
+        message: "Nama pos Anggaran wajib diisi (contoh: Mobil, Server, Lisensi).",
       });
-    }
-
-    const dupKey = `${ccCode}::${jenisRaw}`;
-    if (ccCode && (jenisRaw === "CAPEX" || jenisRaw === "OPEX")) {
-      if (seenKeys.has(dupKey)) {
-        rowErrors.push({
-          rowNo: row.rowNo,
-          column: "Cost Center",
-          value: `${ccCode} (${jenisRaw})`,
-          message: "Baris duplikat untuk kombinasi Cost Center dan Jenis Anggaran.",
-        });
-      }
-      seenKeys.add(dupKey);
     }
 
     const isDigitsOnly = /^\d+$/.test(nominalRaw);
     const nominalNum = Number(nominalRaw);
-    if (!nominalRaw || !isDigitsOnly || !Number.isFinite(nominalNum) || nominalNum < 0) {
+    if (!nominalRaw || !isDigitsOnly || !Number.isFinite(nominalNum) || nominalNum <= 0) {
       rowErrors.push({
         rowNo: row.rowNo,
         column: "Nominal",
         value: row.values.nominal ?? "",
-        message: "Nominal wajib berupa angka numerik >= 0.",
+        message: "Nominal wajib berupa angka numerik lebih dari 0.",
       });
     }
 
     if (
       cc &&
-      (jenisRaw === "CAPEX" || jenisRaw === "OPEX") &&
+      (tipeRaw === "CAPEX" || tipeRaw === "OPEX") &&
+      itemName.length > 0 &&
       isDigitsOnly &&
       Number.isFinite(nominalNum) &&
-      nominalNum >= 0
+      nominalNum > 0
     ) {
       items.push({
         costCenterId: cc.id,
         costCenterCode: cc.code,
         costCenterName: cc.name,
-        budgetType: jenisRaw,
+        budgetType: tipeRaw,
+        itemName,
         annualBudget: nominalNum,
         allocatedBudget: nominalNum,
       });
     }
+  }
+
+  if (rowErrors.length === 0 && items.length === 0) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "Belum ada baris anggaran yang diisi (kolom Tipe Anggaran, Anggaran, dan Nominal masih kosong semua).",
+      },
+      { status: 400 },
+    );
   }
 
   if (rowErrors.length > 0) {

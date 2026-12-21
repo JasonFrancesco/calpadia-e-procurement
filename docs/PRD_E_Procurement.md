@@ -9,9 +9,10 @@
 | Atribut | Keterangan |
 |---|---|
 | **Nama Produk** | Sistem Web E-Procurement Internal |
-| **Versi Dokumen** | 1.1 (Revisi Scope — Baseline Fase 1 Cakupan FSD) |
-| **Tanggal** | 16 Desember 2026 |
-| **Status** | Draft Final untuk Review & Persetujuan |
+| **Versi Dokumen** | **1.4** (Revisi Repository Budgeting Import Terpusat & Sinkronisasi FSD Fase 1) |
+| **Tanggal** | 21 Desember 2026 |
+| **Status** | Aktif (Live di Vercel + Supabase) |
+| **Arsip Versioning** | Seluruh riwayat versi (`v1.0` s/d `v1.4`) tersimpan di [docs/prd/CHANGELOG.md](./prd/CHANGELOG.md) |
 | **Target Platform** | Web Application — Desktop-First (optimal `≥ 1280px`, minimal `1024px`) |
 | **Model Arsitektur** | Standalone (tanpa integrasi API ERP/SSO eksternal; dukungan Import/Export Excel/CSV dan notifikasi SMTP Email) |
 | **Acuan Utama** | **Konteks Alur Besar:** Global Flow (`BSN Global Flow (6)–(9)`)<br>**Spesifikasi Detail Fase 1:** 6 Modul FSD (`Login`, `Registrasi Vendor`, `Repository Budgeting`, `Repository Katalog`, `Purchase Requisition`, `Repository HPS`) |
@@ -248,30 +249,28 @@ flowchart TD
 ### FR-04: Repository Budgeting
 **Acuan:** FSD `REPOSITORY BUDGETING` (Bagian A–E) + **Keputusan Final** (Mapping `Unit / Sub-Unit / Sub-Sub Unit`; Budget langsung di-hold saat Pengajuan Budget; Edit Cost Center melalui approval Finance Head)
 
-#### 4.4.1 Master Cost Center — Import CSV/Excel (`Tim Finance`, Tanpa Approval)
-1. Tim Finance membuka `Repository Budgeting` → sistem menampilkan daftar Master Cost Center (`Kode`, `Nama`, `Mapping Unit / Sub-Unit / Sub-Sub Unit`, `Status`).
-2. Klik `Import Cost Center` → tampilkan form import & **link unduh template (CSV/Excel)**.
-3. Upload file template terisi → sistem memvalidasi: format & ukuran file, kolom wajib terisi, dan `Unit / Sub-Unit / Sub-Sub Unit` terdaftar pada master organisasi.
-4. Jika tidak valid: tampilkan **laporan error per baris** (file tidak diproses).
-5. Jika valid: tampilkan **preview data import** (belum tersimpan). Tim Finance mereview lalu klik `Simpan Import` → simpan data Cost Center, catat audit trail, dan tampilkan ringkasan hasil import.
+#### 4.4.1 Master Cost Center — Import CSV/Excel & Form (`Tim Finance`, Approval `Finance Head`)
+1. Tim Finance membuka `Repository Budgeting` -> sistem menampilkan daftar Master Cost Center dalam tampilan **Folder-Tree Accordion** (`Unit -> Sub-unit -> Sub sub-unit`, kode otomatis oleh sistem). Cost Center berstatus `Rejected` tidak ditampilkan di daftar (hanya tersimpan di Audit Trail).
+2. Penambahan Cost Center dapat dilakukan via `Import Cost Center` (CSV/Excel, kolom `unit`, `sub_unit`, `sub_sub_unit`) maupun `Tambah Cost Center` via Form; 1 kali submit = 1 batch approval `Finance Head`.
+3. Validasi per baris untuk import (menampilkan preview sebelum submit); setelah disetujui Finance Head, Cost Center berstatus `Aktif`.
 
 #### 4.4.2 Master Cost Center — Edit (`Tim Finance`, Approval `Finance Head`)
-1. Tim Finance klik `Edit` pada Cost Center terpilih → tampilkan form (`Kode`, `Nama`, `Mapping Unit / Sub-Unit / Sub-Sub Unit`, `Status Aktif`).
-2. Ubah data & klik `Simpan` → validasi: field wajib terisi, `Kode Cost Center` unik, `Unit / Sub-Unit / Sub-Sub Unit` terdaftar.
-3. Bila valid: simpan pengajuan perubahan berstatus `Menunggu Approval`, catat audit trail, dan kirim notifikasi ke `Finance Head` di `List Approval`.
-4. `Finance Head` mereview perbandingan perubahan (*Before vs After*) di `List Approval`:
+1. Tim Finance klik `Edit` pada Cost Center `Aktif` -> tampilkan form (`Kode CC` & `Level Induk` read-only, `Nama`, `Status Aktif`, opsional penambahan turunan, `Catatan Perubahan`).
+2. Pengajuan edit masuk sebagai batch berstatus `Menunggu Approval` ke `Finance Head` di `List Approval`.
+3. `Finance Head` mereview di `List Approval`:
    - **Approve:** Terapkan perubahan ke Master Cost Center, catat audit trail, kirim notifikasi ke Tim Finance.
-   - **Reject:** Wajib isi alasan reject → status `Rejected` (data master tidak berubah), catat audit trail, kirim notifikasi ke Tim Finance.
+   - **Reject:** Wajib isi alasan reject -> status `Rejected` (data master tidak berubah), catat audit trail, kirim notifikasi ke Tim Finance.
 
-#### 4.4.3 Import Data Anggaran (`Tim Finance`, Approval `Finance Head`)
-1. Tim Finance memilih Cost Center pada `Repository Budgeting` dan klik `Import Data Anggaran`.
-2. Sistem menampilkan form import & link unduh template (Excel/CSV). Pilih `Tahun Anggaran`, upload file, klik `Upload`.
-3. Validasi: format & ukuran, kolom wajib, Cost Center terdaftar, nominal numerik (`≥ 0`), dan **tidak ada baris duplikat**.
-4. Bila tidak valid: tampilkan laporan error per baris (file tidak diproses).
-5. Bila valid: tampilkan preview data import (belum aktif). Tim Finance mereview dan klik `Submit untuk Approval` → status `Menunggu Approval`, kirim notifikasi ke `Finance Head`.
-6. `Finance Head` mereview di `List Approval`:
-   - **Approve:** Aktifkan data ke `Repository Budgeting` (`Anggaran Tahunan` & `Alokasi Anggaran`), catat history & audit trail, kirim notifikasi ke Tim Finance.
-   - **Reject:** Wajib isi alasan reject → status `Rejected`, data tidak diaktifkan, catat audit trail, kirim notifikasi ke Tim Finance.
+#### 4.4.3 Import Data Anggaran Terpusat (`Tim Finance`, Approval `Finance Head`)
+1. Tab `Monitoring Saldo Anggaran` dihilangkan; tombol **`Import Data Anggaran`** berada di bagian atas sejajar strip tab di **ujung kanan** untuk melakukan **1x import anggaran merangkap seluruh unit / Cost Center Aktif** (tanpa kolom `Aksi` per baris pada tabel daftar Cost Center; Cost Center `Rejected` tidak ditampilkan).
+2. Klik `Import Data Anggaran` -> sistem menampilkan modal import & link unduh template Excel (`.xlsx`) / CSV (`.csv`).
+3. **Auto-Generated Template (5 Kolom):** `Kode CC`, `Nama Unit`, `Tipe Anggaran`, `Anggaran`, `Nominal`. Sistem otomatis mengisi `Kode CC` dan `Nama Unit` untuk seluruh Cost Center berstatus `Aktif`. Tim Finance mengisi `Tipe Anggaran` (`Capex` / `Opex`), `Anggaran` (nama pos, contoh: `Mobil`), dan `Nominal` (contoh: `1000000`), serta **dapat menambah baris baru** untuk unit/CC yang sama.
+4. Validasi saat `Upload`: format & ukuran (maks. 5 MB), kolom wajib lengkap, `Kode CC` terdaftar & `Aktif`, `Tipe Anggaran` wajib `Capex` atau `Opex`, `Anggaran` terisi, dan `Nominal` numerik `> 0`. Baris pre-generated yang tidak diisi anggarannya otomatis dilewati.
+5. Bila tidak valid: tampilkan laporan error per baris (file tidak diproses).
+6. Bila valid: tampilkan preview data import (5 kolom, belum aktif). Tim Finance mereview dan klik `Submit untuk Approval` -> status `Menunggu Approval`, kirim notifikasi In-App & email ke `Finance Head`.
+7. `Finance Head` mereview di `List Approval`:
+   - **Approve:** Sistem mengagregasi nominal multi-baris per `(Cost Center, Tipe Anggaran)` dan mengaktifkan alokasi ke `Repository Budgeting`, catat history & audit trail, kirim notifikasi ke Tim Finance.
+   - **Reject:** Wajib isi alasan reject -> status `Rejected`, data tidak diaktifkan, catat audit trail, kirim notifikasi ke Tim Finance.
 
 #### 4.4.4 Pengajuan Penggunaan Budget & Budget Hold (`User Requestor`, Tanpa Approval)
 1. Requestor membuka `Repository Budgeting` → sistem menampilkan ringkasan budget divisi: `Anggaran Tahunan`, `Alokasi`, `Realisasi`, `Budget Hold`, **`Sisa Anggaran`**, dan histori penggunaan.

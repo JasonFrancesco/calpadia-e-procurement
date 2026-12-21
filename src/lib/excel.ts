@@ -31,15 +31,51 @@ export async function generateCostCenterTemplateBuffer(): Promise<Buffer> {
   return Buffer.from(arrBuf);
 }
 
-export async function generateBudgetTemplateBuffer(): Promise<Buffer> {
+export interface BudgetTemplateCostCenterRow {
+  code: string;
+  name: string;
+}
+
+function escapeCsvCell(value: string): string {
+  if (/[",\r\n]/.test(value)) {
+    return `"${value.replace(/"/g, '""')}"`;
+  }
+  return value;
+}
+
+export function generateBudgetTemplateCsv(
+  activeCostCenters: BudgetTemplateCostCenterRow[] = [],
+): string {
+  const header = "Kode CC,Nama Unit,Tipe Anggaran,Anggaran,Nominal";
+  const rows = activeCostCenters.map(
+    (cc) => `${escapeCsvCell(cc.code)},${escapeCsvCell(cc.name)},,,`,
+  );
+  return [header, ...rows].join("\r\n") + "\r\n";
+}
+
+export async function generateBudgetTemplateBuffer(
+  activeCostCenters: BudgetTemplateCostCenterRow[] = [],
+): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet("Anggaran_Tahunan");
 
   ws.columns = [
-    { header: "Cost Center", key: "cost_center", width: 22 },
-    { header: "Anggaran", key: "anggaran", width: 18 },
-    { header: "Nominal", key: "nominal", width: 22 },
+    { header: "Kode CC", key: "kode_cc", width: 20 },
+    { header: "Nama Unit", key: "nama_unit", width: 34 },
+    { header: "Tipe Anggaran", key: "tipe_anggaran", width: 18 },
+    { header: "Anggaran", key: "anggaran", width: 28 },
+    { header: "Nominal", key: "nominal", width: 20 },
   ];
+
+  for (const cc of activeCostCenters) {
+    ws.addRow({
+      kode_cc: cc.code,
+      nama_unit: cc.name,
+      tipe_anggaran: "",
+      anggaran: "",
+      nominal: "",
+    });
+  }
 
   ws.getRow(1).font = { bold: true };
   const arrBuf = await wb.xlsx.writeBuffer();

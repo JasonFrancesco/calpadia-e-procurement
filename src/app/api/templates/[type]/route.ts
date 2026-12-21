@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import {
   generateBudgetTemplateBuffer,
+  generateBudgetTemplateCsv,
   generateCostCenterTemplateBuffer,
 } from "@/lib/excel";
 import { getCurrentSession } from "@/lib/session";
+import { readStore } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
@@ -53,28 +55,30 @@ export async function GET(
   }
 
   if (type === "budget") {
-    const ccCode =
-      new URL(request.url).searchParams.get("ccCode")?.trim().toUpperCase() || "";
-    const fileSuffix = ccCode ? `-${ccCode.toLowerCase()}` : "";
+    const store = await readStore();
+    const activeCostCenters = store.costCenters
+      .filter((c) => c.approvalStatus === "ACTIVE" && c.isActive)
+      .map((c) => ({ code: c.code, name: c.name }));
+
     if (format === "csv") {
-      const csv = "Cost Center,Anggaran,Nominal\r\n";
+      const csv = generateBudgetTemplateCsv(activeCostCenters);
       return new NextResponse(csv, {
         status: 200,
         headers: {
           "Content-Type": "text/csv; charset=utf-8",
-          "Content-Disposition": `attachment; filename="template-data-anggaran${fileSuffix}.csv"`,
+          "Content-Disposition": 'attachment; filename="template-data-anggaran.csv"',
           "Cache-Control": "no-store",
         },
       });
     }
 
-    const buf = await generateBudgetTemplateBuffer();
+    const buf = await generateBudgetTemplateBuffer(activeCostCenters);
     return new NextResponse(new Uint8Array(buf), {
       status: 200,
       headers: {
         "Content-Type":
           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "Content-Disposition": `attachment; filename="template-data-anggaran${fileSuffix}.xlsx"`,
+        "Content-Disposition": 'attachment; filename="template-data-anggaran.xlsx"',
         "Cache-Control": "no-store",
       },
     });

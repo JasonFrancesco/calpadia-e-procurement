@@ -23,22 +23,24 @@ describe("Milestone 2 Business Rules (FR-04 Budgeting & FR-05 Katalog)", () => {
     expect(ccParsed.rows[0].values.unit).toBe("IT");
     expect(ccParsed.rows[2].values.sub_sub_unit).toBe("Network");
 
-    const bgBuf = await generateBudgetTemplateBuffer();
+    const bgBuf = await generateBudgetTemplateBuffer([
+      { code: "CC-01", name: "IT" },
+      { code: "CC-01-INF", name: "IT > Infra" },
+    ]);
     const bgWb = new ExcelJS.Workbook();
     await bgWb.xlsx.load(bgBuf as unknown as ArrayBuffer);
     const bgWs = bgWb.worksheets[0];
-    expect(bgWs?.rowCount).toBe(1);
+    expect(bgWs?.rowCount).toBe(3);
     expect([
       bgWs?.getRow(1).getCell(1).value,
       bgWs?.getRow(1).getCell(2).value,
       bgWs?.getRow(1).getCell(3).value,
-    ]).toEqual(["Cost Center", "Anggaran", "Nominal"]);
-
-    // Template anggaran kosong (hanya header) harus ditolak saat langsung diupload sebelum diisi user
-    const emptyBgFile = new File([new Uint8Array(bgBuf)], "template-budget.xlsx", {
-      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    });
-    await expect(parseSpreadsheetRows(emptyBgFile)).rejects.toThrow(/baris data/i);
+      bgWs?.getRow(1).getCell(4).value,
+      bgWs?.getRow(1).getCell(5).value,
+    ]).toEqual(["Kode CC", "Nama Unit", "Tipe Anggaran", "Anggaran", "Nominal"]);
+    expect(bgWs?.getRow(2).getCell(1).value).toBe("CC-01");
+    expect(bgWs?.getRow(2).getCell(2).value).toBe("IT");
+    expect(bgWs?.getRow(3).getCell(1).value).toBe("CC-01-INF");
   });
 
   it("menolak file spreadsheet import yang melebihi batas 5 MB", async () => {

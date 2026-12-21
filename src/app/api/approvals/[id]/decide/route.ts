@@ -389,46 +389,77 @@ export async function POST(
       const uploader = data.users.find((u) => u.id === batch.uploadedBy);
 
       if (decision === "APPROVED") {
+        // Agregasi multi-baris per (costCenterId, budgetType) karena 1 file import dapat berisi banyak pos anggaran untuk CC yang sama
+        const groupedTotals = new Map<
+          string,
+          {
+            costCenterId: string;
+            costCenterCode: string;
+            budgetType: "CAPEX" | "OPEX";
+            totalAnnual: number;
+            totalAllocated: number;
+            itemNames: string[];
+          }
+        >();
         for (const item of batch.items) {
+          const key = `${item.costCenterId}::${item.budgetType}`;
+          const prev = groupedTotals.get(key);
+          if (prev) {
+            prev.totalAnnual += item.annualBudget;
+            prev.totalAllocated += item.allocatedBudget;
+            if (item.itemName) prev.itemNames.push(item.itemName);
+          } else {
+            groupedTotals.set(key, {
+              costCenterId: item.costCenterId,
+              costCenterCode: item.costCenterCode,
+              budgetType: item.budgetType,
+              totalAnnual: item.annualBudget,
+              totalAllocated: item.allocatedBudget,
+              itemNames: item.itemName ? [item.itemName] : [],
+            });
+          }
+        }
+
+        for (const grp of groupedTotals.values()) {
           const existingAlloc = data.budgetAllocations.find(
             (a) =>
-              a.costCenterId === item.costCenterId &&
+              a.costCenterId === grp.costCenterId &&
               a.fiscalYear === batch.fiscalYear &&
-              a.budgetType === item.budgetType,
+              a.budgetType === grp.budgetType,
           );
           if (
             existingAlloc &&
-            item.allocatedBudget < existingAlloc.realizedAmount + existingAlloc.heldAmount
+            grp.totalAllocated < existingAlloc.realizedAmount + existingAlloc.heldAmount
           ) {
             return {
               status: 400 as const,
               body: {
                 ok: false,
-                error: `Alokasi baru untuk ${item.costCenterCode} (${item.budgetType}) lebih kecil dari dana yang sudah terpakai/di-hold.`,
+                error: `Alokasi baru untuk ${grp.costCenterCode} (${grp.budgetType}) lebih kecil dari dana yang sudah terpakai/di-hold.`,
               },
             };
           }
         }
 
-        for (const item of batch.items) {
+        for (const grp of groupedTotals.values()) {
           let alloc = data.budgetAllocations.find(
             (a) =>
-              a.costCenterId === item.costCenterId &&
+              a.costCenterId === grp.costCenterId &&
               a.fiscalYear === batch.fiscalYear &&
-              a.budgetType === item.budgetType,
+              a.budgetType === grp.budgetType,
           );
           if (alloc) {
-            alloc.annualAmount = item.annualBudget;
-            alloc.allocatedAmount = item.allocatedBudget;
+            alloc.annualAmount = grp.totalAnnual;
+            alloc.allocatedAmount = grp.totalAllocated;
             alloc.updatedAt = now;
           } else {
             alloc = {
               id: crypto.randomUUID(),
-              costCenterId: item.costCenterId,
+              costCenterId: grp.costCenterId,
               fiscalYear: batch.fiscalYear,
-              budgetType: item.budgetType,
-              annualAmount: item.annualBudget,
-              allocatedAmount: item.allocatedBudget,
+              budgetType: grp.budgetType,
+              annualAmount: grp.totalAnnual,
+              allocatedAmount: grp.totalAllocated,
               realizedAmount: 0,
               heldAmount: 0,
               updatedAt: now,
@@ -437,16 +468,17 @@ export async function POST(
           }
 
           const remaining = alloc.allocatedAmount - alloc.realizedAmount - alloc.heldAmount;
+          const itemSuffix = grp.itemNames.length > 0 ? ` — ${grp.itemNames.join(", ")}` : "";
           data.budgetLedgerHistories.unshift({
             id: crypto.randomUUID(),
             budgetAllocationId: alloc.id,
             budgetPlanId: null,
-            costCenterCode: item.costCenterCode,
-            budgetType: item.budgetType,
+            costCenterCode: grp.costCenterCode,
+            budgetType: grp.budgetType,
             movementType: "ALLOCATE",
-            amountDelta: item.allocatedBudget,
+            amountDelta: grp.totalAllocated,
             balanceAfter: remaining,
-            notes: `Aktivasi Import Anggaran Tahun ${batch.fiscalYear} (${batch.fileName})`,
+            notes: `Aktivasi Import Anggaran Tahun ${batch.fiscalYear} (${batch.fileName})${itemSuffix}`,
             actorUsername: session.username,
             createdAt: now,
           });
