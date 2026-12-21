@@ -334,11 +334,20 @@
     color: var(--brand-primary-fg);
     font-weight: 600;
     box-shadow: 0 1px 2px rgb(13 102 171 / 0.25);
-    transition: background-color 140ms ease, opacity 140ms ease;
+    transition: background-color 140ms ease, opacity 140ms ease, transform 120ms ease, box-shadow 140ms ease;
   }
 
   .btn-primary:hover:not(:disabled) {
     background-color: var(--brand-primary-hover);
+    box-shadow: 0 4px 10px -2px rgb(13 102 171 / 0.32);
+  }
+
+  .btn-primary:active:not(:disabled),
+  .btn-secondary:active:not(:disabled),
+  .btn-success:active:not(:disabled),
+  .btn-warning:active:not(:disabled),
+  .btn-danger:active:not(:disabled) {
+    transform: scale(0.985);
   }
 
   .btn-secondary {
@@ -351,7 +360,7 @@
     background-color: var(--surface-panel);
     color: var(--text-primary);
     font-weight: 600;
-    transition: background-color 140ms ease, border-color 140ms ease;
+    transition: background-color 140ms ease, border-color 140ms ease, transform 120ms ease;
   }
 
   .btn-secondary:hover:not(:disabled) {
@@ -560,13 +569,113 @@
   animation: calpadiaAuroraFloat 2.4s ease-in-out infinite;
 }
 
+/* =========================================================================
+   App-wide Micro-Interactions, Page Transitions, Modals, Toasts & Skeletons
+   ========================================================================= */
+@keyframes calpadiaPageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes calpadiaModalBackdrop {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes calpadiaModalPop {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes calpadiaToastIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes calpadiaSkeletonShimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.calpadia-page-enter {
+  animation: calpadiaPageEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.calpadia-stagger > * {
+  animation: calpadiaPageEnter 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.calpadia-stagger > *:nth-child(1) { animation-delay: 0ms; }
+.calpadia-stagger > *:nth-child(2) { animation-delay: 45ms; }
+.calpadia-stagger > *:nth-child(3) { animation-delay: 90ms; }
+.calpadia-stagger > *:nth-child(4) { animation-delay: 135ms; }
+.calpadia-stagger > *:nth-child(5) { animation-delay: 180ms; }
+.calpadia-stagger > *:nth-child(6) { animation-delay: 225ms; }
+
+.calpadia-modal-backdrop {
+  animation: calpadiaModalBackdrop 180ms ease-out both;
+  backdrop-filter: blur(3px);
+}
+
+.calpadia-modal-backdrop > div,
+.calpadia-modal-panel {
+  animation: calpadiaModalPop 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.calpadia-toast-in {
+  animation: calpadiaToastIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.calpadia-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--surface-subtle) 25%,
+    var(--surface-elevated) 50%,
+    var(--surface-subtle) 75%
+  );
+  background-size: 200% 100%;
+  animation: calpadiaSkeletonShimmer 1.4s ease-in-out infinite;
+  border-radius: 6px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .calpadia-curtain-enter,
   .calpadia-curtain-exit,
   .calpadia-shimmer-sweep,
   .calpadia-ring-pulse,
   .calpadia-fade-up,
-  .calpadia-aurora-float {
+  .calpadia-aurora-float,
+  .calpadia-page-enter,
+  .calpadia-stagger > *,
+  .calpadia-modal-backdrop,
+  .calpadia-modal-panel,
+  .calpadia-toast-in,
+  .calpadia-skeleton {
     animation: none !important;
     opacity: 1 !important;
     transform: none !important;

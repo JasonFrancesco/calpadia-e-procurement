@@ -17,6 +17,7 @@ import {
   X,
 } from "@phosphor-icons/react";
 import { BudgetUtilizationMeter } from "@/components/ui/procurement-visuals";
+import { AnimatedIDR } from "@/components/ui/animated-number";
 import {
   computeBudgetRollupSummary,
   evaluateBudgetUsageWithAdhoc,
@@ -351,7 +352,38 @@ export function BudgetingConsole() {
   }, []);
 
   if (loading) {
-    return <p className="text-sm text-ink-secondary">Memuat Repository Budgeting...</p>;
+    return (
+      <div className="space-y-6" aria-busy="true" aria-label="Memuat Repository Budgeting">
+        <div className="space-y-2 border-b border-border pb-5">
+          <div className="calpadia-skeleton h-7 w-64" />
+          <div className="calpadia-skeleton h-4 w-96 max-w-full" />
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="calpadia-skeleton h-10 w-80 max-w-full" />
+          <div className="calpadia-skeleton h-9 w-44" />
+        </div>
+        <div className="surface-card space-y-4 p-5">
+          <div className="flex items-center justify-between gap-4">
+            <div className="space-y-2">
+              <div className="calpadia-skeleton h-5 w-72 max-w-full" />
+              <div className="calpadia-skeleton h-3.5 w-96 max-w-full" />
+            </div>
+            <div className="calpadia-skeleton h-8 w-40" />
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="calpadia-skeleton h-14 w-full" />
+            <div className="calpadia-skeleton h-14 w-full" />
+            <div className="calpadia-skeleton h-14 w-full" />
+            <div className="calpadia-skeleton h-14 w-full" />
+          </div>
+          <div className="space-y-2 pt-2">
+            <div className="calpadia-skeleton h-9 w-full" />
+            <div className="calpadia-skeleton h-9 w-full" />
+            <div className="calpadia-skeleton h-9 w-full" />
+          </div>
+        </div>
+      </div>
+    );
   }
 
   if (loadError || !data) {
@@ -792,34 +824,34 @@ export function BudgetingConsole() {
             Total Anggaran Perusahaan ({companyRollup.unitCount} Unit)
           </p>
           <p className="font-mono text-xl font-bold text-brand tabular-nums-strict">
-            {formatIDR(companyRollup.companyAllocated)}
+            <AnimatedIDR value={companyRollup.companyAllocated} />
           </p>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 border-b border-border bg-panel px-5 py-3.5 text-xs sm:grid-cols-4">
+      <div className="calpadia-stagger grid grid-cols-2 gap-3 border-b border-border bg-panel px-5 py-3.5 text-xs sm:grid-cols-4">
         <div>
           <p className="text-ink-muted">Total CapEx</p>
           <p className="mt-0.5 font-mono font-semibold text-ink tabular-nums-strict">
-            {formatIDR(companyRollup.companyCapexAllocated)}
+            <AnimatedIDR value={companyRollup.companyCapexAllocated} />
           </p>
         </div>
         <div>
           <p className="text-ink-muted">Total OpEx</p>
           <p className="mt-0.5 font-mono font-semibold text-ink tabular-nums-strict">
-            {formatIDR(companyRollup.companyOpexAllocated)}
+            <AnimatedIDR value={companyRollup.companyOpexAllocated} />
           </p>
         </div>
         <div>
           <p className="text-ink-muted">Sedang Di-hold (Pengajuan)</p>
           <p className="mt-0.5 font-mono font-semibold text-warning tabular-nums-strict">
-            {formatIDR(companyRollup.companyHeld)}
+            <AnimatedIDR value={companyRollup.companyHeld} />
           </p>
         </div>
         <div>
           <p className="text-ink-muted">Total Sisa Tersedia</p>
           <p className="mt-0.5 font-mono font-semibold text-success tabular-nums-strict">
-            {formatIDR(companyRollup.companyRemaining)}
+            <AnimatedIDR value={companyRollup.companyRemaining} />
           </p>
         </div>
       </div>
@@ -967,8 +999,8 @@ export function BudgetingConsole() {
           role={notice.type === "err" ? "alert" : "status"}
           className={
             notice.type === "err"
-              ? "flex items-center gap-2 rounded-[6px] border border-danger/40 bg-danger-bg px-4 py-3 text-sm text-danger"
-              : "flex items-center gap-2 rounded-[6px] border border-success/40 bg-success-bg px-4 py-3 text-sm text-success"
+              ? "calpadia-toast-in flex items-center gap-2 rounded-[6px] border border-danger/40 bg-danger-bg px-4 py-3 text-sm text-danger"
+              : "calpadia-toast-in flex items-center gap-2 rounded-[6px] border border-success/40 bg-success-bg px-4 py-3 text-sm text-success"
           }
         >
           {notice.type === "err" ? (
@@ -1496,13 +1528,13 @@ export function BudgetingConsole() {
                   </div>
 
                   <div
-                    className={
+                    className={`transition-colors duration-200 ${
                       isHardBlocked
                         ? "rounded-[4px] border border-danger/50 bg-danger-bg p-3 text-xs text-danger"
                         : estNumber > 0 && planEval.usesAdhoc
                           ? "rounded-[4px] border border-warning/50 bg-warning-bg p-3 text-xs text-warning"
                           : "rounded-[4px] border border-success/40 bg-success-bg p-3 text-xs text-success"
-                    }
+                    }`}
                   >
                     <div className="flex justify-between font-semibold">
                       <span>
@@ -2295,7 +2327,7 @@ export function BudgetingConsole() {
       {/* MODAL PEMBATALAN BUDGET HOLD (BAGIAN E) */}
       {cancelTarget && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
+          className="calpadia-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Konfirmasi Pembatalan Pengajuan Budget"
@@ -2362,7 +2394,7 @@ export function BudgetingConsole() {
       {/* MODAL IMPORT DATA ANGGARAN (1x Import merangkap seluruh unit / Cost Center Aktif) */}
       {impModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
+          className="calpadia-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Import Data Anggaran"
@@ -2551,7 +2583,7 @@ export function BudgetingConsole() {
       {/* MODAL IMPORT COST CENTER (BAGIAN A) */}
       {importCcModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
+          className="calpadia-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Import Cost Center"
@@ -2712,7 +2744,7 @@ export function BudgetingConsole() {
       {/* MODAL TAMBAH COST CENTER VIA FORM (BAGIAN A2) */}
       {addModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
+          className="calpadia-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Tambah Cost Center via Form"
@@ -3014,7 +3046,7 @@ export function BudgetingConsole() {
       {/* MODAL EDIT COST CENTER & TAMBAH TURUNAN (BAGIAN B) */}
       {editTarget && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
+          className="calpadia-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Edit Master Cost Center"
@@ -3476,7 +3508,7 @@ export function BudgetingConsole() {
 
         return (
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
+            className="calpadia-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
             role="dialog"
             aria-modal="true"
             aria-label="Detail Anggaran Cost Center"
