@@ -232,6 +232,11 @@ export async function POST(request: Request) {
         ok: true,
         redirectTo,
         accountType: foundUser.accountType,
+        user: {
+          fullName: foundUser.fullName,
+          roles: foundUser.roles,
+          orgUnitName: orgUnit?.name ?? null,
+        },
       },
     };
   });

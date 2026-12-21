@@ -10,6 +10,7 @@ import {
   SignIn,
   WarningCircle,
 } from "@phosphor-icons/react";
+import { triggerLoginTransition } from "@/components/shell/login-transition-overlay";
 
 interface CaptchaData {
   token: string;
@@ -97,6 +98,12 @@ export function LoginForm() {
         code?: string;
         fieldErrors?: Record<string, string[]>;
         redirectTo?: string;
+        requiresPasswordSetup?: boolean;
+        user?: {
+          fullName: string;
+          roles: string[];
+          orgUnitName?: string | null;
+        };
       };
 
       if (!data.ok) {
@@ -104,6 +111,14 @@ export function LoginForm() {
         if (data.fieldErrors) setFieldErrors(data.fieldErrors);
         await loadCaptcha();
         return;
+      }
+
+      if (!data.requiresPasswordSetup) {
+        triggerLoginTransition({
+          fullName: data.user?.fullName ?? username.trim(),
+          roles: data.user?.roles ?? [],
+          orgUnitName: data.user?.orgUnitName ?? null,
+        });
       }
 
       router.push(data.redirectTo ?? "/dashboard");
