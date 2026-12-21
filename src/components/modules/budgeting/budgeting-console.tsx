@@ -725,10 +725,10 @@ export function BudgetingConsole() {
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-subtle/50 px-5 py-4">
         <div>
           <h2 className="text-base font-semibold text-ink">
-            Total Anggaran Perusahaan &amp; Akumulasi Hierarki (Tahun {rollupYear})
+            Ringkasan Anggaran Perusahaan &amp; Per Unit (Tahun {rollupYear})
           </h2>
           <p className="text-xs text-ink-secondary">
-            Anggaran bersifat akumulatif bottom-up: Sub sub-unit → Sub-unit → Unit/Divisi → Total Perusahaan.
+            Total anggaran tiap Unit otomatis dihitung dari anggaran sendiri ditambah seluruh Sub-unit &amp; Sub sub-unit di bawahnya.
           </p>
         </div>
         <div className="text-right">
@@ -743,25 +743,25 @@ export function BudgetingConsole() {
 
       <div className="grid grid-cols-2 gap-3 border-b border-border bg-panel px-5 py-3.5 text-xs sm:grid-cols-4">
         <div>
-          <p className="text-ink-muted">Total CapEx Perusahaan</p>
+          <p className="text-ink-muted">Total CapEx</p>
           <p className="mt-0.5 font-mono font-semibold text-ink tabular-nums-strict">
             {formatIDR(companyRollup.companyCapexAllocated)}
           </p>
         </div>
         <div>
-          <p className="text-ink-muted">Total OpEx Perusahaan</p>
+          <p className="text-ink-muted">Total OpEx</p>
           <p className="mt-0.5 font-mono font-semibold text-ink tabular-nums-strict">
             {formatIDR(companyRollup.companyOpexAllocated)}
           </p>
         </div>
         <div>
-          <p className="text-ink-muted">Total Budget Hold</p>
+          <p className="text-ink-muted">Sedang Di-hold (Pengajuan)</p>
           <p className="mt-0.5 font-mono font-semibold text-warning tabular-nums-strict">
             {formatIDR(companyRollup.companyHeld)}
           </p>
         </div>
         <div>
-          <p className="text-ink-muted">Total Sisa Anggaran</p>
+          <p className="text-ink-muted">Total Sisa Tersedia</p>
           <p className="mt-0.5 font-mono font-semibold text-success tabular-nums-strict">
             {formatIDR(companyRollup.companyRemaining)}
           </p>
@@ -770,14 +770,26 @@ export function BudgetingConsole() {
 
       {companyRollup.units.length > 0 && (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] border-collapse text-left text-xs">
+          <table className="w-full min-w-[780px] border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
-                <th className="px-4 py-2.5">Struktur Unit / Sub-unit / Sub sub-unit</th>
-                <th className="px-4 py-2.5 text-right">Anggaran Langsung</th>
-                <th className="px-4 py-2.5 text-right">Akumulasi Turunan</th>
-                <th className="px-4 py-2.5 text-right">Total Akumulatif</th>
-                <th className="px-4 py-2.5 text-right">Sisa Anggaran</th>
+                <th className="px-4 py-2.5 align-top">Unit / Sub-unit / Sub sub-unit</th>
+                <th className="px-4 py-2.5 text-right align-top">
+                  <div>Anggaran Sendiri</div>
+                  <div className="text-[10px] font-normal text-ink-muted">Khusus level ini</div>
+                </th>
+                <th className="px-4 py-2.5 text-right align-top">
+                  <div>Total dari Bawahan</div>
+                  <div className="text-[10px] font-normal text-ink-muted">Sub-unit di bawahnya</div>
+                </th>
+                <th className="px-4 py-2.5 text-right align-top">
+                  <div>Total Anggaran</div>
+                  <div className="text-[10px] font-normal text-ink-muted">Sendiri + Bawahan</div>
+                </th>
+                <th className="px-4 py-2.5 text-right align-top">
+                  <div>Sisa Tersedia</div>
+                  <div className="text-[10px] font-normal text-ink-muted">Belum terpakai / di-hold</div>
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
