@@ -192,8 +192,6 @@ export function PrConsole() {
   const [catalogKindFilter, setCatalogKindFilter] = useState("ALL");
   const [catalogCategoryFilter, setCatalogCategoryFilter] = useState("ALL");
   const [manualEstimate, setManualEstimate] = useState("");
-  const [kakFile, setKakFile] = useState<File | null>(null);
-  const [justFile, setJustFile] = useState<File | null>(null);
   const [suppFiles, setSuppFiles] = useState<File[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
@@ -304,8 +302,6 @@ export function PrConsole() {
     setPrItems([]);
     setManualEstimate(String(plan.estimatedAmount));
     setExistingAttachments([]);
-    setKakFile(null);
-    setJustFile(null);
     setSuppFiles([]);
     setRevisionBanner(null);
     setWizardError(null);
@@ -338,8 +334,6 @@ export function PrConsole() {
     setPrItems(pr.items);
     setManualEstimate(String(pr.estimatedAmount));
     setExistingAttachments(pr.attachments);
-    setKakFile(null);
-    setJustFile(null);
     setSuppFiles([]);
     setRevisionBanner(
       pr.status === "NEED_REVISION" && pr.lastRevisionNote
@@ -367,6 +361,17 @@ export function PrConsole() {
         specificationNote: cat.specification,
       },
     ]);
+    // Autofill Spesifikasi Teknis Kebutuhan dari data spesifikasi Repository Katalog
+    if (cat.specification.trim()) {
+      const line = `${cat.name}: ${cat.specification.trim()}`;
+      setSpecification((prev) => {
+        const trimmed = prev.trim();
+        if (!trimmed) return line;
+        if (trimmed.includes(cat.specification.trim())) return prev;
+        return `${trimmed}\n${line}`;
+      });
+    }
+    setVolumeDescription((prev) => (prev.trim() ? prev : `1 ${cat.uom}`));
   };
 
   const updatePrItem = (idx: number, patch: Partial<PrItemRow>) => {
@@ -405,8 +410,6 @@ export function PrConsole() {
       fd.set("businessJustification", businessJustification);
       fd.set("itemsJson", JSON.stringify(prItems));
       fd.set("estimatedAmount", String(effectiveEstimate));
-      if (kakFile) fd.set("kakDraftFile", kakFile);
-      if (justFile) fd.set("justificationFile", justFile);
       for (const sf of suppFiles) {
         fd.append("supportingFile", sf);
       }
@@ -1424,55 +1427,29 @@ export function PrConsole() {
                   </div>
                 </div>
 
-                {/* Upload Lampiran (Max 5 MB per file) */}
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                  <div>
-                    <label htmlFor="file-kak" className="field-label">
-                      Draft KAK (Opsional, max {maxUploadMb} MB)
-                    </label>
-                    <input
-                      id="file-kak"
-                      type="file"
-                      accept=".pdf,.xlsx,.csv,.jpg,.jpeg,.png"
-                      onChange={(e) => setKakFile(e.target.files?.[0] ?? null)}
-                      className="field-file-box"
-                    />
-                    {existingAttachments.some((a) => a.docType === "KAK_DRAFT") && !kakFile && (
-                      <p className="mt-1 font-mono text-[11px] text-success">
-                        Draft KAK sudah terlampir (tetap dipakai jika tidak diganti).
-                      </p>
-                    )}
-                  </div>
-                  <div>
-                    <label htmlFor="file-just" className="field-label">
-                      Dokumen Justifikasi (Opsional)
-                    </label>
-                    <input
-                      id="file-just"
-                      type="file"
-                      accept=".pdf,.xlsx,.csv,.jpg,.jpeg,.png"
-                      onChange={(e) => setJustFile(e.target.files?.[0] ?? null)}
-                      className="field-file-box"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="file-supp" className="field-label">
-                      Lampiran Pendukung (Opsional, boleh lebih dari 1 file)
-                    </label>
-                    <input
-                      id="file-supp"
-                      type="file"
-                      multiple
-                      accept=".pdf,.xlsx,.csv,.jpg,.jpeg,.png"
-                      onChange={(e) => setSuppFiles(Array.from(e.target.files ?? []))}
-                      className="field-file-box"
-                    />
-                    {suppFiles.length > 0 && (
-                      <p className="mt-1 text-[11px] text-ink-secondary">
-                        {suppFiles.length} file dipilih: {suppFiles.map((f) => f.name).join(", ")}
-                      </p>
-                    )}
-                  </div>
+                {/* Upload Lampiran Pendukung (Opsional, boleh lebih dari 1 file, maks. 5 MB per file) */}
+                <div>
+                  <label htmlFor="file-supp" className="field-label">
+                    Lampiran Pendukung (Opsional, boleh lebih dari 1 file, maks. {maxUploadMb} MB per file)
+                  </label>
+                  <input
+                    id="file-supp"
+                    type="file"
+                    multiple
+                    accept=".pdf,.xlsx,.csv,.jpg,.jpeg,.png"
+                    onChange={(e) => setSuppFiles(Array.from(e.target.files ?? []))}
+                    className="field-file-box"
+                  />
+                  {suppFiles.length > 0 && (
+                    <p className="mt-1 text-[11px] text-ink-secondary">
+                      {suppFiles.length} file dipilih: {suppFiles.map((f) => f.name).join(", ")}
+                    </p>
+                  )}
+                  {existingAttachments.length > 0 && suppFiles.length === 0 && (
+                    <p className="mt-1 font-mono text-[11px] text-success">
+                      {existingAttachments.length} lampiran tersimpan (tetap dipakai jika tidak diganti).
+                    </p>
+                  )}
                 </div>
 
                 {/* Real-Time Budget Hold Comparison (pola Ramp) */}
