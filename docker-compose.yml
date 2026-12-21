@@ -1,0 +1,31 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: calpadia_eproc_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: eproc
+      POSTGRES_PASSWORD: eproc_local_password
+      POSTGRES_DB: calpadia_eproc
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U eproc -d calpadia_eproc"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: calpadia_eproc_mailpit
+    restart: unless-stopped
+    ports:
+      - "1025:1025" # SMTP server untuk testing lokal
+      - "8025:8025" # Web UI inbox untuk melihat email terkirim
+    environment:
+      MP_MAX_MESSAGES: 500
+
+volumes:
+  postgres_data:

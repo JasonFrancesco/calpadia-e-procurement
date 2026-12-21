@@ -1,0 +1,570 @@
+import crypto from "node:crypto";
+import { NextResponse } from "next/server";
+import { evaluatePrBudgetAgainstHold } from "@/lib/domain/pr-hps-rules";
+import { formatIDR } from "@/lib/format";
+import { getCurrentSession, hasAnyRole } from "@/lib/session";
+import { saveUploadedFile } from "@/lib/storage";
+import {
+  appendAuditLog,
+  getParamInt,
+  mutateStore,
+  queueEmailOutbox,
+  readStore,
+  type PrAttachmentRecord,
+  type PrItemRecord,
+} from "@/lib/store";
+
+export const dynamic = "force-dynamic";
+
+const ALLOWED_ROLES = [
+  "REQUESTOR",
+  "APPROVER",
+  "EPROC_TEAM",
+  "SUPER_ADMIN",
+] as const;
+
+export async function GET() {
+  const session = await getCurrentSession();
+  if (!session || !hasAnyRole(session, [...ALLOWED_ROLES])) {
+    return NextResponse.json(
+      { ok: false, error: "Akses ditolak. Khusus pengguna internal modul PR." },
+      { status: 403 },
+    );
+  }
+
+  const data = await readStore();
+  const orgMap = new Map(data.organizationUnits.map((o) => [o.id, o]));
+  const ccMap = new Map(data.costCenters.map((c) => [c.id, c]));
+  const allocMap = new Map(data.budgetAllocations.map((a) => [a.id, a]));
+  const planMap = new Map(data.budgetPlans.map((p) => [p.id, p]));
+  const hpsByPr = new Map(data.hpsDocuments.map((h) => [h.prId, h]));
+
+  // Rencana Belanja yang sudah terikat ke PR non-REJECTED tidak boleh dipilih lagi (1 Rencana Belanja = 1 PR)
+  const usedPlanIds = new Set(
+    data.purchaseRequisitions
+      .filter((pr) => pr.status !== "REJECTED")
+      .map((pr) => pr.budgetPlanId),
+  );
+
+  const eligibleBudgetPlans = data.budgetPlans
+    .filter((p) => p.status === "HOLD_BUDGET_SUBMITTED" && !usedPlanIds.has(p.id))
+    .map((p) => {
+      const cc = ccMap.get(p.costCenterId);
+      const alloc = allocMap.get(p.budgetAllocationId);
+      const remainingBudget = alloc
+        ? alloc.allocatedAmount - alloc.realizedAmount - alloc.heldAmount
+        : 0;
+      return {
+        ...p,
+        costCenterCode: cc?.code ?? "-",
+        costCenterName: cc?.name ?? "-",
+        remainingBudget,
+        defaultOrgUnitId: cc?.subSubUnitId ?? cc?.subUnitId ?? cc?.unitId ?? "",
+      };
+    });
+
+  const isRequestorOnly = !hasAnyRole(session, ["SUPER_ADMIN", "EPROC_TEAM", "APPROVER"]);
+
+  const purchaseRequisitions = data.purchaseRequisitions
+    .filter((pr) => (!isRequestorOnly ? true : pr.createdBy === session.id))
+    .map((pr) => {
+    const plan = planMap.get(pr.budgetPlanId);
+    const alloc = plan ? allocMap.get(plan.budgetAllocationId) : null;
+    const remainingBudget = alloc
+      ? alloc.allocatedAmount - alloc.realizedAmount - alloc.heldAmount
+      : 0;
+    const cc = ccMap.get(pr.costCenterId);
+    const org = orgMap.get(pr.orgUnitId);
+    const linkedHps = hpsByPr.get(pr.id);
+    return {
+      ...pr,
+      budgetPlanCode: plan?.planCode ?? "-",
+      budgetPlanTitle: plan?.title ?? "-",
+      budgetHoldAmount: plan?.estimatedAmount ?? 0,
+      remainingBudget,
+      budgetPlanStatus: plan?.status ?? "-",
+      costCenterCode: cc?.code ?? "-",
+      costCenterName: cc?.name ?? "-",
+      orgUnitLabel: org ? `${org.code} - ${org.name}` : "-",
+      linkedHpsStatus: linkedHps?.status ?? null,
+      linkedHpsNumber: linkedHps?.hpsNumber ?? null,
+    };
+  });
+
+  const activeCatalogItems = data.catalogItems
+    .filter((i) => i.isActive)
+    .map((i) => ({
+      id: i.id,
+      itemCode: i.itemCode,
+      name: i.name,
+      uom: i.uom,
+      currentUnitPrice: i.currentUnitPrice,
+      specification: i.specification,
+    }));
+
+  const maxUploadMb = Math.min(5, getParamInt(data, "max_upload_mb", 5));
+
+  return NextResponse.json({
+    ok: true,
+    purchaseRequisitions,
+    eligibleBudgetPlans,
+    organizationUnits: data.organizationUnits.filter((o) => o.isActive),
+    activeCatalogItems,
+    maxUploadMb,
+    userRoles: session.roles,
+  });
+}
+
+interface RawPrItemInput {
+  source?: string;
+  catalogItemId?: string | null;
+  itemCode?: string;
+  itemName?: string;
+  uom?: string;
+  quantity?: number;
+  unitPrice?: number;
+  specificationNote?: string;
+}
+
+export async function POST(request: Request) {
+  const session = await getCurrentSession();
+  if (!session || !hasAnyRole(session, ["REQUESTOR", "SUPER_ADMIN"])) {
+    return NextResponse.json(
+      { ok: false, error: "Akses ditolak. Khusus User Requestor atau Super Admin." },
+      { status: 403 },
+    );
+  }
+
+  let formData: FormData;
+  try {
+    formData = await request.formData();
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: "Format payload harus multipart/form-data." },
+      { status: 400 },
+    );
+  }
+
+  const action = String(formData.get("action") ?? "draft").trim();
+  if (action !== "draft" && action !== "submit") {
+    return NextResponse.json(
+      { ok: false, error: "Aksi tidak dikenali. Gunakan draft atau submit." },
+      { status: 400 },
+    );
+  }
+
+  const prId = String(formData.get("prId") ?? "").trim() || null;
+  const budgetPlanId = String(formData.get("budgetPlanId") ?? "").trim();
+  const orgUnitId = String(formData.get("orgUnitId") ?? "").trim();
+  const title = String(formData.get("title") ?? "").trim();
+  const specification = String(formData.get("specification") ?? "").trim();
+  const volumeDescription = String(formData.get("volumeDescription") ?? "").trim();
+  const needStartDate = String(formData.get("needStartDate") ?? "").trim();
+  const needEndDate = String(formData.get("needEndDate") ?? "").trim();
+  const businessJustification = String(formData.get("businessJustification") ?? "").trim();
+  const itemsJson = String(formData.get("itemsJson") ?? "[]");
+  const manualEstimateRaw = Number(formData.get("estimatedAmount") ?? 0);
+
+  let parsedItems: PrItemRecord[] = [];
+  try {
+    const rawArr = JSON.parse(itemsJson) as RawPrItemInput[];
+    if (Array.isArray(rawArr)) {
+      parsedItems = rawArr
+        .filter((r) => (r.itemName ?? "").trim().length > 0)
+        .map((r) => {
+          const qty = Math.max(0, Number(r.quantity) || 0);
+          const price = Math.max(0, Number(r.unitPrice) || 0);
+          return {
+            id: crypto.randomUUID(),
+            source: r.source === "CATALOG" ? "CATALOG" : "NON_CATALOG",
+            catalogItemId: r.catalogItemId ? String(r.catalogItemId) : null,
+            itemCode: String(r.itemCode ?? "").trim() || "NON-CAT",
+            itemName: String(r.itemName ?? "").trim(),
+            uom: String(r.uom ?? "Unit").trim() || "Unit",
+            quantity: qty,
+            unitPrice: price,
+            subtotal: Math.round(qty * price),
+            specificationNote: String(r.specificationNote ?? "").trim(),
+          };
+        });
+    }
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: "Format daftar item PR tidak valid." },
+      { status: 400 },
+    );
+  }
+
+  const itemsSum = parsedItems.reduce((acc, it) => acc + it.subtotal, 0);
+  const estimatedAmount = itemsSum > 0 ? itemsSum : Math.round(Number(manualEstimateRaw) || 0);
+
+  // Simpan file lampiran (jika ada yang diunggah) dengan batas parameter max 5 MB
+  const snapshotStore = await readStore();
+  const maxUploadMb = Math.min(5, getParamInt(snapshotStore, "max_upload_mb", 5));
+  const maxBytes = maxUploadMb * 1024 * 1024;
+
+  const uploadedAttachments: PrAttachmentRecord[] = [];
+  const fileFields: { field: string; docType: PrAttachmentRecord["docType"] }[] = [
+    { field: "kakDraftFile", docType: "KAK_DRAFT" },
+    { field: "justificationFile", docType: "JUSTIFICATION" },
+    { field: "supportingFile", docType: "SUPPORTING" },
+  ];
+
+  for (const ff of fileFields) {
+    const entry = formData.get(ff.field);
+    if (entry instanceof File && entry.size > 0) {
+      try {
+        const meta = await saveUploadedFile(entry, maxBytes);
+        uploadedAttachments.push({
+          ...meta,
+          docType: ff.docType,
+        });
+      } catch (err) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: err instanceof Error ? err.message : `Gagal mengunggah ${ff.field}.`,
+          },
+          { status: 400 },
+        );
+      }
+    }
+  }
+
+  const ipAddress =
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "127.0.0.1";
+
+  const result = await mutateStore((data) => {
+    const now = new Date().toISOString();
+
+    const existingPr = prId
+      ? data.purchaseRequisitions.find((p) => p.id === prId) ?? null
+      : null;
+
+    if (prId && !existingPr) {
+      return {
+        status: 404 as const,
+        body: { ok: false, error: "Dokumen PR tidak ditemukan." },
+      };
+    }
+
+    if (
+      existingPr &&
+      existingPr.status !== "DRAFT" &&
+      existingPr.status !== "NEED_REVISION"
+    ) {
+      return {
+        status: 409 as const,
+        body: {
+          ok: false,
+          error: `PR berstatus ${existingPr.status} tidak dapat diubah. Hanya DRAFT atau NEED_REVISION yang dapat diedit.`,
+        },
+      };
+    }
+
+    const effectivePlanId = existingPr ? existingPr.budgetPlanId : budgetPlanId;
+    const plan = data.budgetPlans.find((p) => p.id === effectivePlanId);
+    if (!plan) {
+      return {
+        status: 404 as const,
+        body: { ok: false, error: "Rencana Belanja tidak ditemukan." },
+      };
+    }
+
+    if (!existingPr) {
+      if (plan.status !== "HOLD_BUDGET_SUBMITTED") {
+        return {
+          status: 400 as const,
+          body: {
+            ok: false,
+            error: "Rencana Belanja harus berstatus Dalam Pengajuan Budget (Budget Hold aktif).",
+          },
+        };
+      }
+      const alreadyLinked = data.purchaseRequisitions.some(
+        (pr) => pr.budgetPlanId === plan.id && pr.status !== "REJECTED",
+      );
+      if (alreadyLinked) {
+        return {
+          status: 409 as const,
+          body: {
+            ok: false,
+            error: "Aturan 1:1 dilanggar: Rencana Belanja ini sudah terikat pada dokumen PR lain.",
+          },
+        };
+      }
+    }
+
+    const effectiveOrgUnitId =
+      orgUnitId ||
+      existingPr?.orgUnitId ||
+      data.costCenters.find((c) => c.id === plan.costCenterId)?.subSubUnitId ||
+      data.organizationUnits[0]?.id ||
+      "";
+
+    if (!effectiveOrgUnitId || !data.organizationUnits.some((o) => o.id === effectiveOrgUnitId)) {
+      return {
+        status: 400 as const,
+        body: { ok: false, error: "Unit / Sub-Unit / Sub-Sub Unit pemohon wajib valid." },
+      };
+    }
+
+    const effectiveTitle = title || existingPr?.title || plan.title;
+    if (effectiveTitle.length < 3) {
+      return {
+        status: 400 as const,
+        body: { ok: false, error: "Judul PR minimal 3 karakter." },
+      };
+    }
+
+    // Gabungkan lampiran eksisting (replace tipe yang sama jika upload baru)
+    const mergedAttachments: PrAttachmentRecord[] = [
+      ...(existingPr?.attachments ?? []).filter(
+        (old) => !uploadedAttachments.some((u) => u.docType === old.docType),
+      ),
+      ...uploadedAttachments,
+    ];
+
+    const budgetCheck = evaluatePrBudgetAgainstHold(
+      estimatedAmount,
+      plan.estimatedAmount,
+    );
+
+    if (action === "submit") {
+      if (specification.length < 10) {
+        return {
+          status: 400 as const,
+          body: { ok: false, error: "Spesifikasi teknis User Requirement wajib diisi minimal 10 karakter." },
+        };
+      }
+      if (volumeDescription.length < 2) {
+        return {
+          status: 400 as const,
+          body: { ok: false, error: "Volume / kuantitas kebutuhan wajib diisi." },
+        };
+      }
+      if (!needStartDate || !needEndDate || needEndDate < needStartDate) {
+        return {
+          status: 400 as const,
+          body: { ok: false, error: "Periode kebutuhan wajib diisi dan tanggal akhir >= tanggal mulai." },
+        };
+      }
+      if (businessJustification.length < 10) {
+        return {
+          status: 400 as const,
+          body: { ok: false, error: "Justifikasi bisnis wajib diisi minimal 10 karakter." },
+        };
+      }
+      if (estimatedAmount <= 0) {
+        return {
+          status: 400 as const,
+          body: { ok: false, error: "Total estimasi biaya PR harus lebih besar dari Rp 0." },
+        };
+      }
+      if (budgetCheck.exceedsHold) {
+        return {
+          status: 400 as const,
+          body: {
+            ok: false,
+            error: `HARD BLOCK ANGGARAN: Total estimasi PR (${formatIDR(estimatedAmount)}) melebihi Budget Hold Rencana Belanja (${formatIDR(plan.estimatedAmount)}). Kurangi nilai estimasi atau ajukan penyesuaian anggaran.`,
+          },
+        };
+      }
+    }
+
+    const isResubmit = existingPr?.status === "NEED_REVISION";
+    const year = new Date().getFullYear();
+
+    let prNumber = existingPr?.prNumber ?? null;
+    if (action === "submit" && !prNumber) {
+      const seq = String(
+        data.purchaseRequisitions.filter((p) => p.prNumber !== null).length + 1,
+      ).padStart(4, "0");
+      prNumber = `PR-${year}-${seq}`;
+    }
+
+    const nextVersion = existingPr
+      ? isResubmit && action === "submit"
+        ? existingPr.currentVersion + 1
+        : existingPr.currentVersion
+      : 1;
+
+    const nextStatus =
+      action === "submit"
+        ? ("WAIT_INTERNAL_APPR" as const)
+        : existingPr?.status === "NEED_REVISION"
+          ? ("NEED_REVISION" as const)
+          : ("DRAFT" as const);
+
+    if (existingPr) {
+      existingPr.orgUnitId = effectiveOrgUnitId;
+      existingPr.title = effectiveTitle;
+      existingPr.estimatedAmount = estimatedAmount;
+      existingPr.prNumber = prNumber;
+      existingPr.currentVersion = nextVersion;
+      existingPr.status = nextStatus;
+      existingPr.userRequirement = {
+        specification,
+        volumeDescription,
+        needStartDate,
+        needEndDate,
+        businessJustification,
+      };
+      existingPr.items = parsedItems;
+      existingPr.attachments = mergedAttachments;
+      existingPr.updatedAt = now;
+
+      if (action === "submit") {
+        existingPr.submittedAt = now;
+        existingPr.lastRevisionNote = null;
+        existingPr.lastRevisionByName = null;
+        existingPr.approvalSteps = [];
+        existingPr.revisionHistory.unshift({
+          versionNo: nextVersion,
+          title: effectiveTitle,
+          estimatedAmount,
+          specification,
+          submittedAt: now,
+          notes: isResubmit
+            ? `Re-submit PR versi v${nextVersion} setelah revisi.`
+            : `Submit perdana PR versi v${nextVersion}.`,
+        });
+      }
+    } else {
+      data.purchaseRequisitions.unshift({
+        id: crypto.randomUUID(),
+        prNumber,
+        budgetPlanId: plan.id,
+        costCenterId: plan.costCenterId,
+        orgUnitId: effectiveOrgUnitId,
+        title: effectiveTitle,
+        budgetType: plan.budgetType,
+        estimatedAmount,
+        procurementMethod: null,
+        currentVersion: nextVersion,
+        status: nextStatus,
+        userRequirement: {
+          specification,
+          volumeDescription,
+          needStartDate,
+          needEndDate,
+          businessJustification,
+        },
+        items: parsedItems,
+        attachments: mergedAttachments,
+        internalApprovedBy: null,
+        internalApprovedByName: null,
+        internalApprovedAt: null,
+        internalNotes: null,
+        eprocReviewedBy: null,
+        eprocReviewedByName: null,
+        eprocReviewedAt: null,
+        eprocReviewNotes: null,
+        eprocChecklist: null,
+        approvalSteps: [],
+        lastRevisionNote: null,
+        lastRevisionByName: null,
+        revisionHistory:
+          action === "submit"
+            ? [
+                {
+                  versionNo: 1,
+                  title: effectiveTitle,
+                  estimatedAmount,
+                  specification,
+                  submittedAt: now,
+                  notes: "Submit perdana PR versi v1.",
+                },
+              ]
+            : [],
+        createdBy: session.id,
+        createdByName: session.fullName,
+        submittedAt: action === "submit" ? now : null,
+        approvedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    const savedPr = existingPr ?? data.purchaseRequisitions[0];
+
+    if (action === "submit") {
+      if (plan.status === "HOLD_BUDGET_SUBMITTED") {
+        plan.status = "USED_IN_PR";
+        plan.updatedAt = now;
+      }
+
+      const approvers = data.users.filter(
+        (u) => u.status === "ACTIVE" && u.roles.includes("APPROVER"),
+      );
+      for (const appr of approvers) {
+        queueEmailOutbox(data, {
+          to: appr.email,
+          subject: `[E-Procurement Calpadia] Approval Internal PR ${savedPr.prNumber} (v${savedPr.currentVersion})`,
+          bodyText: `${session.fullName} mengajukan PR ${savedPr.prNumber} (${savedPr.title}) senilai ${formatIDR(savedPr.estimatedAmount)} untuk Approval Internal Rancangan PR.`,
+          actionUrl: "/approvals",
+        });
+      }
+
+      appendAuditLog(data, {
+        actorUserId: session.id,
+        actorUsername: session.username,
+        actorRole: session.roles.join(","),
+        ipAddress,
+        module: "PR",
+        action: isResubmit ? "RESUBMIT_PR" : "SUBMIT_PR",
+        entityType: "PURCHASE_REQUISITION",
+        entityId: savedPr.id,
+        newValues: {
+          prNumber: savedPr.prNumber,
+          version: savedPr.currentVersion,
+          estimatedAmount: savedPr.estimatedAmount,
+          budgetPlanId: plan.id,
+          status: "WAIT_INTERNAL_APPR",
+        },
+        notes: `${isResubmit ? "Mengajukan ulang" : "Mengajukan"} PR ${savedPr.prNumber} v${savedPr.currentVersion} (${formatIDR(savedPr.estimatedAmount)}) ke Approval Internal.`,
+      });
+
+      return {
+        status: 201 as const,
+        body: {
+          ok: true,
+          pr: savedPr,
+          budgetWarning: null,
+          message: `PR ${savedPr.prNumber} (v${savedPr.currentVersion}) berhasil dikirim ke Approval Internal Rancangan PR.`,
+        },
+      };
+    }
+
+    appendAuditLog(data, {
+      actorUserId: session.id,
+      actorUsername: session.username,
+      actorRole: session.roles.join(","),
+      ipAddress,
+      module: "PR",
+      action: "SAVE_DRAFT_PR",
+      entityType: "PURCHASE_REQUISITION",
+      entityId: savedPr.id,
+      newValues: {
+        title: savedPr.title,
+        estimatedAmount: savedPr.estimatedAmount,
+        exceedsHold: budgetCheck.exceedsHold,
+      },
+      notes: `Menyimpan draft PR "${savedPr.title}" (${formatIDR(savedPr.estimatedAmount)}).`,
+    });
+
+    return {
+      status: 200 as const,
+      body: {
+        ok: true,
+        pr: savedPr,
+        budgetWarning: budgetCheck.warningMessage,
+        message: budgetCheck.exceedsHold
+          ? "Draft PR tersimpan dengan peringatan: nilai estimasi melebihi Budget Hold."
+          : "Draft UR & PR berhasil disimpan.",
+      },
+    };
+  });
+
+  return NextResponse.json(result.body, { status: result.status });
+}

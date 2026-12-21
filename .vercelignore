@@ -1,0 +1,7 @@
+storage/
+docs/
+tests/
+*.drawio.png
+BSN Global Flow*.png
+.env.local
+.env.*.local

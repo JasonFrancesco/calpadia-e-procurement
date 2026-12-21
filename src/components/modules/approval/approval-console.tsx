@@ -1,0 +1,1122 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  CheckCircle,
+  FileText,
+  MagnifyingGlass,
+  Stamp,
+  WarningCircle,
+} from "@phosphor-icons/react";
+import {
+  BudgetUtilizationMeter,
+  PrWorkflowStepper,
+} from "@/components/ui/procurement-visuals";
+import { formatDateTimeID, formatIDR } from "@/lib/format";
+
+interface CostCenterSnapshot {
+  code: string;
+  name: string;
+  unit: string;
+  subUnit: string;
+  subSubUnit: string;
+  isActive: boolean;
+}
+
+interface BudgetImportItemRow {
+  costCenterCode: string;
+  costCenterName: string;
+  budgetType: string;
+  annualBudget: number;
+  allocatedBudget: number;
+}
+
+interface PrAttachmentSnap {
+  id: string;
+  docType: string;
+  originalName: string;
+}
+
+interface PrStepSnap {
+  id: string;
+  levelOrder: number;
+  requiredJobLevel: string;
+  approverName: string | null;
+  isSkippedDuplicate: boolean;
+  decision: string;
+  notes: string | null;
+}
+
+interface HpsItemSnap {
+  id: string;
+  catalogItemCode: string;
+  catalogItemName: string;
+  catalogPriceVersion: number;
+  uom: string;
+  quantity: number;
+  snapshotMaterialCost?: number;
+  snapshotServiceCost?: number;
+  snapshotMarginCost?: number;
+  snapshotTaxCost?: number;
+  snapshotUnitPrice: number;
+  subtotalAmount: number;
+  snapshotAnalysisFileId: string;
+  snapshotAnalysisFileName: string;
+}
+
+interface HpsStepSnap {
+  id: string;
+  levelOrder: number;
+  requiredJobLevel: string;
+  decision: string;
+  decidedByName: string | null;
+  notes: string | null;
+}
+
+interface HpsVersionSnap {
+  versionNo: number;
+  totalHpsAmount: number;
+  itemCount: number;
+  submittedAt: string;
+  rejectNotes: string | null;
+  rejectedByName: string | null;
+}
+
+type ApprovalEntityType =
+  | "COST_CENTER_BATCH"
+  | "COST_CENTER_EDIT"
+  | "BUDGET_IMPORT"
+  | "PR_INTERNAL"
+  | "PR_MATRIX"
+  | "HPS";
+
+interface CostCenterBatchCreatedRow {
+  id: string;
+  code: string;
+  name: string;
+  ownName: string;
+  levelType: "UNIT" | "SUB_UNIT" | "SUB_SUB_UNIT";
+  unitName: string;
+  subUnitName: string | null;
+  subSubUnitName: string | null;
+  approvalStatus: string;
+}
+
+interface CostCenterBatchEditSnap {
+  targetCostCenterId: string;
+  targetCostCenterCode: string;
+  targetLevelType: "UNIT" | "SUB_UNIT" | "SUB_SUB_UNIT";
+  previousOwnName: string;
+  previousFullName: string;
+  previousIsActive: boolean;
+  proposedOwnName: string;
+  proposedFullName: string;
+  proposedIsActive: boolean;
+  changeNotes: string;
+  impactedDescendants: {
+    id: string;
+    code: string;
+    currentFullName: string;
+    proposedFullName: string;
+    currentIsActive: boolean;
+    proposedIsActive: boolean;
+  }[];
+}
+
+interface ApprovalItem {
+  queueKey: string;
+  id: string;
+  entityType: ApprovalEntityType;
+  referenceNo: string;
+  title: string;
+  submittedByName: string;
+  nominal: number | null;
+  status: "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "REVISION";
+  stageLabel?: string;
+  createdAt: string;
+  decidedAt: string | null;
+  decidedByName: string | null;
+  decisionNotes: string | null;
+  detail: {
+    batchCode?: string;
+    batchType?: "IMPORT_NEW" | "FORM_NEW" | "EDIT_BATCH";
+    sourceFileName?: string | null;
+    createdCostCenters?: CostCenterBatchCreatedRow[];
+    editProposal?: CostCenterBatchEditSnap | null;
+    changeNotes?: string;
+    before?: CostCenterSnapshot | null;
+    after?: CostCenterSnapshot;
+    fiscalYear?: number;
+    fileName?: string;
+    totalAnnualAmount?: number;
+    totalAllocatedAmount?: number;
+    items?: BudgetImportItemRow[];
+    prNumber?: string;
+    budgetType?: string;
+    budgetPlanCode?: string;
+    budgetHoldAmount?: number;
+    procurementMethod?: string | null;
+    eprocReviewedByName?: string | null;
+    eprocReviewNotes?: string | null;
+    internalApprovedByName?: string | null;
+    costCenterLabel?: string;
+    orgUnitLabel?: string;
+    userRequirement?: {
+      specification: string;
+      volumeDescription: string;
+      needStartDate: string;
+      needEndDate: string;
+      businessJustification: string;
+    };
+    attachments?: PrAttachmentSnap[];
+    approvalSteps?: PrStepSnap[];
+    hpsNumber?: string | null;
+    prEstimatedAmount?: number;
+    totalHpsAmount?: number;
+    assignedQsName?: string;
+    dueDate?: string;
+    isPermanentlyLocked?: boolean;
+    stampApproverName?: string | null;
+    stampApprovedAt?: string | null;
+    hpsItems?: HpsItemSnap[];
+    hpsSteps?: HpsStepSnap[];
+    hpsVersions?: HpsVersionSnap[];
+  };
+}
+
+const ENTITY_LABEL: Record<ApprovalEntityType, string> = {
+  COST_CENTER_BATCH: "Batch Cost Center",
+  COST_CENTER_EDIT: "Edit Cost Center",
+  BUDGET_IMPORT: "Import Anggaran",
+  PR_INTERNAL: "PR Internal",
+  PR_MATRIX: "PR Matrix",
+  HPS: "Approval HPS",
+};
+
+function derivePrStepperStatus(item: ApprovalItem) {
+  if (item.status === "REJECTED") return "REJECTED" as const;
+  if (item.status === "REVISION") return "NEED_REVISION" as const;
+  if (item.entityType === "PR_INTERNAL") {
+    return item.status === "PENDING_APPROVAL"
+      ? ("WAIT_INTERNAL_APPR" as const)
+      : ("WAIT_EPROC_REV" as const);
+  }
+  return item.status === "PENDING_APPROVAL"
+    ? ("WAIT_MATRIX_APPR" as const)
+    : ("APPROVED" as const);
+}
+
+export function ApprovalConsole() {
+  const [items, setItems] = useState<ApprovalItem[]>([]);
+  const [userRoles, setUserRoles] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  const [statusFilter, setStatusFilter] = useState<
+    "PENDING_APPROVAL" | "ALL" | "APPROVED" | "REVISION" | "REJECTED"
+  >("PENDING_APPROVAL");
+  const [typeFilter, setTypeFilter] = useState("ALL");
+  const [search, setSearch] = useState("");
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+
+  const [notes, setNotes] = useState("");
+  const [deciding, setDeciding] = useState(false);
+
+  const loadApprovals = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/approvals", { cache: "no-store" });
+      const json = (await res.json()) as {
+        ok: boolean;
+        error?: string;
+        items?: ApprovalItem[];
+        userRoles?: string[];
+      };
+      if (!res.ok || !json.ok) {
+        setError(json.error ?? "Gagal memuat List Approval.");
+        return;
+      }
+      setItems(json.items ?? []);
+      setUserRoles(json.userRoles ?? []);
+    } catch {
+      setError("Tidak dapat terhubung ke server.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadApprovals();
+  }, [loadApprovals]);
+
+  const canFinanceApprove =
+    userRoles.includes("FINANCE_HEAD") || userRoles.includes("SUPER_ADMIN");
+  const canGeneralApprove =
+    userRoles.includes("APPROVER") || userRoles.includes("SUPER_ADMIN");
+
+  const counts = {
+    PENDING_APPROVAL: items.filter((i) => i.status === "PENDING_APPROVAL").length,
+    ALL: items.length,
+    APPROVED: items.filter((i) => i.status === "APPROVED").length,
+    REVISION: items.filter((i) => i.status === "REVISION").length,
+    REJECTED: items.filter((i) => i.status === "REJECTED").length,
+  };
+
+  const filtered = items.filter((item) => {
+    const matchType = typeFilter === "ALL" || item.entityType === typeFilter;
+    const matchStatus = statusFilter === "ALL" || item.status === statusFilter;
+    const q = search.trim().toLowerCase();
+    const matchSearch =
+      !q ||
+      item.title.toLowerCase().includes(q) ||
+      item.referenceNo.toLowerCase().includes(q) ||
+      item.submittedByName.toLowerCase().includes(q);
+    return matchType && matchStatus && matchSearch;
+  });
+
+  // Auto-pilih item pertama pada daftar terfilter agar panel detail selalu siap dibaca (pola Ramp/Linear)
+  const activeSelected =
+    filtered.find((i) => i.queueKey === selectedKey) ?? filtered[0] ?? null;
+
+  const handleDecision = async (decision: "APPROVED" | "REVISION" | "REJECTED") => {
+    if (!activeSelected) return;
+    setNotice(null);
+    setDeciding(true);
+    try {
+      const res = await fetch(`/api/approvals/${activeSelected.id}/decide`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          entityType: activeSelected.entityType,
+          decision,
+          notes,
+        }),
+      });
+      const json = (await res.json()) as { ok: boolean; error?: string; message?: string };
+      if (!res.ok || !json.ok) {
+        setNotice({ type: "err", text: json.error ?? "Gagal memproses keputusan." });
+        return;
+      }
+      setNotice({ type: "ok", text: json.message ?? "Keputusan approval tersimpan." });
+      setNotes("");
+      await loadApprovals();
+    } finally {
+      setDeciding(false);
+    }
+  };
+
+  if (loading) return <p className="text-sm text-ink-secondary">Memuat List Approval Terpusat...</p>;
+  if (error) {
+    return (
+      <div className="rounded-[6px] border border-danger/40 bg-danger-bg p-5 text-sm text-danger">
+        {error}
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-5">
+      <div className="border-b border-border pb-4">
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">
+          List Approval Terpusat
+        </h1>
+        <p className="mt-1 text-sm text-ink-secondary">
+          Tinjau dokumen di panel kanan dan berikan keputusan persetujuan secara langsung tanpa berpindah halaman.
+        </p>
+      </div>
+
+      {notice && (
+        <div
+          role={notice.type === "err" ? "alert" : "status"}
+          className={
+            notice.type === "err"
+              ? "flex items-center gap-2 rounded-[6px] border border-danger/40 bg-danger-bg px-4 py-3 text-sm text-danger"
+              : "flex items-center gap-2 rounded-[6px] border border-success/40 bg-success-bg px-4 py-3 text-sm text-success"
+          }
+        >
+          {notice.type === "err" ? (
+            <WarningCircle size={18} weight="fill" aria-hidden="true" />
+          ) : (
+            <CheckCircle size={18} weight="fill" aria-hidden="true" />
+          )}
+          <span>{notice.text}</span>
+        </div>
+      )}
+
+      {/* Saved Views / Quick Status Tabs + Faceted Filters (pola Linear & Stripe) */}
+      <div className="space-y-3">
+        <div role="tablist" aria-label="Filter status approval" className="tab-strip">
+          {(
+            [
+              { id: "PENDING_APPROVAL", label: `Menunggu (${counts.PENDING_APPROVAL})` },
+              { id: "ALL", label: `Semua (${counts.ALL})` },
+              { id: "APPROVED", label: `Disetujui (${counts.APPROVED})` },
+              { id: "REVISION", label: `Revisi (${counts.REVISION})` },
+              { id: "REJECTED", label: `Ditolak (${counts.REJECTED})` },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={statusFilter === t.id}
+              onClick={() => {
+                setStatusFilter(t.id);
+                setNotes("");
+              }}
+              className="tab-btn"
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+          <div className="relative sm:col-span-7">
+            <MagnifyingGlass
+              size={15}
+              className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-muted"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              aria-label="Cari nomor referensi, judul, atau pengaju"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Cari nomor referensi, judul dokumen, atau nama pengaju..."
+              className="field-control-sm pl-9"
+            />
+          </div>
+          <div className="sm:col-span-5">
+            <select
+              aria-label="Filter jenis dokumen approval"
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+              className="field-control-sm"
+            >
+              <option value="ALL">Semua Jenis Dokumen</option>
+              {canFinanceApprove && (
+                <>
+                  <option value="COST_CENTER_BATCH">Batch Cost Center (Import / Form / Edit)</option>
+                  <option value="BUDGET_IMPORT">Import Data Anggaran</option>
+                  <option value="COST_CENTER_EDIT">Edit Master Cost Center (Legacy)</option>
+                </>
+              )}
+              {canGeneralApprove && (
+                <>
+                  <option value="PR_INTERNAL">PR (Approval Internal)</option>
+                  <option value="PR_MATRIX">PR (Dynamic Approval Matrix)</option>
+                  <option value="HPS">Approval HPS (Fixed Matrix)</option>
+                </>
+              )}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* Master-Detail Split-Pane Inbox (Ramp & Linear Pattern) */}
+      {filtered.length === 0 ? (
+        <section className="surface-card flex flex-col items-center justify-center px-6 py-14 text-center">
+          <CheckCircle size={36} weight="duotone" className="text-success" aria-hidden="true" />
+          <h2 className="mt-3 text-base font-semibold text-ink">
+            {statusFilter === "PENDING_APPROVAL"
+              ? "Semua antrean persetujuan sudah selesai"
+              : "Tidak ada dokumen approval pada filter ini"}
+          </h2>
+          <p className="mt-1 max-w-md text-xs text-ink-secondary">
+            {statusFilter === "PENDING_APPROVAL"
+              ? "Tidak ada pengajuan yang menunggu keputusan Anda saat ini."
+              : "Coba ubah filter jenis dokumen atau kata kunci pencarian Anda."}
+          </p>
+          {statusFilter === "PENDING_APPROVAL" && counts.ALL > 0 && (
+            <button
+              type="button"
+              onClick={() => setStatusFilter("ALL")}
+              className="btn-secondary mt-4 h-9 px-4 text-xs"
+            >
+              Lihat Riwayat Semua Keputusan ({counts.ALL})
+            </button>
+          )}
+        </section>
+      ) : (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
+          {/* PANEL KIRI (5 cols): Master Queue List */}
+          <section
+            aria-label="Daftar antrean approval"
+            className="surface-card overflow-hidden lg:col-span-5"
+          >
+            <div className="flex items-center justify-between border-b border-border bg-subtle px-4 py-2.5 text-xs font-semibold text-ink-secondary">
+              <span>Daftar Antrean</span>
+              <span className="font-mono">{filtered.length} item</span>
+            </div>
+            <ul className="max-h-[72vh] divide-y divide-border overflow-y-auto">
+              {filtered.map((item) => {
+                const isSelected = activeSelected?.queueKey === item.queueKey;
+                return (
+                  <li key={item.queueKey}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedKey(item.queueKey);
+                        setNotes("");
+                      }}
+                      className={`relative block w-full px-4 py-3.5 text-left transition-colors duration-150 ${
+                        isSelected
+                          ? "bg-brand-subtle/80"
+                          : "bg-panel hover:bg-subtle/70"
+                      }`}
+                    >
+                      {isSelected && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute top-0 bottom-0 left-0 w-[3px] bg-brand"
+                        />
+                      )}
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[11px] font-semibold text-brand">
+                          {ENTITY_LABEL[item.entityType]}
+                        </span>
+                        <span
+                          className={
+                            item.status === "APPROVED"
+                              ? "rounded-[4px] bg-success-bg px-1.5 py-0.5 text-[10px] font-semibold text-success"
+                              : item.status === "REJECTED" || item.status === "REVISION"
+                                ? "rounded-[4px] bg-danger-bg px-1.5 py-0.5 text-[10px] font-semibold text-danger"
+                                : "rounded-[4px] bg-warning-bg px-1.5 py-0.5 text-[10px] font-semibold text-warning"
+                          }
+                        >
+                          {item.status === "PENDING_APPROVAL"
+                            ? "Menunggu"
+                            : item.status === "REVISION"
+                              ? "Revisi"
+                              : item.status}
+                        </span>
+                      </div>
+                      <p className="mt-1 line-clamp-2 text-sm font-semibold text-ink">
+                        {item.title}
+                      </p>
+                      <div className="mt-1.5 flex items-baseline justify-between gap-2 text-xs">
+                        <span className="truncate text-ink-secondary">
+                          {item.submittedByName} ·{" "}
+                          <span className="font-mono text-[11px] text-ink-muted">
+                            {item.referenceNo}
+                          </span>
+                        </span>
+                        {item.nominal !== null && (
+                          <span className="shrink-0 font-mono font-semibold text-ink tabular-nums-strict">
+                            {formatIDR(item.nominal)}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+
+          {/* PANEL KANAN (7 cols): Detail Review Canvas + Sticky Decision Bar */}
+          {activeSelected && (
+            <section
+              aria-label="Detail review approval"
+              className="surface-card overflow-hidden border-t-[3px] border-t-brand lg:col-span-7"
+            >
+              <div className="border-b border-border bg-subtle/50 px-5 py-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="font-mono text-xs font-semibold text-brand">
+                      {ENTITY_LABEL[activeSelected.entityType]} / {activeSelected.referenceNo}
+                    </p>
+                    <h2 className="mt-0.5 text-lg font-semibold text-ink">
+                      {activeSelected.title}
+                    </h2>
+                    <p className="mt-0.5 text-xs text-ink-secondary">
+                      Diajukan oleh <strong className="text-ink">{activeSelected.submittedByName}</strong> pada{" "}
+                      <span className="font-mono">{formatDateTimeID(activeSelected.createdAt)}</span>
+                    </p>
+                  </div>
+                  {activeSelected.nominal !== null && (
+                    <div className="text-right">
+                      <p className="text-[11px] font-semibold text-ink-muted">Nominal</p>
+                      <p className="font-mono text-lg font-semibold text-ink tabular-nums-strict">
+                        {formatIDR(activeSelected.nominal)}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="space-y-4 p-5">
+                {/* Visual Step-Tracker untuk PR (pola Zip) */}
+                {(activeSelected.entityType === "PR_INTERNAL" ||
+                  activeSelected.entityType === "PR_MATRIX") && (
+                  <PrWorkflowStepper
+                    status={derivePrStepperStatus(activeSelected)}
+                    procurementMethod={activeSelected.detail.procurementMethod}
+                  />
+                )}
+
+                {activeSelected.entityType === "COST_CENTER_BATCH" && (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-ink-secondary">
+                      <span className="rounded-[4px] bg-brand-subtle px-2 py-0.5 font-mono font-semibold text-brand">
+                        {activeSelected.detail.batchType === "IMPORT_NEW"
+                          ? "Bagian A · Import CC Baru"
+                          : activeSelected.detail.batchType === "FORM_NEW"
+                            ? "Bagian A2 · Tambah CC via Form"
+                            : "Bagian B · Edit CC & Turunan"}
+                      </span>
+                      {activeSelected.detail.sourceFileName && (
+                        <span>
+                          File:{" "}
+                          <span className="font-mono text-ink">
+                            {activeSelected.detail.sourceFileName}
+                          </span>
+                        </span>
+                      )}
+                      <span>· Satu batch = satu keputusan Approve/Reject</span>
+                    </div>
+
+                    {activeSelected.detail.editProposal && (
+                      <div className="space-y-3">
+                        {activeSelected.detail.editProposal.changeNotes && (
+                          <p className="rounded-[6px] border border-border bg-subtle p-3 text-xs text-ink">
+                            Catatan Tim Finance: {activeSelected.detail.editProposal.changeNotes}
+                          </p>
+                        )}
+                        <div className="overflow-x-auto rounded-[6px] border border-border">
+                          <table className="w-full border-collapse text-left text-xs">
+                            <thead>
+                              <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                                <th className="px-3 py-2">Atribut ({activeSelected.detail.editProposal.targetCostCenterCode})</th>
+                                <th className="px-3 py-2">Data Lama (Berlaku)</th>
+                                <th className="px-3 py-2">Usulan Baru</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-border">
+                              <tr>
+                                <td className="px-3 py-2 font-semibold text-ink">Nama (Path Penuh)</td>
+                                <td className="px-3 py-2">{activeSelected.detail.editProposal.previousFullName}</td>
+                                <td className="px-3 py-2 font-semibold text-brand">
+                                  {activeSelected.detail.editProposal.proposedFullName}
+                                </td>
+                              </tr>
+                              <tr>
+                                <td className="px-3 py-2 font-semibold text-ink">Status Aktif</td>
+                                <td className="px-3 py-2">
+                                  {activeSelected.detail.editProposal.previousIsActive ? "Aktif" : "Nonaktif"}
+                                </td>
+                                <td className="px-3 py-2 font-semibold text-brand">
+                                  {activeSelected.detail.editProposal.proposedIsActive ? "Aktif" : "Nonaktif"}
+                                </td>
+                              </tr>
+                            </tbody>
+                          </table>
+                        </div>
+                        {activeSelected.detail.editProposal.impactedDescendants &&
+                          activeSelected.detail.editProposal.impactedDescendants.length > 0 && (
+                            <div className="space-y-1.5">
+                              <p className="text-xs font-semibold text-ink">
+                                CC Turunan yang Terdampak (
+                                {activeSelected.detail.editProposal.impactedDescendants.length})
+                              </p>
+                              <div className="overflow-x-auto rounded-[6px] border border-border">
+                                <table className="w-full border-collapse text-left text-xs">
+                                  <thead>
+                                    <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                                      <th className="px-3 py-2">Kode CC</th>
+                                      <th className="px-3 py-2">Nama Lama</th>
+                                      <th className="px-3 py-2">Nama Usulan</th>
+                                      <th className="px-3 py-2">Status</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-border">
+                                    {activeSelected.detail.editProposal.impactedDescendants.map((desc) => (
+                                      <tr key={desc.id}>
+                                        <td className="px-3 py-2 font-mono font-semibold text-ink">
+                                          {desc.code}
+                                        </td>
+                                        <td className="px-3 py-2 text-ink-secondary">
+                                          {desc.currentFullName}
+                                        </td>
+                                        <td className="px-3 py-2 font-semibold text-brand">
+                                          {desc.proposedFullName}
+                                        </td>
+                                        <td className="px-3 py-2 whitespace-nowrap">
+                                          {desc.currentIsActive ? "Aktif" : "Nonaktif"} →{" "}
+                                          <strong
+                                            className={
+                                              desc.proposedIsActive ? "text-success" : "text-danger"
+                                            }
+                                          >
+                                            {desc.proposedIsActive ? "Aktif" : "Nonaktif"}
+                                          </strong>
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </div>
+                          )}
+                      </div>
+                    )}
+
+                    {activeSelected.detail.createdCostCenters &&
+                      activeSelected.detail.createdCostCenters.length > 0 && (
+                        <div className="space-y-1.5">
+                          <p className="text-xs font-semibold text-ink">
+                            Cost Center Baru dalam Batch ({activeSelected.detail.createdCostCenters.length})
+                          </p>
+                          <div className="overflow-x-auto rounded-[6px] border border-border">
+                            <table className="w-full border-collapse text-left text-xs">
+                              <thead>
+                                <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                                  <th className="px-3 py-2">Kode (Otomatis)</th>
+                                  <th className="px-3 py-2">Nama (Path Penuh)</th>
+                                  <th className="px-3 py-2">Unit</th>
+                                  <th className="px-3 py-2">Sub Unit</th>
+                                  <th className="px-3 py-2">Sub-sub Unit</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-border">
+                                {activeSelected.detail.createdCostCenters.map((cc) => (
+                                  <tr key={cc.id}>
+                                    <td className="px-3 py-2 font-mono font-semibold text-brand">{cc.code}</td>
+                                    <td className="px-3 py-2 font-medium text-ink">{cc.name}</td>
+                                    <td className="px-3 py-2 text-ink-secondary">{cc.unitName}</td>
+                                    <td className="px-3 py-2 text-ink-secondary">{cc.subUnitName ?? "-"}</td>
+                                    <td className="px-3 py-2 text-ink-secondary">{cc.subSubUnitName ?? "-"}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+                  </div>
+                )}
+
+                {activeSelected.entityType === "COST_CENTER_EDIT" &&
+                  activeSelected.detail.before &&
+                  activeSelected.detail.after && (
+                    <div className="space-y-3">
+                      {activeSelected.detail.changeNotes && (
+                        <p className="rounded-[6px] border border-border bg-subtle p-3 text-xs text-ink">
+                          Catatan Tim Finance: {activeSelected.detail.changeNotes}
+                        </p>
+                      )}
+                      <div className="overflow-x-auto rounded-[6px] border border-border">
+                        <table className="w-full border-collapse text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                              <th className="px-3 py-2">Atribut</th>
+                              <th className="px-3 py-2">Sebelum (Before)</th>
+                              <th className="px-3 py-2">Usulan (After)</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border">
+                            <tr>
+                              <td className="px-3 py-2 font-semibold text-ink">Kode Cost Center</td>
+                              <td className="px-3 py-2 font-mono">{activeSelected.detail.before.code}</td>
+                              <td className="px-3 py-2 font-mono font-semibold text-brand">
+                                {activeSelected.detail.after.code}
+                              </td>
+                            </tr>
+                            <tr>
+                              <td className="px-3 py-2 font-semibold text-ink">Nama Cost Center</td>
+                              <td className="px-3 py-2">{activeSelected.detail.before.name}</td>
+                              <td className="px-3 py-2 font-semibold text-brand">
+                                {activeSelected.detail.after.name}
+                              </td>
+                            </tr>
+                            <tr>
+                              <td className="px-3 py-2 font-semibold text-ink">
+                                Mapping Unit / Sub-Unit / Sub-Sub Unit
+                              </td>
+                              <td className="px-3 py-2 font-mono">
+                                {activeSelected.detail.before.unit} / {activeSelected.detail.before.subUnit} /{" "}
+                                {activeSelected.detail.before.subSubUnit}
+                              </td>
+                              <td className="px-3 py-2 font-mono font-semibold text-brand">
+                                {activeSelected.detail.after.unit} / {activeSelected.detail.after.subUnit} /{" "}
+                                {activeSelected.detail.after.subSubUnit}
+                              </td>
+                            </tr>
+                            <tr>
+                              <td className="px-3 py-2 font-semibold text-ink">Status</td>
+                              <td className="px-3 py-2">
+                                {activeSelected.detail.before.isActive ? "Aktif" : "Nonaktif"}
+                              </td>
+                              <td className="px-3 py-2 font-semibold text-brand">
+                                {activeSelected.detail.after.isActive ? "Aktif" : "Nonaktif"}
+                              </td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                {activeSelected.entityType === "BUDGET_IMPORT" && activeSelected.detail.items && (
+                  <div className="space-y-3">
+                    <p className="text-xs text-ink-secondary">
+                      File: <span className="font-mono text-ink">{activeSelected.detail.fileName}</span> | Tahun{" "}
+                      <span className="font-mono font-semibold text-ink">
+                        {activeSelected.detail.fiscalYear}
+                      </span>
+                    </p>
+                    <div className="overflow-x-auto rounded-[6px] border border-border">
+                      <table className="w-full border-collapse text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                            <th className="px-3 py-2">Cost Center</th>
+                            <th className="px-3 py-2">Jenis</th>
+                            <th className="px-3 py-2 text-right">Anggaran Tahunan</th>
+                            <th className="px-3 py-2 text-right">Alokasi Anggaran</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          {activeSelected.detail.items.map((row, idx) => (
+                            <tr key={idx}>
+                              <td className="px-3 py-2 font-mono font-semibold text-ink">
+                                {row.costCenterCode} ({row.costCenterName})
+                              </td>
+                              <td className="px-3 py-2 font-mono text-brand">{row.budgetType}</td>
+                              <td className="px-3 py-2 text-right font-mono tabular-nums-strict">
+                                {formatIDR(row.annualBudget)}
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict">
+                                {formatIDR(row.allocatedBudget)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {(activeSelected.entityType === "PR_INTERNAL" ||
+                  activeSelected.entityType === "PR_MATRIX") && (
+                  <div className="space-y-4 text-xs">
+                    <BudgetUtilizationMeter
+                      label={`Estimasi PR vs Budget Hold (${activeSelected.detail.budgetPlanCode ?? "-"})`}
+                      limitAmount={activeSelected.detail.budgetHoldAmount ?? 0}
+                      incomingAmount={activeSelected.nominal ?? 0}
+                      incomingLabel="Estimasi PR"
+                      limitLabel="Budget Hold"
+                    />
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="rounded-[6px] border border-border bg-subtle p-3">
+                        <p className="font-semibold text-ink">Unit &amp; Cost Center</p>
+                        <p className="mt-1 text-ink-secondary">{activeSelected.detail.orgUnitLabel}</p>
+                        <p className="text-ink-secondary">
+                          {activeSelected.detail.costCenterLabel} ({activeSelected.detail.budgetType})
+                        </p>
+                      </div>
+                      <div className="rounded-[6px] border border-border bg-subtle p-3">
+                        <p className="font-semibold text-ink">User Requirement</p>
+                        <p className="mt-1 text-ink-secondary">
+                          Volume: {activeSelected.detail.userRequirement?.volumeDescription || "-"}
+                        </p>
+                        <p className="font-mono text-[11px] text-ink-muted">
+                          {activeSelected.detail.userRequirement?.needStartDate} s/d{" "}
+                          {activeSelected.detail.userRequirement?.needEndDate}
+                        </p>
+                        <p className="mt-1 whitespace-pre-wrap text-ink-secondary">
+                          {activeSelected.detail.userRequirement?.specification}
+                        </p>
+                      </div>
+                    </div>
+
+                    {activeSelected.detail.eprocReviewNotes && (
+                      <p className="rounded-[6px] border border-border bg-subtle p-3 text-ink">
+                        Review Tim E-Proc ({activeSelected.detail.eprocReviewedByName}):{" "}
+                        {activeSelected.detail.eprocReviewNotes}
+                      </p>
+                    )}
+
+                    {activeSelected.detail.attachments &&
+                      activeSelected.detail.attachments.length > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                          {activeSelected.detail.attachments.map((att) => (
+                            <a
+                              key={att.id}
+                              href={`/api/files/${att.id}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1.5 rounded-[5px] border border-border bg-subtle px-2.5 py-1.5 font-medium text-brand hover:underline"
+                            >
+                              <FileText size={14} aria-hidden="true" />
+                              [{att.docType}] {att.originalName}
+                            </a>
+                          ))}
+                        </div>
+                      )}
+
+                    {activeSelected.detail.approvalSteps &&
+                      activeSelected.detail.approvalSteps.length > 0 && (
+                        <div>
+                          <p className="mb-1.5 font-semibold text-ink">
+                            Jenjang Dynamic Approval Matrix
+                          </p>
+                          <ul className="divide-y divide-border rounded-[6px] border border-border">
+                            {activeSelected.detail.approvalSteps.map((step) => (
+                              <li
+                                key={step.id}
+                                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+                              >
+                                <span>
+                                  Level {step.levelOrder} ({step.requiredJobLevel})
+                                  {step.approverName ? ` - ${step.approverName}` : ""}
+                                </span>
+                                <span className="font-mono font-semibold text-brand">
+                                  {step.isSkippedDuplicate
+                                    ? "SKIPPED (Sudah Approve Internal)"
+                                    : step.decision}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                  </div>
+                )}
+
+                {activeSelected.entityType === "HPS" && (
+                  <div className="space-y-4 text-xs">
+                    <BudgetUtilizationMeter
+                      label={`Total HPS vs Estimasi PR (${activeSelected.detail.prNumber ?? "-"})`}
+                      limitAmount={activeSelected.detail.prEstimatedAmount ?? 0}
+                      incomingAmount={activeSelected.detail.totalHpsAmount ?? 0}
+                      incomingLabel="Total HPS"
+                      limitLabel="Estimasi PR"
+                    />
+
+                    {activeSelected.detail.isPermanentlyLocked &&
+                      activeSelected.detail.hpsNumber && (
+                        <div className="approval-stamp flex items-center justify-between gap-3 px-3.5 py-2.5 font-mono text-xs">
+                          <span className="flex items-center gap-1.5 font-semibold">
+                            <Stamp size={15} aria-hidden="true" />
+                            {activeSelected.detail.hpsNumber}
+                          </span>
+                          <span>
+                            {activeSelected.detail.stampApproverName} ·{" "}
+                            {activeSelected.detail.stampApprovedAt}
+                          </span>
+                        </div>
+                      )}
+
+                    {activeSelected.detail.hpsItems && (
+                      <div className="overflow-x-auto rounded-[6px] border border-border">
+                        <table className="w-full border-collapse text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                              <th className="px-3 py-2">Item Katalog</th>
+                              <th className="px-3 py-2 text-right">Harga Satuan (Read-Only)</th>
+                              <th className="px-3 py-2">Analisa Pasar</th>
+                              <th className="px-3 py-2 text-right">Qty</th>
+                              <th className="px-3 py-2 text-right">Subtotal</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border">
+                            {activeSelected.detail.hpsItems.map((it) => (
+                              <tr key={it.id}>
+                                <td className="px-3 py-2">
+                                  <span className="font-mono font-semibold text-brand">
+                                    {it.catalogItemCode} (v{it.catalogPriceVersion})
+                                  </span>
+                                  <div className="text-ink">{it.catalogItemName}</div>
+                                </td>
+                                <td className="px-3 py-2 text-right font-mono tabular-nums-strict">
+                                  <div className="font-semibold text-ink">
+                                    {formatIDR(it.snapshotUnitPrice)} / {it.uom}
+                                  </div>
+                                  {it.snapshotMaterialCost !== undefined && (
+                                    <div className="text-[10px] text-ink-muted">
+                                      Mat {formatIDR(it.snapshotMaterialCost)} + Jasa{" "}
+                                      {formatIDR(it.snapshotServiceCost ?? 0)} + Mgn{" "}
+                                      {formatIDR(it.snapshotMarginCost ?? 0)} + Pjk{" "}
+                                      {formatIDR(it.snapshotTaxCost ?? 0)}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="px-3 py-2">
+                                  {it.snapshotAnalysisFileId ? (
+                                    <a
+                                      href={`/api/files/${it.snapshotAnalysisFileId}`}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="text-brand hover:underline"
+                                    >
+                                      {it.snapshotAnalysisFileName}
+                                    </a>
+                                  ) : (
+                                    "-"
+                                  )}
+                                </td>
+                                <td className="px-3 py-2 text-right font-mono tabular-nums-strict">
+                                  {it.quantity} {it.uom}
+                                </td>
+                                <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict">
+                                  {formatIDR(it.subtotalAmount)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    {activeSelected.detail.hpsSteps && (
+                      <ul className="divide-y divide-border rounded-[6px] border border-border">
+                        {activeSelected.detail.hpsSteps.map((step) => (
+                          <li
+                            key={step.id}
+                            className="flex items-center justify-between px-3 py-2"
+                          >
+                            <span>
+                              Level {step.levelOrder} ({step.requiredJobLevel})
+                              {step.decidedByName ? ` - ${step.decidedByName}` : ""}
+                            </span>
+                            <span className="font-mono font-semibold text-brand">
+                              {step.decision}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
+                    {activeSelected.detail.hpsVersions &&
+                      activeSelected.detail.hpsVersions.length > 0 && (
+                        <div>
+                          <p className="mb-1.5 font-semibold text-ink">
+                            Riwayat Versi HPS ({activeSelected.detail.hpsVersions.length})
+                          </p>
+                          <ul className="divide-y divide-border rounded-[6px] border border-border">
+                            {activeSelected.detail.hpsVersions.map((ver) => (
+                              <li
+                                key={ver.versionNo}
+                                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+                              >
+                                <div>
+                                  <span className="font-mono font-semibold text-brand">
+                                    v{ver.versionNo}
+                                  </span>{" "}
+                                  <span className="text-ink-secondary">
+                                    ({ver.itemCount} item · {formatDateTimeID(ver.submittedAt)})
+                                  </span>
+                                  {ver.rejectNotes && (
+                                    <p className="mt-0.5 text-[11px] text-danger">
+                                      Ditolak {ver.rejectedByName ?? "Approver"}: {ver.rejectNotes}
+                                    </p>
+                                  )}
+                                </div>
+                                <span className="font-mono font-semibold text-ink tabular-nums-strict">
+                                  {formatIDR(ver.totalHpsAmount)}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                  </div>
+                )}
+              </div>
+
+              {/* Sticky Decision Action Footer */}
+              <div className="border-t border-border bg-subtle/60 p-5">
+                {activeSelected.status !== "PENDING_APPROVAL" ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-secondary">
+                    <div>
+                      Status akhir:{" "}
+                      <strong className="text-ink">{activeSelected.status}</strong>
+                      {activeSelected.decidedByName && ` oleh ${activeSelected.decidedByName}`}
+                    </div>
+                    {activeSelected.decisionNotes && (
+                      <p className="w-full rounded-[5px] border border-border bg-panel p-2.5 text-ink">
+                        Catatan: {activeSelected.decisionNotes}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div>
+                      <label htmlFor="ap-notes" className="field-label">
+                        Catatan Keputusan{" "}
+                        <span className="font-normal text-ink-muted">
+                          (Wajib min. 10 karakter jika Revisi / Reject)
+                        </span>
+                      </label>
+                      <textarea
+                        id="ap-notes"
+                        rows={2}
+                        value={notes}
+                        onChange={(e) => setNotes(e.target.value)}
+                        placeholder="Tuliskan catatan persetujuan, poin revisi, atau alasan penolakan..."
+                        className="field-textarea text-xs"
+                      />
+                    </div>
+
+                    {activeSelected.entityType === "PR_INTERNAL" ||
+                    activeSelected.entityType === "PR_MATRIX" ? (
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          disabled={deciding}
+                          onClick={() => void handleDecision("REJECTED")}
+                          className="btn-danger h-9 px-3.5 text-xs disabled:opacity-50"
+                        >
+                          Tolak (Lepas Hold)
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deciding}
+                          onClick={() => void handleDecision("REVISION")}
+                          className="btn-warning h-9 px-3.5 text-xs disabled:opacity-50"
+                        >
+                          Minta Revisi
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deciding}
+                          onClick={() => void handleDecision("APPROVED")}
+                          className="btn-success h-9 px-5 text-xs disabled:opacity-50"
+                        >
+                          Approve
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          disabled={deciding}
+                          onClick={() => void handleDecision("REJECTED")}
+                          className="btn-danger h-9 px-4 text-xs disabled:opacity-50"
+                        >
+                          {activeSelected.entityType === "HPS" ? "Reject (Reset Lv 1)" : "Reject"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deciding}
+                          onClick={() => void handleDecision("APPROVED")}
+                          className="btn-success h-9 px-5 text-xs disabled:opacity-50"
+                        >
+                          Approve
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

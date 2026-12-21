@@ -1,0 +1,1228 @@
+import crypto from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import argon2 from "argon2";
+import { isSmtpConfigured, sendSmtpEmail } from "@/lib/mailer";
+import {
+  ensurePersistenceTables,
+  getPgPool,
+  isPostgresPersistenceEnabled,
+} from "@/lib/pg-client";
+import type { AccountType, UserRoleCode } from "@/types/common";
+
+export interface OrgUnitRecord {
+  id: string;
+  parentId: string | null;
+  code: string;
+  name: string;
+  levelType: "UNIT" | "SUB_UNIT" | "SUB_SUB_UNIT";
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface UserRecord {
+  id: string;
+  username: string;
+  email: string;
+  passwordHash: string;
+  fullName: string;
+  accountType: AccountType;
+  roles: UserRoleCode[];
+  orgUnitId: string | null;
+  jobLevel: string;
+  status: "PENDING_ACTIVATION" | "ACTIVE" | "LOCKED" | "INACTIVE";
+  failedLoginCount: number;
+  lockedAt: string | null;
+  lastLoginAt: string | null;
+  createdAt: string;
+}
+
+export interface PasswordTokenRecord {
+  id: string;
+  userId: string;
+  tokenHash: string;
+  purpose: "FORGOT_PASSWORD" | "VENDOR_ACTIVATION";
+  expiresAt: string;
+  usedAt: string | null;
+  createdAt: string;
+}
+
+export interface ApprovalMatrixRuleRecord {
+  id: string;
+  name: string;
+  entityType: "PR_MATRIX" | "HPS";
+  matrixMode: "DYNAMIC" | "FIXED";
+  orgUnitId: string | null;
+  minAmount: number | null;
+  maxAmount: number | null;
+  levels: {
+    levelOrder: number;
+    approverRoleCode: UserRoleCode;
+    requiredJobLevel: string;
+  }[];
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface SystemParameterRecord {
+  paramKey: string;
+  paramValue: string;
+  dataType: "INT" | "STRING" | "BOOL" | "LIST";
+  description: string;
+  updatedAt: string;
+}
+
+export interface VendorDocRecord {
+  id: string;
+  docType: "NIB" | "NPWP" | "DEED" | "QUALIFICATION";
+  originalName: string;
+  storedFileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  revisionNo: number;
+  uploadedAt: string;
+}
+
+export interface VendorReviewRecord {
+  id: string;
+  reviewerUserId: string;
+  reviewerName: string;
+  decision: "APPROVED" | "NEED_REVISION" | "REJECTED";
+  highlightedFields: string[];
+  notes: string;
+  reviewedAt: string;
+}
+
+export interface VendorRevisionCredentialRecord {
+  id: string;
+  registrationId: string;
+  linkTokenHash: string;
+  tempUsername: string;
+  tempPasswordHash: string;
+  expiresAt: string;
+  usedAt: string | null;
+  createdAt: string;
+}
+
+export interface VendorRegistrationRecord {
+  id: string;
+  companyName: string;
+  businessEntityType: string;
+  categories: string[];
+  address: string;
+  city: string;
+  province: string;
+  phone: string;
+  picName: string;
+  picTitle: string;
+  picPhone: string;
+  email: string;
+  nib: string;
+  npwp: string;
+  deedNumber: string;
+  deedDate: string;
+  status: "WAITING_VERIFICATION" | "NEED_REVISION" | "APPROVED" | "REJECTED";
+  submissionCount: number;
+  documents: VendorDocRecord[];
+  reviews: VendorReviewRecord[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VendorRecord {
+  id: string;
+  registrationId: string;
+  userId: string;
+  vendorCode: string;
+  companyName: string;
+  businessEntityType: string;
+  categories: string[];
+  address: string;
+  city: string;
+  province: string;
+  phone: string;
+  picName: string;
+  picTitle: string;
+  picPhone: string;
+  email: string;
+  nib: string;
+  npwp: string;
+  deedNumber: string;
+  deedDate: string;
+  documents: VendorDocRecord[];
+  status: "ACTIVE" | "SUSPENDED" | "BLACKLISTED";
+  createdAt: string;
+}
+
+export interface EmailOutboxRecord {
+  id: string;
+  to: string;
+  subject: string;
+  bodyText: string;
+  actionUrl?: string;
+  meta?: Record<string, string>;
+  status: "SENT_LOCAL_OUTBOX" | "QUEUED_SMTP" | "SENT_SMTP" | "FAILED_SMTP";
+  deliveryError?: string;
+  sentAt?: string;
+  createdAt: string;
+}
+
+export interface AuditLogRecord {
+  id: string;
+  eventTimestamp: string; // ISO-8601
+  actorUserId: string | null;
+  actorUsername: string;
+  actorRole: string;
+  ipAddress: string;
+  module: string;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  oldValues?: unknown;
+  newValues?: unknown;
+  notes: string;
+}
+
+export type CostCenterLevelType = "UNIT" | "SUB_UNIT" | "SUB_SUB_UNIT";
+export type CostCenterApprovalStatus = "PENDING_APPROVAL" | "ACTIVE" | "REJECTED";
+export type CostCenterBatchType = "IMPORT_NEW" | "FORM_NEW" | "EDIT_BATCH";
+
+export interface CostCenterRecord {
+  id: string;
+  code: string;
+  name: string; // full path: "Unit" | "Unit > Sub-unit" | "Unit > Sub-unit > Sub sub-unit"
+  ownName: string; // nama level CC sendiri
+  levelType: CostCenterLevelType;
+  parentCostCenterId: string | null;
+  unitName: string;
+  subUnitName: string | null;
+  subSubUnitName: string | null;
+  unitId: string | null;
+  subUnitId: string | null;
+  subSubUnitId: string | null;
+  approvalStatus: CostCenterApprovalStatus;
+  isActive: boolean;
+  batchId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CostCenterBatchEditProposal {
+  targetCostCenterId: string;
+  previousOwnName: string;
+  previousFullName: string;
+  previousIsActive: boolean;
+  proposedOwnName: string;
+  proposedFullName: string;
+  proposedIsActive: boolean;
+  changeNotes: string;
+  impactedDescendants: {
+    id: string;
+    code: string;
+    currentFullName: string;
+    proposedFullName: string;
+    currentIsActive: boolean;
+    proposedIsActive: boolean;
+  }[];
+}
+
+export interface CostCenterBatchRecord {
+  id: string;
+  batchCode: string;
+  batchType: CostCenterBatchType;
+  sourceFileName: string | null;
+  createdCostCenterIds: string[];
+  editProposal: CostCenterBatchEditProposal | null;
+  status: "PENDING_APPROVAL" | "APPROVED" | "REJECTED";
+  submittedBy: string;
+  submittedByName: string;
+  decidedBy: string | null;
+  decidedByName: string | null;
+  decisionNotes: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+export interface CostCenterChangeRequestRecord {
+  id: string;
+  costCenterId: string;
+  proposedCode: string;
+  proposedName: string;
+  proposedUnitId: string;
+  proposedSubUnitId: string;
+  proposedSubSubUnitId: string;
+  proposedIsActive: boolean;
+  changeNotes: string;
+  status: "PENDING_APPROVAL" | "APPROVED" | "REJECTED";
+  requestedBy: string;
+  requestedByName: string;
+  decidedBy: string | null;
+  decidedByName: string | null;
+  decisionNotes: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+export interface BudgetImportItemRecord {
+  costCenterId: string;
+  costCenterCode: string;
+  costCenterName: string;
+  budgetType: "CAPEX" | "OPEX";
+  annualBudget: number;
+  allocatedBudget: number;
+}
+
+export interface BudgetImportBatchRecord {
+  id: string;
+  fiscalYear: number;
+  fileName: string;
+  totalRows: number;
+  totalAnnualAmount: number;
+  totalAllocatedAmount: number;
+  items: BudgetImportItemRecord[];
+  status: "PENDING_APPROVAL" | "APPROVED" | "REJECTED";
+  uploadedBy: string;
+  uploadedByName: string;
+  approvedBy: string | null;
+  approvedByName: string | null;
+  rejectReason: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+export interface BudgetAllocationRecord {
+  id: string;
+  costCenterId: string;
+  fiscalYear: number;
+  budgetType: "CAPEX" | "OPEX";
+  annualAmount: number;
+  allocatedAmount: number;
+  realizedAmount: number;
+  heldAmount: number;
+  updatedAt: string;
+}
+
+export interface BudgetPlanRecord {
+  id: string;
+  planCode: string;
+  budgetAllocationId: string;
+  costCenterId: string;
+  budgetType: "CAPEX" | "OPEX";
+  title: string;
+  estimatedAmount: number;
+  plannedQuarter: "Q1" | "Q2" | "Q3" | "Q4";
+  plannedYear: number;
+  status:
+    | "HOLD_BUDGET_SUBMITTED"
+    | "USED_IN_PR"
+    | "PR_APPROVED"
+    | "CANCELLED"
+    | "RELEASED";
+  cancelReason: string | null;
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BudgetLedgerHistoryRecord {
+  id: string;
+  budgetAllocationId: string;
+  budgetPlanId: string | null;
+  costCenterCode: string;
+  budgetType: "CAPEX" | "OPEX";
+  movementType:
+    | "ALLOCATE"
+    | "HOLD"
+    | "UPGRADE_HOLD"
+    | "RELEASE_CANCEL"
+    | "RELEASE_REJECT";
+  amountDelta: number;
+  balanceAfter: number;
+  notes: string;
+  actorUsername: string;
+  createdAt: string;
+}
+
+export interface CatalogPriceVersionRecord {
+  id: string;
+  versionNo: number;
+  materialCost: number;
+  serviceCost: number;
+  marginCost: number;
+  taxCost: number;
+  unitPrice: number;
+  previousUnitPrice: number | null;
+  diffPercentage: number | null;
+  changeReason: string;
+  analysisFile: {
+    id: string;
+    originalName: string;
+    storedFileName: string;
+    mimeType: string;
+    sizeBytes: number;
+  };
+  createdBy: string;
+  createdByUsername: string;
+  ipAddress: string;
+  createdAt: string;
+}
+
+export interface CatalogStatusHistoryRecord {
+  id: string;
+  oldIsActive: boolean;
+  newIsActive: boolean;
+  reason: string;
+  changedByUsername: string;
+  ipAddress: string;
+  changedAt: string;
+}
+
+export interface CatalogItemRecord {
+  id: string;
+  itemCode: string;
+  name: string;
+  itemKind: "GOODS" | "SERVICE";
+  category: string;
+  uom: string;
+  specification: string;
+  currentPriceVersion: number;
+  currentUnitPrice: number;
+  isActive: boolean;
+  priceVersions: CatalogPriceVersionRecord[];
+  statusHistories: CatalogStatusHistoryRecord[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PrItemRecord {
+  id: string;
+  source: "CATALOG" | "NON_CATALOG";
+  catalogItemId: string | null;
+  itemCode: string;
+  itemName: string;
+  uom: string;
+  quantity: number;
+  unitPrice: number;
+  subtotal: number;
+  specificationNote: string;
+}
+
+export interface PrAttachmentRecord {
+  id: string;
+  docType: "KAK_DRAFT" | "JUSTIFICATION" | "SUPPORTING";
+  originalName: string;
+  storedFileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  uploadedAt: string;
+}
+
+export interface PrApprovalStepRecord {
+  id: string;
+  levelOrder: number;
+  requiredJobLevel: string;
+  approverRoleCode: UserRoleCode;
+  approverUserId: string | null;
+  approverName: string | null;
+  isSkippedDuplicate: boolean;
+  decision: "PENDING" | "APPROVED" | "REVISION" | "REJECTED" | "SKIPPED";
+  notes: string | null;
+  decidedAt: string | null;
+}
+
+export interface PrRevisionHistoryRecord {
+  versionNo: number;
+  title: string;
+  estimatedAmount: number;
+  specification: string;
+  submittedAt: string;
+  notes: string;
+}
+
+export interface PurchaseRequisitionRecord {
+  id: string;
+  prNumber: string | null;
+  budgetPlanId: string;
+  costCenterId: string;
+  orgUnitId: string;
+  title: string;
+  budgetType: "CAPEX" | "OPEX";
+  estimatedAmount: number;
+  procurementMethod: "OPEN" | "CLOSED" | null;
+  currentVersion: number;
+  status:
+    | "DRAFT"
+    | "WAIT_INTERNAL_APPR"
+    | "WAIT_EPROC_REV"
+    | "WAIT_MATRIX_APPR"
+    | "NEED_REVISION"
+    | "APPROVED"
+    | "REJECTED";
+  userRequirement: {
+    specification: string;
+    volumeDescription: string;
+    needStartDate: string;
+    needEndDate: string;
+    businessJustification: string;
+  };
+  items: PrItemRecord[];
+  attachments: PrAttachmentRecord[];
+  internalApprovedBy: string | null;
+  internalApprovedByName: string | null;
+  internalApprovedAt: string | null;
+  internalNotes: string | null;
+  eprocReviewedBy: string | null;
+  eprocReviewedByName: string | null;
+  eprocReviewedAt: string | null;
+  eprocReviewNotes: string | null;
+  eprocChecklist: {
+    urComplete: boolean;
+    kakAttached: boolean;
+    budgetMatched: boolean;
+  } | null;
+  approvalSteps: PrApprovalStepRecord[];
+  lastRevisionNote: string | null;
+  lastRevisionByName: string | null;
+  revisionHistory: PrRevisionHistoryRecord[];
+  createdBy: string;
+  createdByName: string;
+  submittedAt: string | null;
+  approvedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HpsItemRecord {
+  id: string;
+  catalogItemId: string;
+  catalogItemCode: string;
+  catalogItemName: string;
+  uom: string;
+  catalogPriceVersion: number;
+  quantity: number;
+  snapshotMaterialCost: number;
+  snapshotServiceCost: number;
+  snapshotMarginCost: number;
+  snapshotTaxCost: number;
+  snapshotUnitPrice: number;
+  subtotalAmount: number;
+  snapshotAnalysisFileId: string;
+  snapshotAnalysisFileName: string;
+  flaggedInactive: boolean;
+}
+
+export interface HpsApprovalStepRecord {
+  id: string;
+  levelOrder: number;
+  requiredJobLevel: string;
+  approverRoleCode: UserRoleCode;
+  decision: "PENDING" | "APPROVED" | "REJECTED";
+  decidedBy: string | null;
+  decidedByName: string | null;
+  notes: string | null;
+  decidedAt: string | null;
+}
+
+export interface HpsVersionRecord {
+  versionNo: number;
+  totalHpsAmount: number;
+  itemCount: number;
+  submittedAt: string;
+  rejectNotes: string | null;
+  rejectedByName: string | null;
+}
+
+export interface HpsDocumentRecord {
+  id: string;
+  prId: string;
+  hpsNumber: string | null;
+  assignedQsUserId: string;
+  assignedQsName: string;
+  assignedByEprocId: string;
+  assignedByEprocName: string;
+  dueDate: string;
+  assignmentNotes: string;
+  sourceTemplateId: string | null;
+  currentVersion: number;
+  totalHpsAmount: number;
+  status: "ASSIGNED" | "DRAFT" | "WAIT_APPROVAL" | "REVISION" | "APPROVED_LOCKED";
+  items: HpsItemRecord[];
+  approvalSteps: HpsApprovalStepRecord[];
+  versions: HpsVersionRecord[];
+  lastRejectNotes: string | null;
+  lastRejectedByName: string | null;
+  stampApproverName: string | null;
+  stampApprovedAt: string | null;
+  isPermanentlyLocked: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HpsTemplateRecord {
+  id: string;
+  sourceHpsId: string;
+  sourceHpsNumber: string;
+  templateName: string;
+  items: {
+    catalogItemId: string;
+    itemCode: string;
+    itemName: string;
+    uom: string;
+    defaultQuantity: number;
+  }[];
+  createdAt: string;
+}
+
+export interface InAppNotificationRecord {
+  id: string;
+  recipientUserId: string | null;
+  recipientEmail: string;
+  title: string;
+  message: string;
+  actionUrl?: string;
+  isRead: boolean;
+  createdAt: string;
+  readAt: string | null;
+}
+
+export interface EprocStoreData {
+  organizationUnits: OrgUnitRecord[];
+  users: UserRecord[];
+  passwordTokens: PasswordTokenRecord[];
+  approvalMatrixRules: ApprovalMatrixRuleRecord[];
+  systemParameters: SystemParameterRecord[];
+  vendorRegistrations: VendorRegistrationRecord[];
+  vendorRevisionCredentials: VendorRevisionCredentialRecord[];
+  vendors: VendorRecord[];
+  costCenters: CostCenterRecord[];
+  costCenterBatches: CostCenterBatchRecord[];
+  costCenterChangeRequests: CostCenterChangeRequestRecord[];
+  budgetImportBatches: BudgetImportBatchRecord[];
+  budgetAllocations: BudgetAllocationRecord[];
+  budgetPlans: BudgetPlanRecord[];
+  budgetLedgerHistories: BudgetLedgerHistoryRecord[];
+  catalogItems: CatalogItemRecord[];
+  purchaseRequisitions: PurchaseRequisitionRecord[];
+  hpsDocuments: HpsDocumentRecord[];
+  hpsTemplates: HpsTemplateRecord[];
+  inAppNotifications: InAppNotificationRecord[];
+  emailOutbox: EmailOutboxRecord[];
+  auditLogs: AuditLogRecord[];
+}
+
+const STORE_FILE = path.resolve(process.cwd(), "storage", "dev-store.json");
+
+let writeLock: Promise<void> = Promise.resolve();
+
+export function hashToken(raw: string): string {
+  return crypto.createHash("sha256").update(raw).digest("hex");
+}
+
+async function createInitialStore(): Promise<EprocStoreData> {
+  const now = new Date().toISOString();
+  const unitHqId = crypto.randomUUID();
+  const subUnitOpsId = crypto.randomUUID();
+  const subSubProcId = crypto.randomUUID();
+
+  const superAdminHash = await argon2.hash("CalpadiaAdmin#2026", {
+    type: argon2.argon2id,
+  });
+  const eprocHash = await argon2.hash("CalpadiaEproc#2026", {
+    type: argon2.argon2id,
+  });
+
+  const superAdminId = crypto.randomUUID();
+  const eprocUserId = crypto.randomUUID();
+
+  return {
+    organizationUnits: [
+      {
+        id: unitHqId,
+        parentId: null,
+        code: "UNIT-HQ",
+        name: "Calpadia Head Office",
+        levelType: "UNIT",
+        isActive: true,
+        createdAt: now,
+      },
+      {
+        id: subUnitOpsId,
+        parentId: unitHqId,
+        code: "SUB-OPS",
+        name: "Divisi Operasional & Pengadaan",
+        levelType: "SUB_UNIT",
+        isActive: true,
+        createdAt: now,
+      },
+      {
+        id: subSubProcId,
+        parentId: subUnitOpsId,
+        code: "DEPT-EPROC",
+        name: "Departemen E-Procurement",
+        levelType: "SUB_SUB_UNIT",
+        isActive: true,
+        createdAt: now,
+      },
+    ],
+    users: [
+      {
+        id: superAdminId,
+        username: "superadmin",
+        email: "superadmin@calpadia.local",
+        passwordHash: superAdminHash,
+        fullName: "Super Admin Sistem",
+        accountType: "INTERNAL",
+        roles: [
+          "SUPER_ADMIN",
+          "FINANCE_TEAM",
+          "FINANCE_HEAD",
+          "REQUESTOR",
+          "APPROVER",
+          "EPROC_TEAM",
+          "HPS_QS",
+        ],
+        orgUnitId: unitHqId,
+        jobLevel: "ADMIN",
+        status: "ACTIVE",
+        failedLoginCount: 0,
+        lockedAt: null,
+        lastLoginAt: null,
+        createdAt: now,
+      },
+      {
+        id: eprocUserId,
+        username: "eproc.officer",
+        email: "eproc@calpadia.local",
+        passwordHash: eprocHash,
+        fullName: "Petugas Tim E-Proc",
+        accountType: "INTERNAL",
+        roles: ["EPROC_TEAM"],
+        orgUnitId: subSubProcId,
+        jobLevel: "STAFF",
+        status: "ACTIVE",
+        failedLoginCount: 0,
+        lockedAt: null,
+        lastLoginAt: null,
+        createdAt: now,
+      },
+    ],
+    passwordTokens: [],
+    approvalMatrixRules: [
+      {
+        id: crypto.randomUUID(),
+        name: "PR Tier 1 (<= Rp 50.000.000)",
+        entityType: "PR_MATRIX",
+        matrixMode: "DYNAMIC",
+        orgUnitId: null,
+        minAmount: 0,
+        maxAmount: 50000000,
+        levels: [{ levelOrder: 1, approverRoleCode: "APPROVER", requiredJobLevel: "MANAGER" }],
+        isActive: true,
+        createdAt: now,
+      },
+      {
+        id: crypto.randomUUID(),
+        name: "PR Tier 2 (> Rp 50.000.000)",
+        entityType: "PR_MATRIX",
+        matrixMode: "DYNAMIC",
+        orgUnitId: null,
+        minAmount: 50000001,
+        maxAmount: null,
+        levels: [
+          { levelOrder: 1, approverRoleCode: "APPROVER", requiredJobLevel: "MANAGER" },
+          { levelOrder: 2, approverRoleCode: "APPROVER", requiredJobLevel: "DIRECTOR" },
+        ],
+        isActive: true,
+        createdAt: now,
+      },
+      {
+        id: crypto.randomUUID(),
+        name: "Approval HPS Jenjang Tetap",
+        entityType: "HPS",
+        matrixMode: "FIXED",
+        orgUnitId: null,
+        minAmount: null,
+        maxAmount: null,
+        levels: [
+          { levelOrder: 1, approverRoleCode: "APPROVER", requiredJobLevel: "MANAGER" },
+          { levelOrder: 2, approverRoleCode: "APPROVER", requiredJobLevel: "DIRECTOR" },
+        ],
+        isActive: true,
+        createdAt: now,
+      },
+    ],
+    systemParameters: [
+      {
+        paramKey: "failed_login_limit",
+        paramValue: "5",
+        dataType: "INT",
+        description: "Batas percobaan gagal login berturut-turut sebelum akun dikunci.",
+        updatedAt: now,
+      },
+      {
+        paramKey: "forgot_password_hours",
+        paramValue: "24",
+        dataType: "INT",
+        description: "Masa berlaku link lupa password (jam).",
+        updatedAt: now,
+      },
+      {
+        paramKey: "vendor_temp_cred_days",
+        paramValue: "7",
+        dataType: "INT",
+        description: "Masa berlaku link dan kredensial sementara revisi/aktivasi vendor (hari).",
+        updatedAt: now,
+      },
+      {
+        paramKey: "max_upload_mb",
+        paramValue: "5",
+        dataType: "INT",
+        description: "Batas maksimal ukuran file lampiran (1 sampai 5 MB).",
+        updatedAt: now,
+      },
+      {
+        paramKey: "allowed_upload_extensions",
+        paramValue: "pdf,xlsx,csv,jpg,png",
+        dataType: "LIST",
+        description: "Ekstensi file lampiran yang diizinkan sistem.",
+        updatedAt: now,
+      },
+    ],
+    vendorRegistrations: [],
+    vendorRevisionCredentials: [],
+    vendors: [],
+    costCenters: [],
+    costCenterBatches: [],
+    costCenterChangeRequests: [],
+    budgetImportBatches: [],
+    budgetAllocations: [],
+    budgetPlans: [],
+    budgetLedgerHistories: [],
+    catalogItems: [],
+    purchaseRequisitions: [],
+    hpsDocuments: [],
+    hpsTemplates: [],
+    inAppNotifications: [],
+    emailOutbox: [],
+    auditLogs: [
+      {
+        id: crypto.randomUUID(),
+        eventTimestamp: now,
+        actorUserId: null,
+        actorUsername: "system",
+        actorRole: "SYSTEM",
+        ipAddress: "127.0.0.1",
+        module: "SYSTEM",
+        action: "BOOTSTRAP_SEED",
+        entityType: "SYSTEM",
+        entityId: null,
+        notes: "Inisialisasi data awal Milestone 1 (Organisasi dasar, akun sistem, matrix, parameter max 5 MB).",
+      },
+    ],
+  };
+}
+
+interface SeedAccountSpec {
+  username: string;
+  email: string;
+  password: string;
+  fullName: string;
+  roles: UserRoleCode[];
+  jobLevel: string;
+}
+
+const DEFAULT_ROLE_ACCOUNTS: SeedAccountSpec[] = [
+  {
+    username: "finance.staff",
+    email: "finance.staff@calpadia.local",
+    password: "CalpadiaFin#2026",
+    fullName: "Staf Tim Finance",
+    roles: ["FINANCE_TEAM"],
+    jobLevel: "STAFF",
+  },
+  {
+    username: "finance.head",
+    email: "finance.head@calpadia.local",
+    password: "CalpadiaHead#2026",
+    fullName: "Kepala Divisi Finance",
+    roles: ["FINANCE_HEAD"],
+    jobLevel: "HEAD",
+  },
+  {
+    username: "requestor.ops",
+    email: "requestor@calpadia.local",
+    password: "CalpadiaReq#2026",
+    fullName: "User Requestor Operasional",
+    roles: ["REQUESTOR"],
+    jobLevel: "STAFF",
+  },
+  {
+    username: "approver.mgr",
+    email: "approver.mgr@calpadia.local",
+    password: "CalpadiaAppr#2026",
+    fullName: "Manager Approver",
+    roles: ["APPROVER"],
+    jobLevel: "MANAGER",
+  },
+  {
+    username: "approver.dir",
+    email: "approver.dir@calpadia.local",
+    password: "CalpadiaDir#2026",
+    fullName: "Direktur Approver",
+    roles: ["APPROVER"],
+    jobLevel: "DIRECTOR",
+  },
+  {
+    username: "qs.hps",
+    email: "qs.hps@calpadia.local",
+    password: "CalpadiaQs#2026",
+    fullName: "Penyusun HPS (QS)",
+    roles: ["HPS_QS"],
+    jobLevel: "STAFF",
+  },
+];
+
+async function ensureRoleAccounts(
+  users: UserRecord[],
+  defaultOrgUnitId: string | null,
+): Promise<boolean> {
+  let changed = false;
+  const now = new Date().toISOString();
+  for (const spec of DEFAULT_ROLE_ACCOUNTS) {
+    if (!users.some((u) => u.username === spec.username)) {
+      const passwordHash = await argon2.hash(spec.password, {
+        type: argon2.argon2id,
+      });
+      users.push({
+        id: crypto.randomUUID(),
+        username: spec.username,
+        email: spec.email,
+        passwordHash,
+        fullName: spec.fullName,
+        accountType: "INTERNAL",
+        roles: [...spec.roles],
+        orgUnitId: defaultOrgUnitId,
+        jobLevel: spec.jobLevel,
+        status: "ACTIVE",
+        failedLoginCount: 0,
+        lockedAt: null,
+        lastLoginAt: null,
+        createdAt: now,
+      });
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+async function normalizeLoadedStore(
+  parsed: Partial<EprocStoreData>,
+): Promise<{ normalized: EprocStoreData; changed: boolean }> {
+  const users = parsed.users ?? [];
+  const orgUnits = parsed.organizationUnits ?? [];
+  // Pastikan akun superadmin eksisting punya seluruh role internal
+  const admin = users.find((u) => u.username === "superadmin");
+  if (admin) {
+    const requiredRoles: UserRoleCode[] = [
+      "SUPER_ADMIN",
+      "FINANCE_TEAM",
+      "FINANCE_HEAD",
+      "REQUESTOR",
+      "APPROVER",
+      "EPROC_TEAM",
+      "HPS_QS",
+    ];
+    for (const r of requiredRoles) {
+      if (!admin.roles.includes(r)) {
+        admin.roles.push(r);
+      }
+    }
+  }
+  const addedRoleAccounts = await ensureRoleAccounts(
+    users,
+    orgUnits[0]?.id ?? null,
+  );
+  const normalized: EprocStoreData = {
+    organizationUnits: orgUnits,
+    users,
+    passwordTokens: parsed.passwordTokens ?? [],
+    approvalMatrixRules: (parsed.approvalMatrixRules ?? []).map((rule) => {
+      if (rule.entityType === "HPS" && rule.name === "Approval HPS Jenjang Tetap") {
+        const hasHeadApprover = users.some(
+          (u) => u.status === "ACTIVE" && u.roles.includes("APPROVER") && u.jobLevel.toUpperCase() === "HEAD",
+        );
+        if (!hasHeadApprover) {
+          return {
+            ...rule,
+            levels: rule.levels.map((l) =>
+              l.requiredJobLevel.toUpperCase() === "HEAD"
+                ? { ...l, requiredJobLevel: "DIRECTOR" }
+                : l,
+            ),
+          };
+        }
+      }
+      return rule;
+    }),
+    systemParameters: parsed.systemParameters ?? [],
+    vendorRegistrations: parsed.vendorRegistrations ?? [],
+    vendorRevisionCredentials: parsed.vendorRevisionCredentials ?? [],
+    vendors: parsed.vendors ?? [],
+    costCenters: (parsed.costCenters ?? []).map((cc) => {
+      const legacy = cc as Partial<CostCenterRecord>;
+      const unitOrg = orgUnits.find((o) => o.id === legacy.unitId);
+      const subOrg = orgUnits.find((o) => o.id === legacy.subUnitId);
+      const subSubOrg = orgUnits.find((o) => o.id === legacy.subSubUnitId);
+      const unitName = legacy.unitName ?? unitOrg?.name ?? legacy.name ?? "Unit";
+      const subUnitName = legacy.subUnitName ?? subOrg?.name ?? null;
+      const subSubUnitName = legacy.subSubUnitName ?? subSubOrg?.name ?? null;
+      const levelType: CostCenterLevelType =
+        legacy.levelType ??
+        (subSubUnitName ? "SUB_SUB_UNIT" : subUnitName ? "SUB_UNIT" : "UNIT");
+      const ownName =
+        legacy.ownName ??
+        (levelType === "SUB_SUB_UNIT"
+          ? subSubUnitName ?? legacy.name ?? ""
+          : levelType === "SUB_UNIT"
+            ? subUnitName ?? legacy.name ?? ""
+            : unitName);
+      return {
+        id: cc.id,
+        code: cc.code,
+        name: cc.name,
+        ownName,
+        levelType,
+        parentCostCenterId: legacy.parentCostCenterId ?? null,
+        unitName,
+        subUnitName,
+        subSubUnitName,
+        unitId: legacy.unitId ?? null,
+        subUnitId: legacy.subUnitId ?? null,
+        subSubUnitId: legacy.subSubUnitId ?? null,
+        approvalStatus: legacy.approvalStatus ?? "ACTIVE",
+        isActive: cc.isActive,
+        batchId: legacy.batchId ?? null,
+        createdAt: cc.createdAt,
+        updatedAt: cc.updatedAt,
+      };
+    }),
+    costCenterBatches: parsed.costCenterBatches ?? [],
+    costCenterChangeRequests: parsed.costCenterChangeRequests ?? [],
+    budgetImportBatches: parsed.budgetImportBatches ?? [],
+    budgetAllocations: parsed.budgetAllocations ?? [],
+    budgetPlans: parsed.budgetPlans ?? [],
+    budgetLedgerHistories: parsed.budgetLedgerHistories ?? [],
+    catalogItems: parsed.catalogItems ?? [],
+    purchaseRequisitions: parsed.purchaseRequisitions ?? [],
+    hpsDocuments: parsed.hpsDocuments ?? [],
+    hpsTemplates: parsed.hpsTemplates ?? [],
+    inAppNotifications: parsed.inAppNotifications ?? [],
+    emailOutbox: parsed.emailOutbox ?? [],
+    auditLogs: parsed.auditLogs ?? [],
+  };
+  return { normalized, changed: addedRoleAccounts };
+}
+
+async function readStoreFromPostgres(): Promise<EprocStoreData> {
+  await ensurePersistenceTables();
+  const pool = getPgPool();
+  const res = await pool.query<{ data: Partial<EprocStoreData> }>(
+    `SELECT data FROM eproc_app_state WHERE id = 'primary' LIMIT 1`,
+  );
+  if (res.rows.length > 0 && res.rows[0].data) {
+    const { normalized, changed } = await normalizeLoadedStore(res.rows[0].data);
+    if (changed) {
+      await pool.query(
+        `UPDATE eproc_app_state SET data = $1::jsonb, updated_at = NOW() WHERE id = 'primary'`,
+        [JSON.stringify(normalized)],
+      );
+    }
+    return normalized;
+  }
+
+  const initial = await createInitialStore();
+  await ensureRoleAccounts(initial.users, initial.organizationUnits[0]?.id ?? null);
+  await pool.query(
+    `INSERT INTO eproc_app_state (id, data, updated_at)
+     VALUES ('primary', $1::jsonb, NOW())
+     ON CONFLICT (id) DO NOTHING`,
+    [JSON.stringify(initial)],
+  );
+  const recheck = await pool.query<{ data: Partial<EprocStoreData> }>(
+    `SELECT data FROM eproc_app_state WHERE id = 'primary' LIMIT 1`,
+  );
+  if (recheck.rows.length > 0 && recheck.rows[0].data) {
+    const { normalized } = await normalizeLoadedStore(recheck.rows[0].data);
+    return normalized;
+  }
+  return initial;
+}
+
+export async function readStore(): Promise<EprocStoreData> {
+  if (isPostgresPersistenceEnabled()) {
+    return readStoreFromPostgres();
+  }
+
+  try {
+    const raw = await fs.readFile(STORE_FILE, "utf8");
+    const parsed = JSON.parse(raw) as Partial<EprocStoreData>;
+    const { normalized, changed } = await normalizeLoadedStore(parsed);
+    if (changed) {
+      await fs.writeFile(STORE_FILE, JSON.stringify(normalized, null, 2), "utf8");
+    }
+    return normalized;
+  } catch {
+    const initial = await createInitialStore();
+    await ensureRoleAccounts(initial.users, initial.organizationUnits[0]?.id ?? null);
+    await fs.mkdir(path.dirname(STORE_FILE), { recursive: true });
+    await fs.writeFile(STORE_FILE, JSON.stringify(initial, null, 2), "utf8");
+    return initial;
+  }
+}
+
+export async function mutateStore<T>(
+  mutator: (data: EprocStoreData) => Promise<T> | T,
+): Promise<T> {
+  if (isPostgresPersistenceEnabled()) {
+    await ensurePersistenceTables();
+    const pool = getPgPool();
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      let res = await client.query<{ data: Partial<EprocStoreData> }>(
+        `SELECT data FROM eproc_app_state WHERE id = 'primary' FOR UPDATE`,
+      );
+      if (res.rows.length === 0) {
+        const initial = await createInitialStore();
+        await ensureRoleAccounts(initial.users, initial.organizationUnits[0]?.id ?? null);
+        await client.query(
+          `INSERT INTO eproc_app_state (id, data, updated_at)
+           VALUES ('primary', $1::jsonb, NOW())
+           ON CONFLICT (id) DO NOTHING`,
+          [JSON.stringify(initial)],
+        );
+        res = await client.query<{ data: Partial<EprocStoreData> }>(
+          `SELECT data FROM eproc_app_state WHERE id = 'primary' FOR UPDATE`,
+        );
+      }
+      const { normalized } = await normalizeLoadedStore(res.rows[0]?.data ?? {});
+      const result = await mutator(normalized);
+      await client.query(
+        `UPDATE eproc_app_state SET data = $1::jsonb, updated_at = NOW() WHERE id = 'primary'`,
+        [JSON.stringify(normalized)],
+      );
+      await client.query("COMMIT");
+      return result;
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  let result!: T;
+  const run = writeLock.then(async () => {
+    const data = await readStore();
+    result = await mutator(data);
+    await fs.mkdir(path.dirname(STORE_FILE), { recursive: true });
+    const tmp = `${STORE_FILE}.${process.pid}.${Date.now()}.tmp`;
+    await fs.writeFile(tmp, JSON.stringify(data, null, 2), "utf8");
+    await fs.rename(tmp, STORE_FILE);
+  });
+  writeLock = run.catch(() => {});
+  await run;
+  return result;
+}
+
+export function getParamInt(
+  data: EprocStoreData,
+  key: string,
+  fallback: number,
+): number {
+  const found = data.systemParameters.find((p) => p.paramKey === key);
+  const num = Number(found?.paramValue);
+  return Number.isFinite(num) && num > 0 ? num : fallback;
+}
+
+export function appendAuditLog(
+  data: EprocStoreData,
+  entry: Omit<AuditLogRecord, "id" | "eventTimestamp">,
+): void {
+  data.auditLogs.unshift({
+    id: crypto.randomUUID(),
+    eventTimestamp: new Date().toISOString(),
+    ...entry,
+  });
+}
+
+export function queueEmailOutbox(
+  data: EprocStoreData,
+  email: Omit<EmailOutboxRecord, "id" | "status" | "createdAt" | "deliveryError" | "sentAt">,
+): EmailOutboxRecord {
+  const smtpReady = isSmtpConfigured();
+  const now = new Date().toISOString();
+  const record: EmailOutboxRecord = {
+    id: crypto.randomUUID(),
+    status: smtpReady ? "QUEUED_SMTP" : "SENT_LOCAL_OUTBOX",
+    createdAt: now,
+    ...email,
+  };
+  data.emailOutbox.unshift(record);
+
+  // Sinkronkan juga ke notifikasi web (in-app) untuk masing-masing akun/role penerima
+  const normalizedTo = email.to.trim().toLowerCase();
+  const recipientUser = data.users.find(
+    (u) => u.email.trim().toLowerCase() === normalizedTo,
+  );
+  const cleanTitle = email.subject
+    .replace(/^\[E-Procurement Calpadia\]\s*/i, "")
+    .trim();
+  if (!Array.isArray(data.inAppNotifications)) {
+    data.inAppNotifications = [];
+  }
+  data.inAppNotifications.unshift({
+    id: crypto.randomUUID(),
+    recipientUserId: recipientUser?.id ?? null,
+    recipientEmail: normalizedTo,
+    title: cleanTitle || email.subject,
+    message: email.bodyText,
+    actionUrl: email.actionUrl,
+    isRead: false,
+    createdAt: now,
+    readAt: null,
+  });
+  if (data.inAppNotifications.length > 500) {
+    data.inAppNotifications.length = 500;
+  }
+
+  if (smtpReady) {
+    // Kirim secara asinkron di luar lock mutateStore agar respons API cepat dan tidak deadlock
+    setTimeout(() => {
+      void sendSmtpEmail({
+        id: record.id,
+        to: record.to,
+        subject: record.subject,
+        bodyText: record.bodyText,
+        actionUrl: record.actionUrl,
+      }).then((res) => {
+        if (res.mode === "LOCAL_ONLY") return;
+        return mutateStore((store) => {
+          const item = store.emailOutbox.find((e) => e.id === record.id);
+          if (!item) return;
+          if (res.mode === "SENT_SMTP") {
+            item.status = "SENT_SMTP";
+            item.sentAt = new Date().toISOString();
+            item.deliveryError = undefined;
+          } else {
+            item.status = "FAILED_SMTP";
+            item.deliveryError = res.error;
+          }
+        });
+      });
+    }, 0);
+  }
+
+  return record;
+}

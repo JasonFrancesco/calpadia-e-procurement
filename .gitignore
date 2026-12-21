@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+.pnp/
+.pnp.*
+
+# Next.js
+.next/
+out/
+build/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Uploads (keep folder, ignore uploaded files)
+storage/uploads/*
+!storage/uploads/.gitkeep
+storage/dev-store.json
+
+# Testing & Debug
+coverage/
+playwright-report/
+test-results/
+*.log
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
+
+# Local reference flowcharts (large binary diagrams)
+*.drawio.png
+BSN Global Flow*.png

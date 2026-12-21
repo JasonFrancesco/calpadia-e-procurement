@@ -1,0 +1,3045 @@
+"use client";
+
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import {
+  CaretDown,
+  CaretRight,
+  CheckCircle,
+  DownloadSimple,
+  FileText,
+  Folder,
+  FolderOpen,
+  PencilSimple,
+  Plus,
+  Trash,
+  UploadSimple,
+  WarningCircle,
+  X,
+} from "@phosphor-icons/react";
+import { BudgetUtilizationMeter } from "@/components/ui/procurement-visuals";
+import { formatDateTimeID, formatIDR } from "@/lib/format";
+import type {
+  CostCenterImportPreviewRow,
+  ImportRowError,
+} from "@/app/api/budgeting/cost-centers/import/route";
+
+type CostCenterLevelType = "UNIT" | "SUB_UNIT" | "SUB_SUB_UNIT";
+
+interface CostCenter {
+  id: string;
+  code: string;
+  name: string;
+  ownName: string;
+  levelType: CostCenterLevelType;
+  parentCostCenterId: string | null;
+  unitName: string;
+  subUnitName: string | null;
+  subSubUnitName: string | null;
+  approvalStatus: "PENDING_APPROVAL" | "ACTIVE" | "REJECTED";
+  isActive: boolean;
+  batchId: string | null;
+}
+
+interface CostCenterBatch {
+  id: string;
+  batchCode: string;
+  batchType: "IMPORT_NEW" | "FORM_NEW" | "EDIT_BATCH";
+  sourceFileName: string | null;
+  createdCostCenterIds: string[];
+  editProposal: {
+    targetCostCenterId: string;
+    previousFullName: string;
+    proposedFullName: string;
+    previousIsActive: boolean;
+    proposedIsActive: boolean;
+  } | null;
+  status: "PENDING_APPROVAL" | "APPROVED" | "REJECTED";
+  submittedByName: string;
+  decidedByName: string | null;
+  decisionNotes: string | null;
+  createdAt: string;
+}
+
+interface BudgetAllocation {
+  id: string;
+  costCenterId: string;
+  fiscalYear: number;
+  budgetType: "CAPEX" | "OPEX";
+  annualAmount: number;
+  allocatedAmount: number;
+  realizedAmount: number;
+  heldAmount: number;
+}
+
+interface BudgetPlan {
+  id: string;
+  planCode: string;
+  costCenterId: string;
+  budgetType: "CAPEX" | "OPEX";
+  title: string;
+  estimatedAmount: number;
+  plannedQuarter: "Q1" | "Q2" | "Q3" | "Q4";
+  plannedYear: number;
+  status: string;
+  cancelReason: string | null;
+  createdAt: string;
+}
+
+interface BudgetBatch {
+  id: string;
+  fiscalYear: number;
+  fileName: string;
+  totalRows: number;
+  totalAllocatedAmount: number;
+  status: string;
+  rejectReason: string | null;
+  createdAt: string;
+}
+
+interface LedgerRow {
+  id: string;
+  costCenterCode: string;
+  budgetType: string;
+  movementType: string;
+  amountDelta: number;
+  balanceAfter: number;
+  notes: string;
+  actorUsername: string;
+  createdAt: string;
+}
+
+interface OverviewData {
+  userRoles: string[];
+  costCenters: CostCenter[];
+  costCenterBatches: CostCenterBatch[];
+  budgetImportBatches: BudgetBatch[];
+  budgetAllocations: BudgetAllocation[];
+  budgetPlans: BudgetPlan[];
+  budgetLedgerHistories: LedgerRow[];
+  meta: {
+    nextCostCenterCode: string;
+    pendingEditIds: string[];
+    pendingAncestorEditIds: string[];
+    pendingDeactivationIds: string[];
+    usableCostCenterIds: string[];
+  };
+}
+
+interface BudgetPreview {
+  fiscalYear: number;
+  fileName: string;
+  totalRows: number;
+  totalAnnualAmount: number;
+  totalAllocatedAmount: number;
+  items: {
+    costCenterCode: string;
+    costCenterName: string;
+    budgetType: string;
+    annualBudget: number;
+    allocatedBudget: number;
+  }[];
+}
+
+interface DraftSubSubUnit {
+  key: string;
+  name: string;
+}
+
+interface DraftSubUnit {
+  key: string;
+  name: string;
+  subSubUnits: DraftSubSubUnit[];
+}
+
+type BudgetingTab = "monitoring" | "holds" | "cost-centers" | "imports";
+
+const LEVEL_BADGE: Record<CostCenterLevelType, string> = {
+  UNIT: "Unit",
+  SUB_UNIT: "Sub-unit",
+  SUB_SUB_UNIT: "Sub sub-unit",
+};
+
+function makeKey(): string {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+const ABBR_STOP_WORDS = new Set(["of", "and", "the", "dan", "di", "ke", "untuk", "for"]);
+
+function previewAbbr(name: string): string {
+  const cleaned = name.trim().replace(/[^a-zA-Z0-9\s]/g, " ");
+  const rawWords = cleaned.split(/\s+/).filter(Boolean);
+  if (rawWords.length === 0) return "XX";
+  const meaningful = rawWords.filter((w) => !ABBR_STOP_WORDS.has(w.toLowerCase()));
+  const words = meaningful.length > 0 ? meaningful : rawWords;
+  if (words.length === 1) {
+    const w = words[0].toUpperCase();
+    return w.length <= 3 ? w : w.slice(0, 3);
+  }
+  return words
+    .map((w) => w[0].toUpperCase())
+    .join("")
+    .slice(0, 4);
+}
+
+function previewChildCode(
+  parentCode: string,
+  childName: string,
+  usedCodes: Set<string>,
+): string {
+  const base = `${parentCode.toUpperCase()}-${previewAbbr(childName)}`;
+  if (!usedCodes.has(base)) {
+    usedCodes.add(base);
+    return base;
+  }
+  let suffix = 2;
+  let candidate = `${base}${suffix}`;
+  while (usedCodes.has(candidate)) {
+    suffix += 1;
+    candidate = `${base}${suffix}`;
+  }
+  usedCodes.add(candidate);
+  return candidate;
+}
+
+export function BudgetingConsole() {
+  const [tab, setTab] = useState<BudgetingTab | null>(null);
+  const [data, setData] = useState<OverviewData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  // Bagian D: Monitoring & Form Ajukan Penggunaan Budget
+  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+  const [selectedCcId, setSelectedCcId] = useState("");
+  const [selectedType, setSelectedType] = useState<"CAPEX" | "OPEX">("OPEX");
+  const [planTitle, setPlanTitle] = useState("");
+  const [planEstimate, setPlanEstimate] = useState("");
+  const [planQuarter, setPlanQuarter] = useState<"Q1" | "Q2" | "Q3" | "Q4">("Q1");
+  const [submittingPlan, setSubmittingPlan] = useState(false);
+
+  // Bagian E: Pembatalan Budget Hold Modal
+  const [cancelTarget, setCancelTarget] = useState<BudgetPlan | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelling, setCancelling] = useState(false);
+
+  // Bagian A: Import Cost Center Modal
+  const [importCcModalOpen, setImportCcModalOpen] = useState(false);
+  const [ccFile, setCcFile] = useState<File | null>(null);
+  const [ccPreview, setCcPreview] = useState<CostCenterImportPreviewRow[] | null>(null);
+  const [ccRowErrors, setCcRowErrors] = useState<ImportRowError[]>([]);
+  const [ccImportError, setCcImportError] = useState<string | null>(null);
+  const [ccImporting, setCcImporting] = useState(false);
+
+  // Bagian A2: Modal Tambah Cost Center via Form
+  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [addUnitName, setAddUnitName] = useState("");
+  const [addSubUnits, setAddSubUnits] = useState<DraftSubUnit[]>([]);
+  const [addFormError, setAddFormError] = useState<string | null>(null);
+  const [savingAdd, setSavingAdd] = useState(false);
+
+  // Bagian B: Modal Edit Cost Center & Tambah Turunan
+  const [expandedCcIds, setExpandedCcIds] = useState<Set<string>>(() => new Set());
+  const [editTarget, setEditTarget] = useState<CostCenter | null>(null);
+  const [editOwnName, setEditOwnName] = useState("");
+  const [editIsActive, setEditIsActive] = useState(true);
+  const [editNotes, setEditNotes] = useState("");
+  const [editNewSubUnits, setEditNewSubUnits] = useState<DraftSubUnit[]>([]);
+  const [editNewSubSubUnits, setEditNewSubSubUnits] = useState<DraftSubSubUnit[]>([]);
+  const [editFormError, setEditFormError] = useState<string | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  // Bagian C: Import Anggaran Modal (klik "Import Data Anggaran" pada CC berstatus Aktif)
+  const [impTargetCc, setImpTargetCc] = useState<CostCenter | null>(null);
+  const [impYear, setImpYear] = useState(new Date().getFullYear());
+  const [impFile, setImpFile] = useState<File | null>(null);
+  const [impPreview, setImpPreview] = useState<BudgetPreview | null>(null);
+  const [impRowErrors, setImpRowErrors] = useState<ImportRowError[]>([]);
+  const [impFormError, setImpFormError] = useState<string | null>(null);
+  const [impSubmitting, setImpSubmitting] = useState(false);
+  const [impCcFilter, setImpCcFilter] = useState<"ALL" | "ACTIVE" | "INACTIVE">("ALL");
+
+  const loadOverview = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const res = await fetch("/api/budgeting/overview", { cache: "no-store" });
+      const json = (await res.json()) as { ok: boolean; error?: string } & Partial<OverviewData>;
+      if (!res.ok || !json.ok) {
+        setLoadError(json.error ?? "Gagal memuat data Repository Budgeting.");
+        return;
+      }
+      const payload: OverviewData = {
+        userRoles: json.userRoles ?? [],
+        costCenters: json.costCenters ?? [],
+        costCenterBatches: json.costCenterBatches ?? [],
+        budgetImportBatches: json.budgetImportBatches ?? [],
+        budgetAllocations: json.budgetAllocations ?? [],
+        budgetPlans: json.budgetPlans ?? [],
+        budgetLedgerHistories: json.budgetLedgerHistories ?? [],
+        meta: json.meta ?? {
+          nextCostCenterCode: "CC-0001",
+          pendingEditIds: [],
+          pendingAncestorEditIds: [],
+          pendingDeactivationIds: [],
+          usableCostCenterIds: [],
+        },
+      };
+      setData(payload);
+
+      const usableSet = new Set(payload.meta.usableCostCenterIds);
+      const usableList = payload.costCenters.filter((c) => usableSet.has(c.id));
+      setSelectedCcId((prev) => {
+        if (prev && usableSet.has(prev)) return prev;
+        return usableList[0]?.id ?? "";
+      });
+    } catch {
+      setLoadError("Gagal terhubung ke server aplikasi.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadOverview();
+  }, [loadOverview]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setCancelTarget(null);
+        setEditTarget(null);
+        setAddModalOpen(false);
+        setImportCcModalOpen(false);
+        setImpTargetCc(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  if (loading) {
+    return <p className="text-sm text-ink-secondary">Memuat Repository Budgeting...</p>;
+  }
+
+  if (loadError || !data) {
+    return (
+      <div className="rounded-[6px] border border-danger/40 bg-danger-bg p-5 text-sm text-danger">
+        <p className="font-semibold">Gagal Memuat Repository Budgeting</p>
+        <p className="mt-1">{loadError ?? "Data tidak tersedia."}</p>
+        <button
+          type="button"
+          onClick={() => void loadOverview()}
+          className="mt-3 rounded-[6px] border border-danger px-3 py-1.5 text-xs font-semibold"
+        >
+          Coba Muat Ulang
+        </button>
+      </div>
+    );
+  }
+
+  const ccMap = new Map(data.costCenters.map((c) => [c.id, c]));
+  const pendingEditSet = new Set(data.meta.pendingEditIds);
+  const pendingAncestorEditSet = new Set(data.meta.pendingAncestorEditIds ?? []);
+  const pendingDeactSet = new Set(data.meta.pendingDeactivationIds);
+  const usableSet = new Set(data.meta.usableCostCenterIds);
+  const usableCostCenters = data.costCenters.filter((c) => usableSet.has(c.id));
+
+  // Ringkasan saldo per CapEx & OpEx untuk CC terpilih (Bagian D Step 31)
+  const opexAlloc = data.budgetAllocations.find(
+    (a) => a.costCenterId === selectedCcId && a.fiscalYear === selectedYear && a.budgetType === "OPEX",
+  );
+  const capexAlloc = data.budgetAllocations.find(
+    (a) => a.costCenterId === selectedCcId && a.fiscalYear === selectedYear && a.budgetType === "CAPEX",
+  );
+  const opexRemaining = opexAlloc
+    ? opexAlloc.allocatedAmount - opexAlloc.realizedAmount - opexAlloc.heldAmount
+    : null;
+  const capexRemaining = capexAlloc
+    ? capexAlloc.allocatedAmount - capexAlloc.realizedAmount - capexAlloc.heldAmount
+    : null;
+
+  const matchingAlloc = selectedType === "OPEX" ? opexAlloc : capexAlloc;
+  const annualAmt = matchingAlloc?.annualAmount ?? 0;
+  const allocatedAmt = matchingAlloc?.allocatedAmount ?? 0;
+  const realizedAmt = matchingAlloc?.realizedAmount ?? 0;
+  const heldAmt = matchingAlloc?.heldAmount ?? 0;
+  const remainingAmt = allocatedAmt - realizedAmt - heldAmt;
+
+  const estNumber = Number(planEstimate || 0);
+  const isHardBlocked =
+    !matchingAlloc || !selectedCcId || (estNumber > 0 && estNumber > remainingAmt);
+
+  // Handlers
+  const handleSubmitPlan = async (e: FormEvent) => {
+    e.preventDefault();
+    setNotice(null);
+    setSubmittingPlan(true);
+    try {
+      const res = await fetch("/api/budgeting/plans", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          costCenterId: selectedCcId,
+          budgetType: selectedType,
+          title: planTitle,
+          estimatedAmount: Number(planEstimate),
+          plannedQuarter: planQuarter,
+          plannedYear: selectedYear,
+        }),
+      });
+      const json = (await res.json()) as { ok: boolean; error?: string; message?: string };
+      if (!json.ok) {
+        setNotice({ type: "err", text: json.error ?? "Pengajuan budget gagal." });
+        return;
+      }
+      setPlanTitle("");
+      setPlanEstimate("");
+      setNotice({ type: "ok", text: json.message ?? "Budget Hold berhasil diterapkan." });
+      await loadOverview();
+    } catch {
+      setNotice({ type: "err", text: "Gangguan jaringan saat mengirim pengajuan budget." });
+    } finally {
+      setSubmittingPlan(false);
+    }
+  };
+
+  const handleCancelHold = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!cancelTarget) return;
+    setNotice(null);
+    setCancelling(true);
+    try {
+      const res = await fetch(`/api/budgeting/plans/${cancelTarget.id}/cancel`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cancelReason }),
+      });
+      const json = (await res.json()) as { ok: boolean; error?: string; message?: string };
+      if (!json.ok) {
+        setNotice({ type: "err", text: json.error ?? "Pembatalan gagal." });
+        return;
+      }
+      setCancelTarget(null);
+      setCancelReason("");
+      setNotice({ type: "ok", text: json.message ?? "Budget Hold dilepaskan." });
+      await loadOverview();
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  // Bagian A: Import Cost Center
+  const openImportCostCenterModal = () => {
+    setCcFile(null);
+    setCcPreview(null);
+    setCcRowErrors([]);
+    setCcImportError(null);
+    setImportCcModalOpen(true);
+  };
+
+  const handleCostCenterImport = async (mode: "preview" | "submit") => {
+    if (!ccFile) {
+      setCcImportError("Pilih file template Excel (.xlsx) atau CSV (.csv) terlebih dahulu.");
+      return;
+    }
+    setNotice(null);
+    setCcImportError(null);
+    setCcRowErrors([]);
+    setCcImporting(true);
+    try {
+      const fd = new FormData();
+      fd.set("file", ccFile);
+      fd.set("mode", mode);
+      const res = await fetch("/api/budgeting/cost-centers/import", {
+        method: "POST",
+        body: fd,
+      });
+      const json = (await res.json()) as {
+        ok: boolean;
+        error?: string;
+        message?: string;
+        rowErrors?: ImportRowError[];
+        preview?: CostCenterImportPreviewRow[];
+      };
+      if (!json.ok) {
+        setCcImportError(json.error ?? "Validasi file import gagal.");
+        setCcRowErrors(json.rowErrors ?? []);
+        setCcPreview(null);
+        return;
+      }
+      if (mode === "preview") {
+        setCcPreview(json.preview ?? []);
+        return;
+      }
+      setCcPreview(null);
+      setCcFile(null);
+      setImportCcModalOpen(false);
+      setTab("cost-centers");
+      setNotice({
+        type: "ok",
+        text: json.message ?? "Batch import Cost Center dikirim ke Finance Head.",
+      });
+      await loadOverview();
+    } finally {
+      setCcImporting(false);
+    }
+  };
+
+  // Bagian A2: Tambah Cost Center via Form
+  const openAddCostCenterModal = () => {
+    setAddUnitName("");
+    setAddSubUnits([]);
+    setAddFormError(null);
+    setAddModalOpen(true);
+  };
+
+  const handleSubmitAddCostCenter = async (e: FormEvent) => {
+    e.preventDefault();
+    setAddFormError(null);
+    setNotice(null);
+    setSavingAdd(true);
+    try {
+      const res = await fetch("/api/budgeting/cost-centers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          unitName: addUnitName,
+          subUnits: addSubUnits.map((su) => ({
+            name: su.name,
+            subSubUnits: su.subSubUnits.map((ssu) => ({ name: ssu.name })),
+          })),
+        }),
+      });
+      const json = (await res.json()) as { ok: boolean; error?: string; message?: string };
+      if (!json.ok) {
+        // Isian form tidak hilang saat validasi gagal (Bagian A2 Step 11a)
+        setAddFormError(json.error ?? "Data Cost Center belum valid.");
+        return;
+      }
+      setAddModalOpen(false);
+      setNotice({ type: "ok", text: json.message ?? "Batch Cost Center dikirim untuk approval." });
+      await loadOverview();
+    } catch {
+      setAddFormError("Gangguan jaringan saat mengirim form Cost Center.");
+    } finally {
+      setSavingAdd(false);
+    }
+  };
+
+  // Bagian B: Edit Cost Center
+  const openEditCostCenter = (cc: CostCenter) => {
+    setEditTarget(cc);
+    setEditOwnName(cc.ownName);
+    setEditIsActive(cc.isActive);
+    setEditNotes("");
+    setEditNewSubUnits([]);
+    setEditNewSubSubUnits([]);
+    setEditFormError(null);
+  };
+
+  const handleSaveCostCenterEdit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editTarget) return;
+    setEditFormError(null);
+    setNotice(null);
+    setSavingEdit(true);
+    try {
+      const res = await fetch(`/api/budgeting/cost-centers/${editTarget.id}/edit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          proposedOwnName: editOwnName,
+          proposedIsActive: editIsActive,
+          changeNotes: editNotes,
+          newSubUnits:
+            editTarget.levelType === "UNIT"
+              ? editNewSubUnits.map((su) => ({
+                  name: su.name,
+                  subSubUnits: su.subSubUnits.map((ssu) => ({ name: ssu.name })),
+                }))
+              : [],
+          newSubSubUnits:
+            editTarget.levelType === "SUB_UNIT"
+              ? editNewSubSubUnits.map((ssu) => ({ name: ssu.name }))
+              : [],
+        }),
+      });
+      const json = (await res.json()) as { ok: boolean; error?: string; message?: string };
+      if (!json.ok) {
+        // Isian form tidak hilang (Bagian B Step 17a)
+        setEditFormError(json.error ?? "Pengajuan edit Cost Center gagal.");
+        return;
+      }
+      setEditTarget(null);
+      setNotice({ type: "ok", text: json.message ?? "Dikirim ke Finance Head." });
+      await loadOverview();
+    } catch {
+      setEditFormError("Gangguan jaringan saat mengirim usulan edit.");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  // Bagian C: Import Anggaran (dipicu dari tombol "Import Data Anggaran" pada CC berstatus Aktif)
+  const openImportBudgetModal = (cc: CostCenter) => {
+    setImpTargetCc(cc);
+    setImpFile(null);
+    setImpPreview(null);
+    setImpRowErrors([]);
+    setImpFormError(null);
+  };
+
+  const handleBudgetImport = async (mode: "preview" | "submit") => {
+    if (!impFile) {
+      setImpFormError("Pilih file Excel (.xlsx) atau CSV anggaran terlebih dahulu.");
+      return;
+    }
+    setNotice(null);
+    setImpFormError(null);
+    setImpRowErrors([]);
+    setImpSubmitting(true);
+    try {
+      const fd = new FormData();
+      fd.set("fiscalYear", String(impYear));
+      fd.set("file", impFile);
+      fd.set("mode", mode);
+      const res = await fetch("/api/budgeting/imports", { method: "POST", body: fd });
+      const json = (await res.json()) as {
+        ok: boolean;
+        error?: string;
+        message?: string;
+        rowErrors?: ImportRowError[];
+        preview?: BudgetPreview;
+      };
+      if (!json.ok) {
+        setImpFormError(json.error ?? "Validasi file anggaran gagal.");
+        setImpRowErrors(json.rowErrors ?? []);
+        setImpPreview(null);
+        return;
+      }
+      if (mode === "preview") {
+        setImpPreview(json.preview ?? null);
+        return;
+      }
+      setImpPreview(null);
+      setImpFile(null);
+      setImpTargetCc(null);
+      setTab("imports");
+      setNotice({
+        type: "ok",
+        text: json.message ?? "Import anggaran dikirim untuk approval Finance Head.",
+      });
+      await loadOverview();
+    } finally {
+      setImpSubmitting(false);
+    }
+  };
+
+  const isSuperAdmin = data.userRoles.includes("SUPER_ADMIN");
+  const isFinanceTeam = data.userRoles.includes("FINANCE_TEAM") || isSuperAdmin;
+  const isFinanceHead = data.userRoles.includes("FINANCE_HEAD");
+  const isRequestor = data.userRoles.includes("REQUESTOR") || isSuperAdmin;
+  const canViewFinanceTabs = isFinanceTeam || isFinanceHead;
+  const canViewHoldTab = isRequestor || isFinanceHead;
+
+  const tabs: { id: BudgetingTab; label: string }[] = [
+    ...(canViewFinanceTabs && !isRequestor
+      ? [
+          { id: "cost-centers" as const, label: `Master Cost Center (${data.costCenters.length})` },
+          { id: "imports" as const, label: "Import Data Anggaran" },
+          { id: "monitoring" as const, label: "Monitoring Saldo Anggaran" },
+          ...(canViewHoldTab
+            ? [{ id: "holds" as const, label: `Daftar Budget Hold (${data.budgetPlans.length})` }]
+            : []),
+        ]
+      : [
+          {
+            id: "monitoring" as const,
+            label: isRequestor ? "Monitoring & Ajukan Budget" : "Monitoring Saldo Anggaran",
+          },
+          ...(canViewHoldTab
+            ? [
+                {
+                  id: "holds" as const,
+                  label: isRequestor
+                    ? `Budget Hold & Pembatalan (${data.budgetPlans.length})`
+                    : `Daftar Budget Hold (${data.budgetPlans.length})`,
+                },
+              ]
+            : []),
+          ...(canViewFinanceTabs
+            ? [
+                {
+                  id: "cost-centers" as const,
+                  label: `Master Cost Center (${data.costCenters.length})`,
+                },
+                { id: "imports" as const, label: "Import Data Anggaran" },
+              ]
+            : []),
+        ]),
+  ];
+
+  const activeTab: BudgetingTab =
+    tab && tabs.some((t) => t.id === tab) ? tab : (tabs[0]?.id ?? "monitoring");
+
+  const handleAdminDelete = async (
+    entityType: "COST_CENTER" | "COST_CENTER_BATCH" | "BUDGET_PLAN" | "BUDGET_IMPORT_BATCH",
+    id: string,
+    label: string,
+  ) => {
+    if (!window.confirm(`Hapus ${label}? Tindakan ini dicatat di Audit Trail.`)) return;
+    setNotice(null);
+    const res = await fetch("/api/admin/records", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ entityType, id }),
+    });
+    const json = (await res.json()) as { ok: boolean; error?: string; message?: string };
+    if (!res.ok || !json.ok) {
+      setNotice({ type: "err", text: json.error ?? "Gagal menghapus data." });
+      return;
+    }
+    setNotice({ type: "ok", text: json.message ?? "Data berhasil dihapus." });
+    await loadOverview();
+  };
+
+  // Track used codes for live hierarchical preview in Modal A2
+  const addPreviewUsedCodes = new Set(data.costCenters.map((c) => c.code.toUpperCase()));
+  addPreviewUsedCodes.add(data.meta.nextCostCenterCode.toUpperCase());
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-5">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-ink">
+            Repository Budgeting
+          </h1>
+          <p className="mt-1 text-sm text-ink-secondary">
+            Pengelolaan Master Cost Center berjenjang (Unit / Sub-unit / Sub sub-unit, kode otomatis, approval Finance Head), Import Anggaran, dan Budget Hold real-time.
+          </p>
+        </div>
+        {isFinanceTeam && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={openImportCostCenterModal}
+              className="inline-flex h-9 items-center gap-1.5 rounded-[6px] border border-brand bg-brand-subtle px-3.5 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg"
+            >
+              <UploadSimple size={15} weight="bold" aria-hidden="true" />
+              <span>Import Cost Center</span>
+            </button>
+            <button
+              type="button"
+              onClick={openAddCostCenterModal}
+              className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-brand px-3.5 text-xs font-semibold text-brand-fg hover:bg-brand-hover"
+            >
+              <Plus size={15} weight="bold" aria-hidden="true" />
+              <span>Tambah Cost Center</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {notice && (
+        <div
+          role={notice.type === "err" ? "alert" : "status"}
+          className={
+            notice.type === "err"
+              ? "flex items-center gap-2 rounded-[6px] border border-danger/40 bg-danger-bg px-4 py-3 text-sm text-danger"
+              : "flex items-center gap-2 rounded-[6px] border border-success/40 bg-success-bg px-4 py-3 text-sm text-success"
+          }
+        >
+          {notice.type === "err" ? (
+            <WarningCircle size={18} weight="fill" aria-hidden="true" />
+          ) : (
+            <CheckCircle size={18} weight="fill" aria-hidden="true" />
+          )}
+          <span>{notice.text}</span>
+        </div>
+      )}
+
+      <div role="tablist" aria-label="Menu Repository Budgeting" className="tab-strip">
+        {tabs.map((t) => {
+          const active = activeTab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setTab(t.id)}
+              className="tab-btn"
+            >
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* TAB 1: MONITORING & AJUKAN PENGGUNAAN BUDGET (BAGIAN D) */}
+      {activeTab === "monitoring" && (
+        <div className="space-y-6">
+          {usableCostCenters.length === 0 ? (
+            isFinanceTeam ? (
+              <section className="surface-card overflow-hidden">
+                <div className="border-b border-border bg-subtle/60 px-6 py-5">
+                  <h2 className="text-lg font-semibold text-ink">
+                    Mulai Pengaturan Anggaran Cost Center
+                  </h2>
+                  <p className="mt-1 max-w-2xl text-sm text-ink-secondary">
+                    Belum ada Cost Center berstatus Aktif yang tersedia untuk pengajuan budget. Ikuti alur di bawah ini untuk mengaktifkan Master Cost Center dan Data Anggaran.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 gap-4 p-6 md:grid-cols-3">
+                  <div className="rounded-[10px] border border-border bg-subtle/40 p-4">
+                    <span className="inline-flex h-7 w-7 items-center justify-center rounded-[7px] bg-brand-subtle font-mono text-xs font-semibold text-brand">
+                      01
+                    </span>
+                    <h3 className="mt-3 text-sm font-semibold text-ink">Tambah / Import Cost Center</h3>
+                    <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
+                      Tambahkan Cost Center (Unit / Sub-unit / Sub sub-unit) via Form atau Import CSV/Excel. Kode CC dibuat otomatis oleh sistem dan dikirim ke Finance Head.
+                    </p>
+                    <div className="mt-4 flex flex-col gap-2">
+                      <button
+                        type="button"
+                        onClick={openImportCostCenterModal}
+                        className="btn-primary h-9 w-full px-3 text-xs"
+                      >
+                        Import Cost Center
+                      </button>
+                      <button
+                        type="button"
+                        onClick={openAddCostCenterModal}
+                        className="btn-secondary h-9 w-full px-3 text-xs"
+                      >
+                        Tambah Cost Center via Form
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="rounded-[10px] border border-border bg-subtle/40 p-4">
+                    <span className="inline-flex h-7 w-7 items-center justify-center rounded-[7px] bg-brand-subtle font-mono text-xs font-semibold text-brand">
+                      02
+                    </span>
+                    <h3 className="mt-3 text-sm font-semibold text-ink">Approval Finance Head</h3>
+                    <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
+                      Satu kali submit = satu batch = satu approval Finance Head. Cost Center baru dapat dipakai setelah berstatus Aktif.
+                    </p>
+                    {isSuperAdmin && (
+                      <a
+                        href="/approvals"
+                        className="btn-secondary mt-4 h-9 w-full px-3 text-xs"
+                      >
+                        Buka List Approval
+                      </a>
+                    )}
+                  </div>
+
+                  <div className="rounded-[10px] border border-border bg-subtle/40 p-4">
+                    <span className="inline-flex h-7 w-7 items-center justify-center rounded-[7px] bg-brand-subtle font-mono text-xs font-semibold text-brand">
+                      03
+                    </span>
+                    <h3 className="mt-3 text-sm font-semibold text-ink">Import &amp; Aktivasi Anggaran</h3>
+                    <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
+                      Unggah alokasi CapEx/OpEx tahunan untuk Cost Center Aktif, lalu setujui di List Approval agar siap digunakan untuk Budget Hold.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setTab("imports")}
+                      className="btn-secondary mt-4 h-9 w-full px-3 text-xs"
+                    >
+                      Buka Import Anggaran
+                    </button>
+                  </div>
+                </div>
+              </section>
+            ) : (
+              <section className="surface-card p-6 text-center">
+                <h2 className="text-base font-semibold text-ink">
+                  Belum Ada Cost Center Aktif Tersedia
+                </h2>
+                <p className="mx-auto mt-1 max-w-xl text-sm text-ink-secondary">
+                  Saat ini belum ada Cost Center berstatus Aktif (tanpa usulan penonaktifan) untuk pengajuan anggaran. Hubungi Tim Finance untuk menyiapkan Master Cost Center dan Data Anggaran.
+                </p>
+              </section>
+            )
+          ) : (
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+              {/* Kiri: Ringkasan Ledger Anggaran + Histori Mutasi */}
+              <div className={isRequestor ? "space-y-6 lg:col-span-7" : "space-y-6 lg:col-span-12"}>
+                <section className="surface-card p-5">
+                  <div className="border-b border-border pb-3">
+                    <h2 className="text-base font-semibold text-ink">Ringkasan Anggaran Cost Center</h2>
+                    <p className="text-xs text-ink-muted">
+                      Hanya menampilkan Cost Center berstatus Aktif tanpa usulan penonaktifan. Sisa Anggaran dihitung terpisah untuk CapEx dan OpEx.
+                    </p>
+                  </div>
+
+                  {/* Bar Filter Cost Center & Tahun */}
+                  <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-12">
+                    <div className="sm:col-span-8">
+                      <label htmlFor="mon-cc" className="field-label">Cost Center Aktif</label>
+                      <select
+                        id="mon-cc"
+                        value={selectedCcId}
+                        onChange={(e) => setSelectedCcId(e.target.value)}
+                        className="field-control-sm"
+                      >
+                        {usableCostCenters.map((cc) => (
+                          <option key={cc.id} value={cc.id}>
+                            {cc.code} — {cc.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="sm:col-span-4">
+                      <label htmlFor="mon-year" className="field-label">Tahun Fiskal</label>
+                      <input
+                        id="mon-year"
+                        type="number"
+                        value={selectedYear}
+                        onChange={(e) => setSelectedYear(Number(e.target.value))}
+                        className="field-control-sm font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Pilihan CapEx / OpEx beserta Sisa Anggaran masing-masing (Bagian D Step 31) */}
+                  <div className="mt-3 grid grid-cols-2 gap-3" role="radiogroup" aria-label="Pilih Jenis Anggaran">
+                    {(["OPEX", "CAPEX"] as const).map((bType) => {
+                      const active = selectedType === bType;
+                      const rem = bType === "OPEX" ? opexRemaining : capexRemaining;
+                      return (
+                        <button
+                          key={bType}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => setSelectedType(bType)}
+                          className={`rounded-[6px] border px-3.5 py-2.5 text-left transition-colors ${
+                            active
+                              ? "border-brand bg-brand-subtle/70 ring-1 ring-brand/30"
+                              : "border-border bg-subtle/40 hover:bg-subtle"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-mono text-xs font-semibold text-ink">{bType}</span>
+                            {active && (
+                              <span className="rounded-[4px] bg-brand px-1.5 py-0.5 text-[10px] font-semibold text-brand-fg">
+                                Dipilih
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-1 text-[11px] text-ink-muted">Sisa Anggaran</p>
+                          <p
+                            className={`font-mono text-sm font-semibold tabular-nums-strict ${
+                              rem === null ? "text-ink-muted" : rem > 0 ? "text-success" : "text-danger"
+                            }`}
+                          >
+                            {rem === null ? "Belum diaktifkan" : formatIDR(rem)}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {!matchingAlloc ? (
+                    <p className="py-6 text-sm text-ink-secondary">
+                      Anggaran {selectedType} tahun {selectedYear} untuk Cost Center ini belum diaktifkan. Silakan import anggaran dan setujui di List Approval.
+                    </p>
+                  ) : (
+                    <div className="mt-4 space-y-4">
+                      <BudgetUtilizationMeter
+                        label={`Utilisasi Alokasi ${selectedType} ${selectedYear}`}
+                        limitAmount={allocatedAmt}
+                        baseUsedAmount={realizedAmt}
+                        heldAmount={heldAmt}
+                        incomingAmount={estNumber > 0 ? estNumber : 0}
+                        baseLabel="Realisasi"
+                        heldLabel="Budget Hold Aktif"
+                        incomingLabel="Simulasi Pengajuan Baru"
+                        limitLabel="Alokasi"
+                      />
+                      <dl className="ledger-rule divide-y divide-border text-sm">
+                        <div className="flex items-center justify-between py-2.5">
+                          <dt className="text-ink-secondary">Anggaran Tahunan</dt>
+                          <dd className="tabular-nums-strict font-mono font-medium text-ink">{formatIDR(annualAmt)}</dd>
+                        </div>
+                        <div className="flex items-center justify-between py-2.5">
+                          <dt className="text-ink-secondary">Alokasi Anggaran</dt>
+                          <dd className="tabular-nums-strict font-mono font-medium text-ink">{formatIDR(allocatedAmt)}</dd>
+                        </div>
+                        <div className="flex items-center justify-between py-2.5">
+                          <dt className="text-ink-secondary">Realisasi</dt>
+                          <dd className="tabular-nums-strict font-mono text-ink-secondary">{formatIDR(realizedAmt)}</dd>
+                        </div>
+                        <div className="flex items-center justify-between py-2.5">
+                          <dt className="text-ink-secondary">Total Budget Hold Aktif</dt>
+                          <dd className="tabular-nums-strict font-mono font-medium text-warning">{formatIDR(heldAmt)}</dd>
+                        </div>
+                        <div className="flex items-center justify-between bg-subtle/60 px-2 py-3">
+                          <dt className="font-semibold text-ink">Sisa Anggaran (Alokasi − Realisasi − Hold)</dt>
+                          <dd className="tabular-nums-strict font-mono text-lg font-semibold text-success">
+                            {formatIDR(remainingAmt)}
+                          </dd>
+                        </div>
+                      </dl>
+                    </div>
+                  )}
+                </section>
+
+                <section className="rounded-[6px] border border-border bg-panel">
+                  <div className="border-b border-border px-5 py-3.5">
+                    <h2 className="text-sm font-semibold text-ink">Histori Mutasi Penggunaan Anggaran</h2>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[540px] border-collapse text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                          <th className="px-4 py-2.5">Waktu</th>
+                          <th className="px-4 py-2.5">Cost Center / Mutasi</th>
+                          <th className="px-4 py-2.5 text-right">Delta</th>
+                          <th className="px-4 py-2.5 text-right">Saldo Setelah</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {data.budgetLedgerHistories.length === 0 ? (
+                          <tr>
+                            <td colSpan={4} className="px-4 py-8 text-center text-ink-secondary">
+                              Belum ada histori mutasi anggaran.
+                            </td>
+                          </tr>
+                        ) : (
+                          data.budgetLedgerHistories.slice(0, 12).map((row) => (
+                            <tr key={row.id}>
+                              <td className="px-4 py-2.5 font-mono text-ink-muted whitespace-nowrap">
+                                {formatDateTimeID(row.createdAt)}
+                              </td>
+                              <td className="px-4 py-2.5">
+                                <span className="font-mono font-semibold text-brand">
+                                  {row.costCenterCode} ({row.budgetType} · {row.movementType})
+                                </span>
+                                <p className="text-ink-secondary">{row.notes}</p>
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-mono tabular-nums-strict whitespace-nowrap">
+                                <span className={row.amountDelta < 0 ? "text-warning" : "text-success"}>
+                                  {row.amountDelta >= 0 ? `+${formatIDR(row.amountDelta)}` : formatIDR(row.amountDelta)}
+                                </span>
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-mono font-semibold text-ink tabular-nums-strict whitespace-nowrap">
+                                {formatIDR(row.balanceAfter)}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              </div>
+
+              {/* Kanan: Form Ajukan Penggunaan Budget (Khusus Requestor / Super Admin) */}
+              {isRequestor && (
+              <section className="surface-card h-fit border-t-[3px] border-t-brand p-5 lg:col-span-5">
+                <div className="flex items-start justify-between gap-2 border-b border-border pb-3">
+                  <div>
+                    <h2 className="text-base font-semibold text-ink">Ajukan Penggunaan Budget</h2>
+                    <p className="mt-0.5 text-xs text-ink-secondary">
+                      Tanpa approval: budget langsung di-hold saat disimpan. Nominal melebihi Sisa Anggaran = hard block.
+                    </p>
+                  </div>
+                  <span className="page-eyebrow shrink-0">{selectedType} {selectedYear}</span>
+                </div>
+                <form onSubmit={handleSubmitPlan} className="mt-4 space-y-4">
+                  <div>
+                    <label htmlFor="bp-title" className="field-label">
+                      Judul Rencana Belanja <span className="text-danger">*</span>
+                    </label>
+                    <input
+                      id="bp-title"
+                      type="text"
+                      required
+                      value={planTitle}
+                      onChange={(e) => setPlanTitle(e.target.value)}
+                      placeholder="Contoh: Pengadaan Perangkat Jaringan Q1"
+                      className="field-control placeholder:text-ink-muted"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="bp-est" className="field-label">
+                      Estimasi Nominal (Rp) <span className="text-danger">*</span>
+                    </label>
+                    <input
+                      id="bp-est"
+                      type="number"
+                      min={1}
+                      required
+                      value={planEstimate}
+                      onChange={(e) => setPlanEstimate(e.target.value)}
+                      placeholder="Masukkan nominal tanpa titik"
+                      className="field-control font-mono placeholder:font-sans placeholder:text-ink-muted"
+                    />
+                    {estNumber > 0 && (
+                      <p className="field-hint font-mono text-brand">
+                        Terbaca: {formatIDR(estNumber)}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3.5">
+                    <div>
+                      <label htmlFor="bp-q" className="field-label">Kuartal Rencana</label>
+                      <select
+                        id="bp-q"
+                        value={planQuarter}
+                        onChange={(e) => setPlanQuarter(e.target.value as "Q1" | "Q2" | "Q3" | "Q4")}
+                        className="field-control"
+                      >
+                        <option value="Q1">Q1</option>
+                        <option value="Q2">Q2</option>
+                        <option value="Q3">Q3</option>
+                        <option value="Q4">Q4</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="bp-y" className="field-label">Tahun</label>
+                      <input
+                        id="bp-y"
+                        type="number"
+                        value={selectedYear}
+                        readOnly
+                        className="field-control border-border bg-subtle font-mono text-ink-secondary"
+                      />
+                    </div>
+                  </div>
+
+                  <div
+                    className={
+                      isHardBlocked
+                        ? "rounded-[4px] border border-danger/50 bg-danger-bg p-3 text-xs text-danger"
+                        : "rounded-[4px] border border-success/40 bg-success-bg p-3 text-xs text-success"
+                    }
+                  >
+                    <div className="flex justify-between font-semibold">
+                      <span>Sisa Anggaran ({selectedType}):</span>
+                      <span className="font-mono">{formatIDR(remainingAmt)}</span>
+                    </div>
+                    {estNumber > remainingAmt && matchingAlloc && (
+                      <p className="mt-1 font-semibold">
+                        HARD BLOCK: Estimasi nominal melebihi Sisa Anggaran sebesar{" "}
+                        {formatIDR(estNumber - remainingAmt)}. Pengajuan tidak dapat disimpan.
+                      </p>
+                    )}
+                    {!matchingAlloc && (
+                      <p className="mt-1 font-semibold">
+                        Anggaran belum tersedia atau belum disetujui Finance Head.
+                      </p>
+                    )}
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={submittingPlan || !matchingAlloc || (estNumber > 0 && estNumber > remainingAmt)}
+                    className="h-10 w-full rounded-[6px] bg-brand px-4 text-sm font-semibold text-brand-fg hover:bg-brand-hover disabled:opacity-50"
+                  >
+                    {submittingPlan ? "Memproses Budget Hold..." : "Submit Pengajuan Budget"}
+                  </button>
+                </form>
+              </section>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 2: DAFTAR BUDGET HOLD & PEMBATALAN (BAGIAN E) */}
+      {activeTab === "holds" && (
+        <section className="rounded-[6px] border border-border bg-panel">
+          <div className="border-b border-border px-5 py-3.5">
+            <h2 className="text-base font-semibold text-ink">Daftar Pengajuan Budget Hold</h2>
+            <p className="text-xs text-ink-secondary">
+              Tanpa approval: pengajuan berstatus &quot;Dalam Pengajuan Budget&quot; dapat dibatalkan untuk melepaskan Budget Hold ke Sisa Anggaran jenis yang sama (CapEx / OpEx).
+            </p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-b border-border bg-subtle text-xs font-semibold text-ink-secondary">
+                  <th className="px-4 py-2.5">Kode</th>
+                  <th className="px-4 py-2.5">Judul Rencana Belanja</th>
+                  <th className="px-4 py-2.5">Cost Center / Jenis / Periode</th>
+                  <th className="px-4 py-2.5 text-right">Nominal Hold</th>
+                  <th className="px-4 py-2.5">Status</th>
+                  <th className="px-4 py-2.5 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {data.budgetPlans.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-10 text-center text-sm text-ink-secondary">
+                      Belum ada pengajuan Budget Hold. Ajukan penggunaan budget pada tab Monitoring &amp; Ajukan Budget.
+                    </td>
+                  </tr>
+                ) : (
+                  data.budgetPlans.map((plan) => {
+                    const cc = ccMap.get(plan.costCenterId);
+                    return (
+                      <tr key={plan.id}>
+                        <td className="px-4 py-3 font-mono text-xs font-semibold text-brand">
+                          {plan.planCode}
+                        </td>
+                        <td className="px-4 py-3">
+                          <p className="font-medium text-ink">{plan.title}</p>
+                          {plan.cancelReason && (
+                            <p className="mt-0.5 text-xs text-danger">Alasan batal: {plan.cancelReason}</p>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-xs text-ink-secondary">
+                          <span className="font-mono font-semibold text-ink">{cc?.code ?? "-"}</span>{" "}
+                          {cc ? `(${cc.name})` : ""} ·{" "}
+                          <span className="font-mono font-semibold text-brand">{plan.budgetType}</span> ·{" "}
+                          {plan.plannedQuarter} {plan.plannedYear}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono font-semibold text-ink tabular-nums-strict whitespace-nowrap">
+                          {formatIDR(plan.estimatedAmount)}
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          <span
+                            className={
+                              plan.status === "HOLD_BUDGET_SUBMITTED"
+                                ? "inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 text-xs font-semibold text-warning"
+                                : plan.status === "CANCELLED"
+                                  ? "inline-flex rounded-[4px] bg-danger-bg px-2 py-0.5 text-xs font-semibold text-danger"
+                                  : "inline-flex rounded-[4px] bg-success-bg px-2 py-0.5 text-xs font-semibold text-success"
+                            }
+                          >
+                            {plan.status === "HOLD_BUDGET_SUBMITTED"
+                              ? "Dalam Pengajuan Budget"
+                              : plan.status === "CANCELLED"
+                                ? "Dibatalkan"
+                                : plan.status}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-3">
+                            {isRequestor && plan.status === "HOLD_BUDGET_SUBMITTED" ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCancelTarget(plan);
+                                  setCancelReason("");
+                                }}
+                                className="text-xs font-semibold text-danger hover:underline"
+                              >
+                                Batalkan Pengajuan
+                              </button>
+                            ) : !isSuperAdmin ? (
+                              <span className="text-xs text-ink-muted">-</span>
+                            ) : null}
+                            {isSuperAdmin && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleAdminDelete("BUDGET_PLAN", plan.id, `Pengajuan ${plan.planCode}`)
+                                }
+                                className="text-xs font-semibold text-danger hover:underline"
+                              >
+                                Hapus
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* TAB 3: MASTER COST CENTER (BAGIAN A, A2, B) */}
+      {activeTab === "cost-centers" && (
+        <div className="space-y-6">
+          {/* Daftar Master Cost Center (Desain Folder-Tree Hierarki) */}
+          {(() => {
+            const childrenByParent = new Map<string, CostCenter[]>();
+            const rootCostCenters: CostCenter[] = [];
+
+            for (const cc of data.costCenters) {
+              if (cc.parentCostCenterId && ccMap.has(cc.parentCostCenterId)) {
+                const list = childrenByParent.get(cc.parentCostCenterId) ?? [];
+                list.push(cc);
+                childrenByParent.set(cc.parentCostCenterId, list);
+              } else {
+                rootCostCenters.push(cc);
+              }
+            }
+
+            const expandableIds = data.costCenters
+              .filter((cc) => (childrenByParent.get(cc.id)?.length ?? 0) > 0)
+              .map((cc) => cc.id);
+            const allExpanded =
+              expandableIds.length > 0 && expandableIds.every((id) => expandedCcIds.has(id));
+
+            const toggleExpand = (id: string) => {
+              setExpandedCcIds((prev) => {
+                const next = new Set(prev);
+                if (next.has(id)) {
+                  next.delete(id);
+                } else {
+                  next.add(id);
+                }
+                return next;
+              });
+            };
+
+            const toggleExpandAll = () => {
+              if (allExpanded) {
+                setExpandedCcIds(new Set());
+              } else {
+                setExpandedCcIds(new Set(expandableIds));
+              }
+            };
+
+            const renderTreeNode = (cc: CostCenter, depth: number): ReactNode => {
+              const children = childrenByParent.get(cc.id) ?? [];
+              const hasChildren = children.length > 0;
+              const isExpanded = expandedCcIds.has(cc.id);
+              const hasPendingEdit = pendingEditSet.has(cc.id);
+              const hasPendingAncestor = pendingAncestorEditSet.has(cc.id);
+              const hasPendingDeact = pendingDeactSet.has(cc.id);
+              const editDisabled =
+                cc.approvalStatus !== "ACTIVE" || hasPendingEdit || hasPendingAncestor;
+
+              const childLabel =
+                cc.levelType === "UNIT"
+                  ? `${children.length} sub-unit`
+                  : `${children.length} sub sub-unit`;
+
+              return (
+                <div key={cc.id} className={depth > 0 ? "mt-1.5" : ""}>
+                  <div
+                    role={hasChildren ? "button" : undefined}
+                    tabIndex={hasChildren ? 0 : undefined}
+                    aria-expanded={hasChildren ? isExpanded : undefined}
+                    onClick={hasChildren ? () => toggleExpand(cc.id) : undefined}
+                    onKeyDown={
+                      hasChildren
+                        ? (e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              toggleExpand(cc.id);
+                            }
+                          }
+                        : undefined
+                    }
+                    className={`flex flex-wrap items-center justify-between gap-3 rounded-[8px] border px-3.5 py-2.5 transition-colors duration-150 ${
+                      depth === 0
+                        ? "border-border bg-panel"
+                        : depth === 1
+                          ? "border-border/80 bg-subtle/40"
+                          : "border-border/70 bg-panel"
+                    } ${hasChildren ? "cursor-pointer hover:border-brand/40 hover:bg-subtle/70" : ""}`}
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center text-ink-muted">
+                        {hasChildren ? (
+                          isExpanded ? (
+                            <CaretDown size={14} weight="bold" aria-hidden="true" />
+                          ) : (
+                            <CaretRight size={14} weight="bold" aria-hidden="true" />
+                          )
+                        ) : (
+                          <span className="h-1.5 w-1.5 rounded-full bg-border-strong" aria-hidden="true" />
+                        )}
+                      </span>
+
+                      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] bg-brand-subtle text-brand">
+                        {cc.levelType === "SUB_SUB_UNIT" ? (
+                          <FileText size={17} weight="duotone" aria-hidden="true" />
+                        ) : isExpanded && hasChildren ? (
+                          <FolderOpen size={18} weight="duotone" aria-hidden="true" />
+                        ) : (
+                          <Folder size={18} weight="duotone" aria-hidden="true" />
+                        )}
+                      </span>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-[4px] border border-border bg-subtle px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink">
+                            {cc.code}
+                          </span>
+                          <span className="truncate text-sm font-semibold text-ink">
+                            {cc.ownName}
+                          </span>
+                          <span className="rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+                            {LEVEL_BADGE[cc.levelType]}
+                          </span>
+                          {hasChildren && (
+                            <span className="rounded-full bg-brand-subtle px-2 py-0.5 font-mono text-[10px] font-semibold text-brand">
+                              {childLabel}
+                            </span>
+                          )}
+                        </div>
+                        {depth > 0 && (
+                          <p className="mt-0.5 truncate text-[11px] text-ink-muted">
+                            {cc.name}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div
+                      className="flex flex-wrap items-center gap-3"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div>
+                        {cc.approvalStatus === "PENDING_APPROVAL" ? (
+                          <span className="inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 text-xs font-semibold text-warning">
+                            Menunggu Approval
+                          </span>
+                        ) : cc.approvalStatus === "REJECTED" ? (
+                          <span className="inline-flex rounded-[4px] bg-danger-bg px-2 py-0.5 text-xs font-semibold text-danger">
+                            Rejected
+                          </span>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={
+                                cc.isActive
+                                  ? "inline-flex rounded-[4px] bg-success-bg px-2 py-0.5 text-xs font-semibold text-success"
+                                  : "inline-flex rounded-[4px] bg-danger-bg px-2 py-0.5 text-xs font-semibold text-danger"
+                              }
+                            >
+                              {cc.isActive ? "Aktif" : "Nonaktif"}
+                            </span>
+                            {hasPendingEdit && (
+                              <span className="inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 text-xs font-semibold text-warning">
+                                Menunggu Approval Edit
+                              </span>
+                            )}
+                            {!hasPendingEdit && hasPendingDeact && (
+                              <span className="inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 text-[11px] font-semibold text-warning">
+                                Induk Diusulkan Nonaktif
+                              </span>
+                            )}
+                            {!hasPendingEdit && !hasPendingDeact && hasPendingAncestor && (
+                              <span className="inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 text-[11px] font-semibold text-warning">
+                                Menunggu Approval Induk
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="inline-flex items-center gap-3">
+                        {isFinanceTeam && (
+                          <button
+                            type="button"
+                            disabled={editDisabled}
+                            title={
+                              editDisabled
+                                ? "Edit tidak aktif saat Cost Center berstatus Menunggu Approval atau Rejected."
+                                : "Edit Cost Center & tambah turunan"
+                            }
+                            onClick={() => openEditCostCenter(cc)}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            <PencilSimple size={14} aria-hidden="true" />
+                            <span>Edit</span>
+                          </button>
+                        )}
+                        {isSuperAdmin && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleAdminDelete(
+                                "COST_CENTER",
+                                cc.id,
+                                `Cost Center ${cc.code} (${cc.name}) beserta turunannya`,
+                              )
+                            }
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-danger hover:underline"
+                          >
+                            <Trash size={14} aria-hidden="true" />
+                            <span>Hapus</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {hasChildren && isExpanded && (
+                    <div className="mt-1.5 ml-5 border-l-2 border-border pl-4 space-y-1.5">
+                      {children.map((child) => renderTreeNode(child, depth + 1))}
+                    </div>
+                  )}
+                </div>
+              );
+            };
+
+            return (
+              <section className="rounded-[6px] border border-border bg-panel">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
+                  <div>
+                    <h2 className="text-sm font-semibold text-ink">
+                      Daftar Master Cost Center
+                    </h2>
+                    <p className="text-xs text-ink-secondary">
+                      Klik folder Unit atau Sub-unit untuk membuka turunannya. Penambahan (Import/Form) &amp; Edit memerlukan approval Finance Head.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {expandableIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={toggleExpandAll}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
+                      >
+                        {allExpanded ? (
+                          <CaretDown size={13} weight="bold" aria-hidden="true" />
+                        ) : (
+                          <CaretRight size={13} weight="bold" aria-hidden="true" />
+                        )}
+                        <span>{allExpanded ? "Tutup Semua" : "Buka Semua"}</span>
+                      </button>
+                    )}
+                    {isFinanceTeam && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={openImportCostCenterModal}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-brand bg-brand-subtle px-3 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg"
+                        >
+                          <UploadSimple size={14} weight="bold" aria-hidden="true" />
+                          <span>Import Cost Center</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={openAddCostCenterModal}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-brand px-3 text-xs font-semibold text-brand-fg hover:bg-brand-hover"
+                        >
+                          <Plus size={14} weight="bold" aria-hidden="true" />
+                          <span>Tambah Cost Center</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                <div className="p-4">
+                  {rootCostCenters.length === 0 ? (
+                    <div className="rounded-[8px] border border-dashed border-border bg-subtle/30 px-4 py-10 text-center text-sm text-ink-secondary">
+                      Belum ada data Master Cost Center. Klik &quot;Tambah Cost Center&quot; atau lakukan Import CSV/Excel di atas.
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {rootCostCenters.map((rootCc) => renderTreeNode(rootCc, 0))}
+                    </div>
+                  )}
+                </div>
+              </section>
+            );
+          })()}
+
+          {/* Riwayat Batch Pengajuan Cost Center */}
+          {data.costCenterBatches.length > 0 && (
+            <section className="rounded-[6px] border border-border bg-panel">
+              <div className="border-b border-border px-5 py-3.5">
+                <h2 className="text-sm font-semibold text-ink">
+                  Riwayat Batch Pengajuan Cost Center (Approval Finance Head)
+                </h2>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                      <th className="px-4 py-2.5">Batch</th>
+                      <th className="px-4 py-2.5">Jenis Pengajuan</th>
+                      <th className="px-4 py-2.5">Ringkasan</th>
+                      <th className="px-4 py-2.5">Status</th>
+                      {isSuperAdmin && <th className="px-4 py-2.5 text-right">Aksi</th>}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {data.costCenterBatches.map((b) => (
+                      <tr key={b.id}>
+                        <td className="px-4 py-2.5 font-mono font-semibold text-brand whitespace-nowrap">
+                          {b.batchCode}
+                        </td>
+                        <td className="px-4 py-2.5 text-ink">
+                          {b.batchType === "IMPORT_NEW"
+                            ? `Import CSV/Excel (${b.sourceFileName ?? "-"})`
+                            : b.batchType === "FORM_NEW"
+                              ? "Tambah CC via Form"
+                              : "Edit CC & Turunan"}
+                        </td>
+                        <td className="px-4 py-2.5 text-ink-secondary">
+                          {b.editProposal
+                            ? `${b.editProposal.previousFullName} → ${b.editProposal.proposedFullName} (${b.editProposal.proposedIsActive ? "Aktif" : "Nonaktif"})${b.createdCostCenterIds.length > 0 ? ` + ${b.createdCostCenterIds.length} CC baru` : ""}`
+                            : `${b.createdCostCenterIds.length} Cost Center baru`}
+                          {b.decisionNotes && b.status === "REJECTED" && (
+                            <p className="mt-0.5 text-danger">Alasan reject: {b.decisionNotes}</p>
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5 whitespace-nowrap">
+                          <span
+                            className={
+                              b.status === "APPROVED"
+                                ? "inline-flex rounded-[4px] bg-success-bg px-2 py-0.5 font-semibold text-success"
+                                : b.status === "REJECTED"
+                                  ? "inline-flex rounded-[4px] bg-danger-bg px-2 py-0.5 font-semibold text-danger"
+                                  : "inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 font-semibold text-warning"
+                            }
+                          >
+                            {b.status === "PENDING_APPROVAL"
+                              ? "Menunggu Approval"
+                              : b.status === "APPROVED"
+                                ? "Aktif (Disetujui)"
+                                : "Rejected"}
+                          </span>
+                        </td>
+                        {isSuperAdmin && (
+                          <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleAdminDelete("COST_CENTER_BATCH", b.id, `Batch ${b.batchCode}`)
+                              }
+                              className="text-xs font-semibold text-danger hover:underline"
+                            >
+                              Hapus
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+
+      {/* TAB 4: IMPORT DATA ANGGARAN (BAGIAN C — FSD Step 19: klik "Import Data Anggaran" pada CC berstatus Aktif) */}
+      {activeTab === "imports" && (
+        <div className="space-y-6">
+          {/* Daftar Cost Center (Aktif & Belum Aktif) dengan tombol "Import Data Anggaran" khusus CC Aktif */}
+          {(() => {
+            const activeCcs = data.costCenters.filter(
+              (c) => c.approvalStatus === "ACTIVE" && c.isActive,
+            );
+            const inactiveCcs = data.costCenters.filter(
+              (c) => !(c.approvalStatus === "ACTIVE" && c.isActive),
+            );
+            const filteredCcs =
+              impCcFilter === "ACTIVE"
+                ? activeCcs
+                : impCcFilter === "INACTIVE"
+                  ? inactiveCcs
+                  : data.costCenters;
+
+            return (
+              <section className="rounded-[6px] border border-border bg-panel">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
+                  <div>
+                    <h2 className="text-base font-semibold text-ink">
+                      Pilih Cost Center Aktif untuk Import Data Anggaran
+                    </h2>
+                    <p className="text-xs text-ink-secondary">
+                      Klik tombol <strong className="text-ink">&quot;Import Data Anggaran&quot;</strong> pada Cost Center berstatus{" "}
+                      <strong className="text-success">Aktif</strong> untuk membuka form import dan unduh template Excel/CSV (termasuk kolom CapEx/OpEx).
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setImpCcFilter("ALL")}
+                      className={`h-7 rounded-[5px] border px-2.5 font-semibold ${
+                        impCcFilter === "ALL"
+                          ? "border-brand bg-brand-subtle text-brand"
+                          : "border-border bg-panel text-ink-secondary hover:bg-subtle"
+                      }`}
+                    >
+                      Semua ({data.costCenters.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImpCcFilter("ACTIVE")}
+                      className={`h-7 rounded-[5px] border px-2.5 font-semibold ${
+                        impCcFilter === "ACTIVE"
+                          ? "border-success bg-success-bg text-success"
+                          : "border-border bg-panel text-ink-secondary hover:bg-subtle"
+                      }`}
+                    >
+                      Aktif ({activeCcs.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImpCcFilter("INACTIVE")}
+                      className={`h-7 rounded-[5px] border px-2.5 font-semibold ${
+                        impCcFilter === "INACTIVE"
+                          ? "border-warning bg-warning-bg text-warning"
+                          : "border-border bg-panel text-ink-secondary hover:bg-subtle"
+                      }`}
+                    >
+                      Belum Aktif ({inactiveCcs.length})
+                    </button>
+                  </div>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[680px] border-collapse text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                        <th className="px-4 py-2.5">Kode CC</th>
+                        <th className="px-4 py-2.5">Nama (Path Penuh)</th>
+                        <th className="px-4 py-2.5">Level</th>
+                        <th className="px-4 py-2.5">Status Cost Center</th>
+                        <th className="px-4 py-2.5 text-right">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {filteredCcs.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="px-4 py-8 text-center text-ink-secondary">
+                            Tidak ada Cost Center pada filter ini.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredCcs.map((cc) => {
+                          const isReady = cc.approvalStatus === "ACTIVE" && cc.isActive;
+                          return (
+                            <tr key={cc.id}>
+                              <td className="px-4 py-2.5 font-mono font-semibold text-ink whitespace-nowrap">
+                                {cc.code}
+                              </td>
+                              <td className="px-4 py-2.5 font-medium text-ink">{cc.name}</td>
+                              <td className="px-4 py-2.5 text-ink-secondary whitespace-nowrap">
+                                {LEVEL_BADGE[cc.levelType]}
+                              </td>
+                              <td className="px-4 py-2.5 whitespace-nowrap">
+                                {cc.approvalStatus === "PENDING_APPROVAL" ? (
+                                  <span className="inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 font-semibold text-warning">
+                                    Menunggu Approval
+                                  </span>
+                                ) : cc.approvalStatus === "REJECTED" ? (
+                                  <span className="inline-flex rounded-[4px] bg-danger-bg px-2 py-0.5 font-semibold text-danger">
+                                    Rejected
+                                  </span>
+                                ) : cc.isActive ? (
+                                  <span className="inline-flex rounded-[4px] bg-success-bg px-2 py-0.5 font-semibold text-success">
+                                    Aktif
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex rounded-[4px] bg-danger-bg px-2 py-0.5 font-semibold text-danger">
+                                    Nonaktif
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                                {isFinanceTeam ? (
+                                  <button
+                                    type="button"
+                                    disabled={!isReady}
+                                    title={
+                                      isReady
+                                        ? "Buka form Import Data Anggaran untuk Cost Center ini"
+                                        : "Hanya Cost Center berstatus Aktif yang dapat diimport anggarannya"
+                                    }
+                                    onClick={() => openImportBudgetModal(cc)}
+                                    className="inline-flex h-8 items-center gap-1.5 rounded-[5px] bg-brand px-3 text-xs font-semibold text-brand-fg hover:bg-brand-hover disabled:cursor-not-allowed disabled:bg-subtle disabled:text-ink-muted"
+                                  >
+                                    <UploadSimple size={13} aria-hidden="true" />
+                                    <span>Import Data Anggaran</span>
+                                  </button>
+                                ) : (
+                                  <span className="text-xs text-ink-muted">Khusus Tim Finance</span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            );
+          })()}
+
+          <section className="rounded-[6px] border border-border bg-panel">
+            <div className="border-b border-border px-5 py-3.5">
+              <h2 className="text-sm font-semibold text-ink">Riwayat Batch Import Anggaran</h2>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[600px] border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b border-border bg-subtle text-xs font-semibold text-ink-secondary">
+                    <th className="px-4 py-2.5">Tahun</th>
+                    <th className="px-4 py-2.5">Nama File</th>
+                    <th className="px-4 py-2.5 text-right">Total Alokasi</th>
+                    <th className="px-4 py-2.5">Status</th>
+                    {isSuperAdmin && <th className="px-4 py-2.5 text-right">Aksi</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {data.budgetImportBatches.length === 0 ? (
+                    <tr>
+                      <td colSpan={isSuperAdmin ? 5 : 4} className="px-4 py-8 text-center text-sm text-ink-secondary">
+                        Belum ada riwayat import data anggaran.
+                      </td>
+                    </tr>
+                  ) : (
+                    data.budgetImportBatches.map((b) => (
+                      <tr key={b.id}>
+                        <td className="px-4 py-3 font-mono font-semibold text-ink">{b.fiscalYear}</td>
+                        <td className="px-4 py-3 text-xs text-ink">
+                          {b.fileName} ({b.totalRows} baris)
+                          {b.rejectReason && (
+                            <p className="text-danger">Alasan reject: {b.rejectReason}</p>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums-strict">
+                          {formatIDR(b.totalAllocatedAmount)}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={
+                              b.status === "APPROVED"
+                                ? "inline-flex rounded-[4px] bg-success-bg px-2 py-0.5 text-xs font-semibold text-success"
+                                : b.status === "REJECTED"
+                                  ? "inline-flex rounded-[4px] bg-danger-bg px-2 py-0.5 text-xs font-semibold text-danger"
+                                  : "inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 text-xs font-semibold text-warning"
+                            }
+                          >
+                            {b.status === "PENDING_APPROVAL"
+                              ? "Menunggu Approval"
+                              : b.status === "APPROVED"
+                                ? "Aktif"
+                                : "Rejected"}
+                          </span>
+                        </td>
+                        {isSuperAdmin && (
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleAdminDelete("BUDGET_IMPORT_BATCH", b.id, `Batch Import ${b.fileName}`)
+                              }
+                              className="text-xs font-semibold text-danger hover:underline"
+                            >
+                              Hapus
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* MODAL PEMBATALAN BUDGET HOLD (BAGIAN E) */}
+      {cancelTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Konfirmasi Pembatalan Pengajuan Budget"
+        >
+          <div className="w-full max-w-lg rounded-[8px] border border-border bg-panel p-6 shadow-lg">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <h2 className="text-base font-semibold text-ink">
+                Batalkan Pengajuan {cancelTarget.planCode}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setCancelTarget(null)}
+                aria-label="Tutup modal pembatalan"
+                className="rounded-[4px] p-1 text-ink-secondary hover:bg-subtle"
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+            <form onSubmit={handleCancelHold} className="mt-4 space-y-4">
+              <div className="rounded-[4px] border border-border bg-subtle p-3 text-xs">
+                <p className="font-semibold text-ink">{cancelTarget.title}</p>
+                <p className="mt-1 font-mono text-ink-secondary">
+                  Nominal yang akan dilepas ke Sisa Anggaran ({cancelTarget.budgetType}):{" "}
+                  <span className="font-semibold text-success">
+                    {formatIDR(cancelTarget.estimatedAmount)}
+                  </span>
+                </p>
+              </div>
+              <div>
+                <label htmlFor="cancel-reason" className="mb-1 block text-xs font-semibold text-ink">
+                  Alasan Pembatalan (Wajib, minimal 10 karakter)
+                </label>
+                <textarea
+                  id="cancel-reason"
+                  rows={3}
+                  required
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                  placeholder="Jelaskan alasan pembatalan pengajuan budget ini..."
+                  className="w-full rounded-[4px] border border-border-strong bg-panel p-2.5 text-sm text-ink"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCancelTarget(null)}
+                  className="h-9 rounded-[6px] border border-border-strong bg-panel px-4 text-xs font-medium text-ink hover:bg-subtle"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={cancelling}
+                  className="h-9 rounded-[6px] bg-danger px-4 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                >
+                  {cancelling ? "Memproses..." : "Konfirmasi"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL IMPORT DATA ANGGARAN (BAGIAN C — FSD Step 19-24) */}
+      {impTargetCc && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Import Data Anggaran"
+        >
+          <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-[8px] border border-border bg-panel p-6 shadow-lg">
+            <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
+              <div>
+                <h2 className="text-base font-semibold text-ink">
+                  Import Data Anggaran — {impTargetCc.code} ({impTargetCc.name})
+                </h2>
+                <p className="mt-0.5 text-xs text-ink-secondary">
+                  Data import berisi anggaran per Cost Center dan jenis anggaran (CapEx / OpEx). Data yang disubmit berstatus Menunggu Approval Finance Head.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setImpTargetCc(null)}
+                aria-label="Tutup modal Import Data Anggaran"
+                className="rounded-[4px] p-1 text-ink-secondary hover:bg-subtle"
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-4">
+              {/* Step 19: Link unduh template (Excel/CSV, termasuk kolom CapEx/OpEx) */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-border bg-subtle/50 px-4 py-3">
+                <div className="text-xs">
+                  <p className="font-semibold text-ink">
+                    1. Unduh Template Data Anggaran (Excel / CSV)
+                  </p>
+                  <p className="text-ink-secondary">
+                    Kolom template: <code className="font-mono">Cost Center</code> (contoh:{" "}
+                    <span className="font-mono font-semibold text-ink">{impTargetCc.code}</span>),{" "}
+                    <code className="font-mono">Anggaran</code> (CAPEX / OPEX), dan{" "}
+                    <code className="font-mono">Nominal</code> (numerik).
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={`/api/templates/budget?format=xlsx&ccCode=${encodeURIComponent(impTargetCc.code)}`}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
+                  >
+                    <DownloadSimple size={15} aria-hidden="true" />
+                    <span>Unduh Template Excel (.xlsx)</span>
+                  </a>
+                  <a
+                    href={`/api/templates/budget?format=csv&ccCode=${encodeURIComponent(impTargetCc.code)}`}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
+                  >
+                    <DownloadSimple size={15} aria-hidden="true" />
+                    <span>Unduh Template CSV (.csv)</span>
+                  </a>
+                </div>
+              </div>
+
+              {/* Step 20: Pilih Tahun Anggaran dan file import, lalu klik Upload */}
+              <div className="flex flex-wrap items-end gap-3">
+                <div>
+                  <label htmlFor="modal-imp-year" className="mb-1 block text-xs font-semibold text-ink">
+                    Tahun Anggaran
+                  </label>
+                  <input
+                    id="modal-imp-year"
+                    type="number"
+                    value={impYear}
+                    onChange={(e) => setImpYear(Number(e.target.value))}
+                    className="h-9 w-28 rounded-[4px] border border-border-strong bg-panel px-3 font-mono text-xs text-ink"
+                  />
+                </div>
+                <div className="flex-1 min-w-[220px]">
+                  <label htmlFor="modal-imp-file" className="mb-1 block text-xs font-semibold text-ink">
+                    File Import Anggaran (Excel/CSV, maks. 5 MB)
+                  </label>
+                  <input
+                    id="modal-imp-file"
+                    type="file"
+                    accept=".xlsx,.csv"
+                    onChange={(e) => {
+                      setImpFile(e.target.files?.[0] ?? null);
+                      setImpPreview(null);
+                      setImpRowErrors([]);
+                      setImpFormError(null);
+                    }}
+                    className="w-full rounded-[4px] border border-border-strong bg-panel p-1.5 text-xs text-ink"
+                  />
+                </div>
+                <button
+                  type="button"
+                  disabled={impSubmitting || !impFile}
+                  onClick={() => void handleBudgetImport("preview")}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-brand px-4 text-xs font-semibold text-brand-fg hover:bg-brand-hover disabled:opacity-50"
+                >
+                  <UploadSimple size={15} aria-hidden="true" />
+                  <span>{impSubmitting ? "Memvalidasi..." : "Upload"}</span>
+                </button>
+              </div>
+
+              {impFormError && (
+                <div role="alert" className="rounded-[6px] border border-danger/40 bg-danger-bg p-3.5 text-xs text-danger">
+                  <p className="font-semibold">{impFormError}</p>
+                  {impRowErrors.length > 0 && (
+                    <ul className="mt-2 list-disc space-y-1 pl-4">
+                      {impRowErrors.map((err, idx) => (
+                        <li key={idx}>
+                          Baris {err.rowNo} [{err.column} = &quot;{err.value}&quot;]: {err.message}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+
+              {impPreview && (
+                <div className="space-y-3 rounded-[6px] border border-brand/40 bg-brand-subtle/40 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs">
+                      <p className="font-semibold text-ink">
+                        Preview Import Tahun {impPreview.fiscalYear} ({impPreview.totalRows} baris — belum aktif)
+                      </p>
+                      <p className="font-mono text-ink-secondary">
+                        Total Alokasi: {formatIDR(impPreview.totalAllocatedAmount)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={impSubmitting}
+                      onClick={() => void handleBudgetImport("submit")}
+                      className="h-9 rounded-[6px] bg-brand px-4 text-xs font-semibold text-brand-fg hover:bg-brand-hover disabled:opacity-50"
+                    >
+                      {impSubmitting ? "Mengirim..." : "Submit untuk Approval"}
+                    </button>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-border bg-panel font-semibold text-ink-secondary">
+                          <th className="px-3 py-2">Cost Center</th>
+                          <th className="px-3 py-2">Anggaran</th>
+                          <th className="px-3 py-2 text-right">Nominal</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border bg-panel">
+                        {impPreview.items.map((it, idx) => (
+                          <tr key={idx}>
+                            <td className="px-3 py-2 font-mono font-semibold text-ink">
+                              {it.costCenterCode} ({it.costCenterName})
+                            </td>
+                            <td className="px-3 py-2 font-mono text-brand">{it.budgetType}</td>
+                            <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict">
+                              {formatIDR(it.allocatedBudget)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex justify-end border-t border-border pt-3">
+                <button
+                  type="button"
+                  onClick={() => setImpTargetCc(null)}
+                  className="h-9 rounded-[6px] border border-border-strong bg-panel px-4 text-xs font-medium text-ink hover:bg-subtle"
+                >
+                  Tutup
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL IMPORT COST CENTER (BAGIAN A) */}
+      {importCcModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Import Cost Center"
+        >
+          <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-[8px] border border-border bg-panel p-6 shadow-lg">
+            <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
+              <div>
+                <h2 className="text-base font-semibold text-ink">
+                  Import Cost Center (CSV / Excel)
+                </h2>
+                <p className="mt-0.5 text-xs text-ink-secondary">
+                  Hanya untuk Cost Center baru. Template tidak memiliki kolom kode &amp; nama (kolom:{" "}
+                  <code className="font-mono">unit</code> wajib,{" "}
+                  <code className="font-mono">sub_unit</code> &amp;{" "}
+                  <code className="font-mono">sub_sub_unit</code> opsional). Kode CC dibuat otomatis oleh sistem.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setImportCcModalOpen(false)}
+                aria-label="Tutup modal Import Cost Center"
+                className="rounded-[4px] p-1 text-ink-secondary hover:bg-subtle"
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-4">
+              {/* Link Unduh Template CSV / Excel */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-border bg-subtle/50 px-4 py-3">
+                <div className="text-xs">
+                  <p className="font-semibold text-ink">1. Unduh Template Import Cost Center</p>
+                  <p className="text-ink-secondary">
+                    Format CSV atau Excel tanpa kolom kode &amp; nama (maks. 5 MB).
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href="/api/templates/cost-center?format=xlsx"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
+                  >
+                    <DownloadSimple size={15} aria-hidden="true" />
+                    <span>Unduh Template Excel (.xlsx)</span>
+                  </a>
+                  <a
+                    href="/api/templates/cost-center?format=csv"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
+                  >
+                    <DownloadSimple size={15} aria-hidden="true" />
+                    <span>Unduh Template CSV (.csv)</span>
+                  </a>
+                </div>
+              </div>
+
+              {/* Pilih File & Upload */}
+              <div className="space-y-2">
+                <label htmlFor="modal-cc-file" className="block text-xs font-semibold text-ink">
+                  2. Pilih File Template yang Sudah Diisi, lalu Klik &quot;Upload&quot;
+                </label>
+                <div className="flex flex-wrap items-center gap-3">
+                  <input
+                    id="modal-cc-file"
+                    type="file"
+                    accept=".xlsx,.csv"
+                    onChange={(e) => {
+                      setCcFile(e.target.files?.[0] ?? null);
+                      setCcPreview(null);
+                      setCcRowErrors([]);
+                      setCcImportError(null);
+                    }}
+                    className="flex-1 rounded-[4px] border border-border-strong bg-panel p-1.5 text-xs text-ink"
+                  />
+                  <button
+                    type="button"
+                    disabled={ccImporting || !ccFile}
+                    onClick={() => void handleCostCenterImport("preview")}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-brand px-4 text-xs font-semibold text-brand-fg hover:bg-brand-hover disabled:opacity-50"
+                  >
+                    <UploadSimple size={15} aria-hidden="true" />
+                    <span>{ccImporting ? "Memvalidasi..." : "Upload"}</span>
+                  </button>
+                </div>
+              </div>
+
+              {ccImportError && (
+                <div role="alert" className="rounded-[6px] border border-danger/40 bg-danger-bg p-3.5 text-xs text-danger">
+                  <p className="font-semibold">{ccImportError}</p>
+                  {ccRowErrors.length > 0 && (
+                    <ul className="mt-2 list-disc space-y-1 pl-4">
+                      {ccRowErrors.map((err, idx) => (
+                        <li key={idx}>
+                          Baris {err.rowNo} [{err.column} = &quot;{err.value}&quot;]: {err.message}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+
+              {ccPreview && (
+                <div className="space-y-3 rounded-[6px] border border-brand/40 bg-brand-subtle/40 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-ink">
+                      3. Review Preview Data Import ({ccPreview.length} Cost Center baru — belum tersimpan)
+                    </p>
+                    <button
+                      type="button"
+                      disabled={ccImporting}
+                      onClick={() => void handleCostCenterImport("submit")}
+                      className="h-9 rounded-[6px] bg-brand px-4 text-xs font-semibold text-brand-fg hover:bg-brand-hover disabled:opacity-50"
+                    >
+                      {ccImporting ? "Menyimpan..." : "Submit untuk Approval"}
+                    </button>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-border bg-panel font-semibold text-ink-secondary">
+                          <th className="px-3 py-2">Kode (Otomatis)</th>
+                          <th className="px-3 py-2">Nama (Path Penuh)</th>
+                          <th className="px-3 py-2">Level</th>
+                          <th className="px-3 py-2">Unit</th>
+                          <th className="px-3 py-2">Sub Unit</th>
+                          <th className="px-3 py-2">Sub-sub Unit</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border bg-panel">
+                        {ccPreview.map((r) => (
+                          <tr key={r.rowNo}>
+                            <td className="px-3 py-2 font-mono font-semibold text-brand">{r.previewCode}</td>
+                            <td className="px-3 py-2 font-medium text-ink">{r.fullName}</td>
+                            <td className="px-3 py-2 text-ink-secondary">{LEVEL_BADGE[r.levelType]}</td>
+                            <td className="px-3 py-2 text-ink-secondary">{r.unitName}</td>
+                            <td className="px-3 py-2 text-ink-secondary">{r.subUnitName ?? "-"}</td>
+                            <td className="px-3 py-2 text-ink-secondary">{r.subSubUnitName ?? "-"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex justify-end border-t border-border pt-3">
+                <button
+                  type="button"
+                  onClick={() => setImportCcModalOpen(false)}
+                  className="h-9 rounded-[6px] border border-border-strong bg-panel px-4 text-xs font-medium text-ink hover:bg-subtle"
+                >
+                  Tutup
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL TAMBAH COST CENTER VIA FORM (BAGIAN A2) */}
+      {addModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Tambah Cost Center via Form"
+        >
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[8px] border border-border bg-panel p-6 shadow-lg">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div>
+                <h2 className="text-base font-semibold text-ink">
+                  Tambah Cost Center via Form
+                </h2>
+                <p className="text-xs text-ink-secondary">
+                  Setiap level (Unit, Sub-unit, Sub sub-unit) = 1 Cost Center dengan kode otomatis. Satu kali submit = satu batch approval Finance Head.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAddModalOpen(false)}
+                aria-label="Tutup modal tambah Cost Center"
+                className="rounded-[4px] p-1 text-ink-secondary hover:bg-subtle"
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitAddCostCenter} className="mt-4 space-y-4">
+              {addFormError && (
+                <div role="alert" className="rounded-[6px] border border-danger/40 bg-danger-bg px-3.5 py-2.5 text-xs text-danger">
+                  {addFormError}
+                </div>
+              )}
+
+              {/* Level Unit */}
+              <div className="rounded-[6px] border border-border bg-subtle/40 p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-ink">Level 1 · Unit (Wajib)</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setAddSubUnits((prev) => [
+                        ...prev,
+                        { key: makeKey(), name: "", subSubUnits: [] },
+                      ])
+                    }
+                    className="inline-flex h-7 items-center gap-1 rounded-[5px] border border-brand bg-brand-subtle px-2.5 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg"
+                  >
+                    <Plus size={13} weight="bold" aria-hidden="true" />
+                    <span>Sub-unit</span>
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-ink">Kode CC (Otomatis)</label>
+                    <input
+                      type="text"
+                      readOnly
+                      value={data.meta.nextCostCenterCode}
+                      className="h-9 w-full rounded-[4px] border border-border bg-subtle px-3 font-mono text-xs text-ink-secondary"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label htmlFor="add-unit-name" className="mb-1 block text-xs font-semibold text-ink">
+                      Nama Unit <span className="text-danger">*</span>
+                    </label>
+                    <input
+                      id="add-unit-name"
+                      type="text"
+                      required
+                      value={addUnitName}
+                      onChange={(e) => setAddUnitName(e.target.value)}
+                      placeholder="Contoh: IT"
+                      className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 text-sm text-ink"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Level Sub-unit & Sub sub-unit */}
+              {addSubUnits.map((su, suIdx) => {
+                const subPreviewCode = previewChildCode(
+                  data.meta.nextCostCenterCode,
+                  su.name,
+                  addPreviewUsedCodes,
+                );
+                return (
+                  <div
+                    key={su.key}
+                    className="ml-4 rounded-[6px] border border-border bg-panel p-4 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-brand">
+                        Level 2 · Sub-unit #{suIdx + 1}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAddSubUnits((prev) =>
+                              prev.map((item) =>
+                                item.key === su.key
+                                  ? {
+                                      ...item,
+                                      subSubUnits: [
+                                        ...item.subSubUnits,
+                                        { key: makeKey(), name: "" },
+                                      ],
+                                    }
+                                  : item,
+                              ),
+                            )
+                          }
+                          className="inline-flex h-7 items-center gap-1 rounded-[5px] border border-border-strong bg-subtle px-2.5 text-xs font-semibold text-ink hover:bg-brand-subtle hover:text-brand"
+                        >
+                          <Plus size={12} weight="bold" aria-hidden="true" />
+                          <span>Sub sub-unit</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAddSubUnits((prev) => prev.filter((item) => item.key !== su.key))
+                          }
+                          aria-label={`Hapus Sub-unit ${suIdx + 1}`}
+                          className="rounded-[4px] p-1 text-danger hover:bg-danger-bg"
+                        >
+                          <Trash size={14} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-ink-secondary">
+                          Kode CC (Otomatis)
+                        </label>
+                        <input
+                          type="text"
+                          readOnly
+                          value={subPreviewCode}
+                          className="h-8 w-full rounded-[4px] border border-border bg-subtle px-2.5 font-mono text-xs text-ink-secondary"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-ink-secondary">
+                          Unit (Read-only)
+                        </label>
+                        <input
+                          type="text"
+                          readOnly
+                          value={addUnitName || "(Isi nama Unit)"}
+                          className="h-8 w-full rounded-[4px] border border-border bg-subtle px-2.5 text-xs text-ink-secondary"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-ink">
+                          Nama Sub-unit <span className="text-danger">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={su.name}
+                          onChange={(e) =>
+                            setAddSubUnits((prev) =>
+                              prev.map((item) =>
+                                item.key === su.key ? { ...item, name: e.target.value } : item,
+                              ),
+                            )
+                          }
+                          placeholder="Contoh: Infra"
+                          className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 text-xs text-ink"
+                        />
+                      </div>
+                    </div>
+
+                    {su.subSubUnits.map((ssu, ssuIdx) => {
+                      const ssuPreviewCode = previewChildCode(
+                        subPreviewCode,
+                        ssu.name,
+                        addPreviewUsedCodes,
+                      );
+                      return (
+                        <div
+                          key={ssu.key}
+                          className="ml-4 rounded-[5px] border border-border bg-subtle/40 p-3 space-y-2"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-semibold text-ink-secondary">
+                              Level 3 · Sub sub-unit #{ssuIdx + 1}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setAddSubUnits((prev) =>
+                                  prev.map((item) =>
+                                    item.key === su.key
+                                      ? {
+                                          ...item,
+                                          subSubUnits: item.subSubUnits.filter(
+                                            (c) => c.key !== ssu.key,
+                                          ),
+                                        }
+                                      : item,
+                                  ),
+                                )
+                              }
+                              aria-label={`Hapus Sub sub-unit ${ssuIdx + 1}`}
+                              className="rounded-[4px] p-1 text-danger hover:bg-danger-bg"
+                            >
+                              <Trash size={13} aria-hidden="true" />
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            <div>
+                              <label className="mb-1 block text-[11px] font-semibold text-ink-secondary">
+                                Kode CC (Otomatis)
+                              </label>
+                              <input
+                                type="text"
+                                readOnly
+                                value={ssuPreviewCode}
+                                className="h-8 w-full rounded-[4px] border border-border bg-subtle px-2.5 font-mono text-xs text-ink-secondary"
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-[11px] font-semibold text-ink-secondary">
+                                Unit (Read-only)
+                              </label>
+                              <input
+                                type="text"
+                                readOnly
+                                value={addUnitName || "(Isi nama Unit)"}
+                                className="h-8 w-full rounded-[4px] border border-border bg-subtle px-2.5 text-xs text-ink-secondary"
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-[11px] font-semibold text-ink-secondary">
+                                Sub-unit (Read-only)
+                              </label>
+                              <input
+                                type="text"
+                                readOnly
+                                value={su.name || "(Isi nama Sub-unit)"}
+                                className="h-8 w-full rounded-[4px] border border-border bg-subtle px-2.5 text-xs text-ink-secondary"
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-[11px] font-semibold text-ink">
+                                Nama Sub sub-unit <span className="text-danger">*</span>
+                              </label>
+                              <input
+                                type="text"
+                                required
+                                value={ssu.name}
+                                onChange={(e) =>
+                                  setAddSubUnits((prev) =>
+                                    prev.map((item) =>
+                                      item.key === su.key
+                                        ? {
+                                            ...item,
+                                            subSubUnits: item.subSubUnits.map((c) =>
+                                              c.key === ssu.key ? { ...c, name: e.target.value } : c,
+                                            ),
+                                          }
+                                        : item,
+                                    ),
+                                  )
+                                }
+                                placeholder="Contoh: Network"
+                                className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 text-xs text-ink"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+
+              <div className="flex justify-end gap-2 border-t border-border pt-3">
+                <button
+                  type="button"
+                  onClick={() => setAddModalOpen(false)}
+                  className="h-9 rounded-[6px] border border-border-strong bg-panel px-4 text-xs font-medium text-ink hover:bg-subtle"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingAdd}
+                  className="h-9 rounded-[6px] bg-brand px-4 text-xs font-semibold text-brand-fg hover:bg-brand-hover disabled:opacity-50"
+                >
+                  {savingAdd ? "Mengirim..." : "Submit untuk Approval"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL EDIT COST CENTER & TAMBAH TURUNAN (BAGIAN B) */}
+      {editTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Edit Master Cost Center"
+        >
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[8px] border border-border bg-panel p-6 shadow-lg">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div>
+                <h2 className="text-base font-semibold text-ink">
+                  Edit Cost Center ({editTarget.code}) · {LEVEL_BADGE[editTarget.levelType]}
+                </h2>
+                <p className="text-xs text-ink-secondary">
+                  Kode &amp; induk bersifat read-only. Perubahan nama diteruskan ke CC turunan; menonaktifkan induk ikut menonaktifkan CC turunan.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditTarget(null)}
+                aria-label="Tutup modal edit Cost Center"
+                className="rounded-[4px] p-1 text-ink-secondary hover:bg-subtle"
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveCostCenterEdit} className="mt-4 space-y-4">
+              {editFormError && (
+                <div role="alert" className="rounded-[6px] border border-danger/40 bg-danger-bg px-3.5 py-2.5 text-xs text-danger">
+                  {editFormError}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-ink-secondary">
+                    Kode CC (Read-only)
+                  </label>
+                  <input
+                    type="text"
+                    readOnly
+                    value={editTarget.code}
+                    className="h-9 w-full rounded-[4px] border border-border bg-subtle px-3 font-mono text-xs text-ink-secondary"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-ink-secondary">
+                    Level Induk (Read-only)
+                  </label>
+                  <input
+                    type="text"
+                    readOnly
+                    value={
+                      editTarget.levelType === "UNIT"
+                        ? "Level Teratas (Unit)"
+                        : editTarget.levelType === "SUB_UNIT"
+                          ? editTarget.unitName
+                          : `${editTarget.unitName} > ${editTarget.subUnitName ?? ""}`
+                    }
+                    className="h-9 w-full rounded-[4px] border border-border bg-subtle px-3 text-xs text-ink-secondary"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="ec-status" className="mb-1 block text-xs font-semibold text-ink">
+                    Status Aktif
+                  </label>
+                  <select
+                    id="ec-status"
+                    value={editIsActive ? "ACTIVE" : "INACTIVE"}
+                    onChange={(e) => setEditIsActive(e.target.value === "ACTIVE")}
+                    className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 text-xs text-ink"
+                  >
+                    <option value="ACTIVE">Aktif</option>
+                    <option value="INACTIVE">Nonaktif</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="ec-name" className="mb-1 block text-xs font-semibold text-ink">
+                  Nama {LEVEL_BADGE[editTarget.levelType]} <span className="text-danger">*</span>
+                </label>
+                <input
+                  id="ec-name"
+                  type="text"
+                  required
+                  value={editOwnName}
+                  onChange={(e) => setEditOwnName(e.target.value)}
+                  className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 text-sm text-ink"
+                />
+              </div>
+
+              {!editIsActive && (
+                <div className="rounded-[5px] border border-warning/50 bg-warning-bg px-3.5 py-2.5 text-xs text-warning">
+                  Penonaktifan akan ditolak bila masih ada Budget Hold (termasuk di CC turunan). Selama menunggu approval, pengajuan budget baru pada CC ini dan turunannya akan diblokir.
+                </div>
+              )}
+
+              {/* Live preview dampak perubahan nama & status ke CC turunan */}
+              {(() => {
+                const descList: CostCenter[] = [];
+                const queue = [editTarget.id];
+                const seen = new Set([editTarget.id]);
+                while (queue.length > 0) {
+                  const cur = queue.shift()!;
+                  for (const item of data.costCenters) {
+                    if (
+                      item.parentCostCenterId === cur &&
+                      !seen.has(item.id) &&
+                      item.approvalStatus === "ACTIVE"
+                    ) {
+                      seen.add(item.id);
+                      descList.push(item);
+                      queue.push(item.id);
+                    }
+                  }
+                }
+                if (descList.length === 0) return null;
+                const cleanName = editOwnName.trim() || editTarget.ownName;
+                const statusChanged = editIsActive !== editTarget.isActive;
+                return (
+                  <div className="rounded-[6px] border border-border bg-subtle/40 p-3 text-xs space-y-1.5">
+                    <p className="font-semibold text-ink">
+                      CC Turunan yang Akan Ikut Berubah ({descList.length})
+                    </p>
+                    <ul className="space-y-1">
+                      {descList.map((d) => {
+                        const nextUnit = editTarget.levelType === "UNIT" ? cleanName : d.unitName;
+                        const nextSub = editTarget.levelType === "SUB_UNIT" ? cleanName : d.subUnitName;
+                        const nextPath = [nextUnit, nextSub, d.subSubUnitName].filter(Boolean).join(" > ");
+                        const nextStatus = statusChanged || !editIsActive ? editIsActive : d.isActive;
+                        return (
+                          <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <span>
+                              <span className="font-mono font-semibold text-ink">{d.code}</span>:{" "}
+                              <span className="text-ink-secondary">{d.name}</span>{" "}
+                              <span className="text-ink-muted">→</span>{" "}
+                              <span className="font-semibold text-brand">{nextPath}</span>
+                            </span>
+                            <span className="whitespace-nowrap">
+                              {d.isActive ? "Aktif" : "Nonaktif"} →{" "}
+                              <strong className={nextStatus ? "text-success" : "text-danger"}>
+                                {nextStatus ? "Aktif" : "Nonaktif"}
+                              </strong>
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                );
+              })()}
+
+              {/* Tombol "+ Sub-unit" hanya di level UNIT */}
+              {editTarget.levelType === "UNIT" && editIsActive && (() => {
+                const editUsedCodes = new Set(data.costCenters.map((c) => c.code.toUpperCase()));
+                return (
+                <div className="space-y-3 rounded-[6px] border border-border bg-subtle/30 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="block text-xs font-semibold text-ink">
+                        Tambah Sub-unit Baru di Bawah &quot;{editOwnName || editTarget.ownName}&quot; (Opsional)
+                      </span>
+                      <span className="text-[11px] text-ink-muted">
+                        Untuk menambah Sub sub-unit pada Sub-unit yang sudah ada, klik Edit pada baris Sub-unit tersebut.
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditNewSubUnits((prev) => [
+                          ...prev,
+                          { key: makeKey(), name: "", subSubUnits: [] },
+                        ])
+                      }
+                      className="inline-flex h-7 items-center gap-1 rounded-[5px] border border-brand bg-brand-subtle px-2.5 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg"
+                    >
+                      <Plus size={12} weight="bold" aria-hidden="true" />
+                      <span>Sub-unit</span>
+                    </button>
+                  </div>
+
+                  {editNewSubUnits.map((su, idx) => {
+                    const subPreviewCode = previewChildCode(editTarget.code, su.name, editUsedCodes);
+                    return (
+                    <div key={su.key} className="rounded-[5px] border border-border bg-panel p-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-brand">Sub-unit Baru #{idx + 1}</span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditNewSubUnits((prev) =>
+                                prev.map((item) =>
+                                  item.key === su.key
+                                    ? {
+                                        ...item,
+                                        subSubUnits: [
+                                          ...item.subSubUnits,
+                                          { key: makeKey(), name: "" },
+                                        ],
+                                      }
+                                    : item,
+                                ),
+                              )
+                            }
+                            className="inline-flex h-6 items-center gap-1 rounded-[4px] border border-border-strong bg-subtle px-2 text-[11px] font-semibold text-ink hover:text-brand"
+                          >
+                            <Plus size={11} aria-hidden="true" />
+                            <span>Sub sub-unit</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditNewSubUnits((prev) => prev.filter((item) => item.key !== su.key))
+                            }
+                            className="rounded-[4px] p-1 text-danger hover:bg-danger-bg"
+                          >
+                            <Trash size={13} aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-ink-secondary">
+                            Kode CC (Otomatis)
+                          </label>
+                          <input
+                            type="text"
+                            readOnly
+                            value={subPreviewCode}
+                            className="h-8 w-full rounded-[4px] border border-border bg-subtle px-2.5 font-mono text-xs text-ink-secondary"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-ink-secondary">
+                            Unit (Read-only)
+                          </label>
+                          <input
+                            type="text"
+                            readOnly
+                            value={editOwnName || editTarget.ownName}
+                            className="h-8 w-full rounded-[4px] border border-border bg-subtle px-2.5 text-xs text-ink-secondary"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-ink">
+                            Nama Sub-unit <span className="text-danger">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={su.name}
+                            onChange={(e) =>
+                              setEditNewSubUnits((prev) =>
+                                prev.map((item) =>
+                                  item.key === su.key ? { ...item, name: e.target.value } : item,
+                                ),
+                              )
+                            }
+                            placeholder="Nama Sub-unit baru..."
+                            className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 text-xs text-ink"
+                          />
+                        </div>
+                      </div>
+                      {su.subSubUnits.map((ssu, sIdx) => {
+                        const ssuPreviewCode = previewChildCode(subPreviewCode, ssu.name, editUsedCodes);
+                        return (
+                        <div key={ssu.key} className="ml-4 rounded-[5px] border border-border bg-subtle/40 p-2.5 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-semibold text-ink-secondary">
+                              Sub sub-unit Baru #{sIdx + 1}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditNewSubUnits((prev) =>
+                                  prev.map((item) =>
+                                    item.key === su.key
+                                      ? {
+                                          ...item,
+                                          subSubUnits: item.subSubUnits.filter((c) => c.key !== ssu.key),
+                                        }
+                                      : item,
+                                  ),
+                                )
+                              }
+                              className="rounded-[4px] p-1 text-danger hover:bg-danger-bg"
+                            >
+                              <Trash size={13} aria-hidden="true" />
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            <div>
+                              <label className="mb-1 block text-[11px] text-ink-secondary">Kode CC (Otomatis)</label>
+                              <input
+                                type="text"
+                                readOnly
+                                value={ssuPreviewCode}
+                                className="h-8 w-full rounded-[4px] border border-border bg-subtle px-2.5 font-mono text-xs text-ink-secondary"
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-[11px] text-ink-secondary">Unit (Read-only)</label>
+                              <input
+                                type="text"
+                                readOnly
+                                value={editOwnName || editTarget.ownName}
+                                className="h-8 w-full rounded-[4px] border border-border bg-subtle px-2.5 text-xs text-ink-secondary"
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-[11px] text-ink-secondary">Sub-unit (Read-only)</label>
+                              <input
+                                type="text"
+                                readOnly
+                                value={su.name || "(Isi nama Sub-unit)"}
+                                className="h-8 w-full rounded-[4px] border border-border bg-subtle px-2.5 text-xs text-ink-secondary"
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-[11px] font-semibold text-ink">
+                                Nama Sub sub-unit <span className="text-danger">*</span>
+                              </label>
+                              <input
+                                type="text"
+                                required
+                                value={ssu.name}
+                                onChange={(e) =>
+                                  setEditNewSubUnits((prev) =>
+                                    prev.map((item) =>
+                                      item.key === su.key
+                                        ? {
+                                            ...item,
+                                            subSubUnits: item.subSubUnits.map((c) =>
+                                              c.key === ssu.key ? { ...c, name: e.target.value } : c,
+                                            ),
+                                          }
+                                        : item,
+                                    ),
+                                  )
+                                }
+                                placeholder={`Nama Sub sub-unit #${sIdx + 1}...`}
+                                className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 text-xs text-ink"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                        );
+                      })}
+                    </div>
+                    );
+                  })}
+                </div>
+                );
+              })()}
+
+              {/* Tombol "+ Sub sub-unit" hanya di level SUB_UNIT */}
+              {editTarget.levelType === "SUB_UNIT" && editIsActive && (() => {
+                const editUsedCodes = new Set(data.costCenters.map((c) => c.code.toUpperCase()));
+                return (
+                <div className="space-y-3 rounded-[6px] border border-border bg-subtle/30 p-3.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-ink">
+                      Tambah Sub sub-unit Baru di Bawah &quot;{editOwnName || editTarget.ownName}&quot; (Opsional)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditNewSubSubUnits((prev) => [...prev, { key: makeKey(), name: "" }])
+                      }
+                      className="inline-flex h-7 items-center gap-1 rounded-[5px] border border-brand bg-brand-subtle px-2.5 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg"
+                    >
+                      <Plus size={12} weight="bold" aria-hidden="true" />
+                      <span>Sub sub-unit</span>
+                    </button>
+                  </div>
+                  {editNewSubSubUnits.map((ssu, idx) => {
+                    const ssuPreviewCode = previewChildCode(editTarget.code, ssu.name, editUsedCodes);
+                    return (
+                    <div key={ssu.key} className="rounded-[5px] border border-border bg-panel p-3 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-semibold text-ink-secondary">
+                          Sub sub-unit Baru #{idx + 1}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditNewSubSubUnits((prev) => prev.filter((item) => item.key !== ssu.key))
+                          }
+                          className="rounded-[4px] p-1 text-danger hover:bg-danger-bg"
+                        >
+                          <Trash size={13} aria-hidden="true" />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <div>
+                          <label className="mb-1 block text-[11px] text-ink-secondary">Kode CC (Otomatis)</label>
+                          <input
+                            type="text"
+                            readOnly
+                            value={ssuPreviewCode}
+                            className="h-8 w-full rounded-[4px] border border-border bg-subtle px-2.5 font-mono text-xs text-ink-secondary"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] text-ink-secondary">Unit (Read-only)</label>
+                          <input
+                            type="text"
+                            readOnly
+                            value={editTarget.unitName}
+                            className="h-8 w-full rounded-[4px] border border-border bg-subtle px-2.5 text-xs text-ink-secondary"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] text-ink-secondary">Sub-unit (Read-only)</label>
+                          <input
+                            type="text"
+                            readOnly
+                            value={editOwnName || editTarget.ownName}
+                            className="h-8 w-full rounded-[4px] border border-border bg-subtle px-2.5 text-xs text-ink-secondary"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-ink">
+                            Nama Sub sub-unit <span className="text-danger">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={ssu.name}
+                            onChange={(e) =>
+                              setEditNewSubSubUnits((prev) =>
+                                prev.map((item) =>
+                                  item.key === ssu.key ? { ...item, name: e.target.value } : item,
+                                ),
+                              )
+                            }
+                            placeholder={`Nama Sub sub-unit baru #${idx + 1}...`}
+                            className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 text-xs text-ink"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                    );
+                  })}
+                </div>
+                );
+              })()}
+
+              <div>
+                <label htmlFor="ec-notes" className="mb-1 block text-xs font-semibold text-ink">
+                  Catatan Perubahan (Opsional)
+                </label>
+                <input
+                  id="ec-notes"
+                  type="text"
+                  value={editNotes}
+                  onChange={(e) => setEditNotes(e.target.value)}
+                  placeholder="Alasan pembaruan untuk Finance Head"
+                  className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 text-xs text-ink"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 border-t border-border pt-3">
+                <button
+                  type="button"
+                  onClick={() => setEditTarget(null)}
+                  className="h-9 rounded-[6px] border border-border-strong bg-panel px-4 text-xs font-medium text-ink hover:bg-subtle"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="h-9 rounded-[6px] bg-brand px-4 text-xs font-semibold text-brand-fg hover:bg-brand-hover disabled:opacity-50"
+                >
+                  {savingEdit ? "Mengajukan..." : "Submit untuk Approval"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,1487 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  CheckCircle,
+  FileArrowUp,
+  FileText,
+  MagnifyingGlass,
+  Plus,
+  Trash,
+  WarningCircle,
+  X,
+} from "@phosphor-icons/react";
+import {
+  BudgetUtilizationMeter,
+  PrWorkflowStepper,
+} from "@/components/ui/procurement-visuals";
+import { formatDateTimeID, formatIDR } from "@/lib/format";
+
+interface EligiblePlan {
+  id: string;
+  planCode: string;
+  title: string;
+  budgetType: "CAPEX" | "OPEX";
+  estimatedAmount: number;
+  remainingBudget: number;
+  plannedQuarter: string;
+  plannedYear: number;
+  costCenterCode: string;
+  costCenterName: string;
+  defaultOrgUnitId: string;
+}
+
+interface OrgUnitOption {
+  id: string;
+  code: string;
+  name: string;
+  levelType: string;
+}
+
+interface CatalogPickItem {
+  id: string;
+  itemCode: string;
+  name: string;
+  uom: string;
+  currentUnitPrice: number;
+  specification: string;
+}
+
+interface PrItemRow {
+  id: string;
+  source: "CATALOG" | "NON_CATALOG";
+  catalogItemId: string | null;
+  itemCode: string;
+  itemName: string;
+  uom: string;
+  quantity: number;
+  unitPrice: number;
+  subtotal: number;
+  specificationNote: string;
+}
+
+interface PrAttachmentRow {
+  id: string;
+  docType: "KAK_DRAFT" | "JUSTIFICATION" | "SUPPORTING";
+  originalName: string;
+  sizeBytes: number;
+  uploadedAt: string;
+}
+
+interface PrStepRow {
+  id: string;
+  levelOrder: number;
+  requiredJobLevel: string;
+  approverName: string | null;
+  isSkippedDuplicate: boolean;
+  decision: string;
+  notes: string | null;
+  decidedAt: string | null;
+}
+
+interface PrRow {
+  id: string;
+  prNumber: string | null;
+  budgetPlanId: string;
+  budgetPlanCode: string;
+  budgetPlanTitle: string;
+  budgetHoldAmount: number;
+  remainingBudget: number;
+  budgetType: "CAPEX" | "OPEX";
+  costCenterCode: string;
+  costCenterName: string;
+  orgUnitId: string;
+  orgUnitLabel: string;
+  title: string;
+  estimatedAmount: number;
+  procurementMethod: "OPEN" | "CLOSED" | null;
+  currentVersion: number;
+  status:
+    | "DRAFT"
+    | "WAIT_INTERNAL_APPR"
+    | "WAIT_EPROC_REV"
+    | "WAIT_MATRIX_APPR"
+    | "NEED_REVISION"
+    | "APPROVED"
+    | "REJECTED";
+  userRequirement: {
+    specification: string;
+    volumeDescription: string;
+    needStartDate: string;
+    needEndDate: string;
+    businessJustification: string;
+  };
+  items: PrItemRow[];
+  attachments: PrAttachmentRow[];
+  internalApprovedByName: string | null;
+  eprocReviewedByName: string | null;
+  eprocReviewNotes: string | null;
+  approvalSteps: PrStepRow[];
+  lastRevisionNote: string | null;
+  lastRevisionByName: string | null;
+  revisionHistory: {
+    versionNo: number;
+    estimatedAmount: number;
+    submittedAt: string;
+    notes: string;
+  }[];
+  createdByName: string;
+  createdAt: string;
+  linkedHpsStatus: string | null;
+  linkedHpsNumber: string | null;
+}
+
+const STATUS_LABEL: Record<PrRow["status"], { label: string; cls: string }> = {
+  DRAFT: { label: "Draft", cls: "bg-subtle text-ink-secondary" },
+  WAIT_INTERNAL_APPR: { label: "Approval Internal", cls: "bg-warning-bg text-warning" },
+  WAIT_EPROC_REV: { label: "Review Tim E-Proc", cls: "bg-brand-subtle text-brand" },
+  WAIT_MATRIX_APPR: { label: "Approval Matrix", cls: "bg-warning-bg text-warning" },
+  NEED_REVISION: { label: "Perlu Revisi", cls: "bg-danger-bg text-danger" },
+  APPROVED: { label: "Disetujui (Siap HPS)", cls: "bg-success-bg text-success" },
+  REJECTED: { label: "Ditolak", cls: "bg-danger-bg text-danger" },
+};
+
+export function PrConsole() {
+  const [prs, setPrs] = useState<PrRow[]>([]);
+  const [eligiblePlans, setEligiblePlans] = useState<EligiblePlan[]>([]);
+  const [orgUnits, setOrgUnits] = useState<OrgUnitOption[]>([]);
+  const [catalogItems, setCatalogItems] = useState<CatalogPickItem[]>([]);
+  const [maxUploadMb, setMaxUploadMb] = useState(5);
+  const [userRoles, setUserRoles] = useState<string[]>([]);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ type: "ok" | "err" | "warn"; text: string } | null>(null);
+
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [search, setSearch] = useState("");
+  const [selectedPrId, setSelectedPrId] = useState<string | null>(null);
+
+  // Modal Pilih Rencana Belanja -> Wizard UR & PR (SCR-21)
+  const [showPlanPicker, setShowPlanPicker] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardStep, setWizardStep] = useState<1 | 2>(1);
+  const [editingPrId, setEditingPrId] = useState<string | null>(null);
+  const [activePlan, setActivePlan] = useState<{
+    id: string;
+    code: string;
+    title: string;
+    holdAmount: number;
+    remainingBudget: number;
+    budgetType: string;
+    costCenterLabel: string;
+  } | null>(null);
+  const [existingAttachments, setExistingAttachments] = useState<PrAttachmentRow[]>([]);
+  const [revisionBanner, setRevisionBanner] = useState<string | null>(null);
+  const [wizardError, setWizardError] = useState<string | null>(null);
+
+  // Form fields UR & PR
+  const [orgUnitId, setOrgUnitId] = useState("");
+  const [title, setTitle] = useState("");
+  const [specification, setSpecification] = useState("");
+  const [volumeDescription, setVolumeDescription] = useState("");
+  const [needStartDate, setNeedStartDate] = useState("");
+  const [needEndDate, setNeedEndDate] = useState("");
+  const [businessJustification, setBusinessJustification] = useState("");
+  const [prItems, setPrItems] = useState<PrItemRow[]>([]);
+  const [manualEstimate, setManualEstimate] = useState("");
+  const [kakFile, setKakFile] = useState<File | null>(null);
+  const [justFile, setJustFile] = useState<File | null>(null);
+  const [suppFile, setSuppFile] = useState<File | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  // Review Tim E-Proc (SCR-22)
+  const [eprocUrOk, setEprocUrOk] = useState(true);
+  const [eprocKakOk, setEprocKakOk] = useState(true);
+  const [eprocBudgetOk, setEprocBudgetOk] = useState(true);
+  const [eprocMethod, setEprocMethod] = useState<"OPEN" | "CLOSED">("OPEN");
+  const [eprocNotes, setEprocNotes] = useState("");
+  const [reviewing, setReviewing] = useState(false);
+
+  const canCreatePr = userRoles.includes("REQUESTOR") || userRoles.includes("SUPER_ADMIN");
+  const canEprocReview = userRoles.includes("EPROC_TEAM") || userRoles.includes("SUPER_ADMIN");
+  const isSuperAdmin = userRoles.includes("SUPER_ADMIN");
+
+  const handleAdminDeletePr = async (pr: PrRow) => {
+    if (!window.confirm(`Hapus PR "${pr.prNumber ?? pr.title}"?`)) return;
+    setNotice(null);
+    const res = await fetch("/api/admin/records", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ entityType: "PURCHASE_REQUISITION", id: pr.id }),
+    });
+    const j = (await res.json()) as { ok: boolean; error?: string; message?: string };
+    if (!res.ok || !j.ok) {
+      setNotice({ type: "err", text: j.error ?? "Gagal menghapus PR." });
+      return;
+    }
+    setSelectedPrId(null);
+    setNotice({ type: "ok", text: j.message ?? "PR berhasil dihapus." });
+    await loadData();
+  };
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/pr", { cache: "no-store" });
+      const json = (await res.json()) as {
+        ok: boolean;
+        error?: string;
+        purchaseRequisitions?: PrRow[];
+        eligibleBudgetPlans?: EligiblePlan[];
+        organizationUnits?: OrgUnitOption[];
+        activeCatalogItems?: CatalogPickItem[];
+        maxUploadMb?: number;
+        userRoles?: string[];
+      };
+      if (!res.ok || !json.ok) {
+        setError(json.error ?? "Gagal memuat data Purchase Requisition.");
+        return;
+      }
+      setPrs(json.purchaseRequisitions ?? []);
+      setEligiblePlans(json.eligibleBudgetPlans ?? []);
+      setOrgUnits(json.organizationUnits ?? []);
+      setCatalogItems(json.activeCatalogItems ?? []);
+      setMaxUploadMb(json.maxUploadMb ?? 5);
+      setUserRoles(json.userRoles ?? []);
+    } catch {
+      setError("Tidak dapat terhubung ke server.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setShowPlanPicker(false);
+        setWizardOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const startNewPrFromPlan = (plan: EligiblePlan) => {
+    setShowPlanPicker(false);
+    setEditingPrId(null);
+    setActivePlan({
+      id: plan.id,
+      code: plan.planCode,
+      title: plan.title,
+      holdAmount: plan.estimatedAmount,
+      remainingBudget: plan.remainingBudget ?? 0,
+      budgetType: plan.budgetType,
+      costCenterLabel: `${plan.costCenterCode} - ${plan.costCenterName}`,
+    });
+    setOrgUnitId(plan.defaultOrgUnitId || orgUnits[0]?.id || "");
+    setTitle(plan.title);
+    setSpecification("");
+    setVolumeDescription("");
+    const today = new Date().toISOString().slice(0, 10);
+    setNeedStartDate(today);
+    setNeedEndDate(today);
+    setBusinessJustification("");
+    setPrItems([]);
+    setManualEstimate(String(plan.estimatedAmount));
+    setExistingAttachments([]);
+    setKakFile(null);
+    setJustFile(null);
+    setSuppFile(null);
+    setRevisionBanner(null);
+    setWizardError(null);
+    setWizardStep(1);
+    setWizardOpen(true);
+  };
+
+  const openEditPr = (pr: PrRow) => {
+    setEditingPrId(pr.id);
+    setActivePlan({
+      id: pr.budgetPlanId,
+      code: pr.budgetPlanCode,
+      title: pr.budgetPlanTitle,
+      holdAmount: pr.budgetHoldAmount,
+      remainingBudget: pr.remainingBudget ?? 0,
+      budgetType: pr.budgetType,
+      costCenterLabel: `${pr.costCenterCode} - ${pr.costCenterName}`,
+    });
+    setOrgUnitId(pr.orgUnitId);
+    setTitle(pr.title);
+    setSpecification(pr.userRequirement.specification);
+    setVolumeDescription(pr.userRequirement.volumeDescription);
+    setNeedStartDate(pr.userRequirement.needStartDate);
+    setNeedEndDate(pr.userRequirement.needEndDate);
+    setBusinessJustification(pr.userRequirement.businessJustification);
+    setPrItems(pr.items);
+    setManualEstimate(String(pr.estimatedAmount));
+    setExistingAttachments(pr.attachments);
+    setKakFile(null);
+    setJustFile(null);
+    setSuppFile(null);
+    setRevisionBanner(
+      pr.status === "NEED_REVISION" && pr.lastRevisionNote
+        ? `Catatan Revisi (${pr.lastRevisionByName ?? "Reviewer"}): ${pr.lastRevisionNote}`
+        : null,
+    );
+    setWizardError(null);
+    setWizardStep(1);
+    setWizardOpen(true);
+  };
+
+  const addCatalogItemToPr = (cat: CatalogPickItem) => {
+    setPrItems((prev) => [
+      ...prev,
+      {
+        id: `tmp-${Date.now()}-${Math.random()}`,
+        source: "CATALOG",
+        catalogItemId: cat.id,
+        itemCode: cat.itemCode,
+        itemName: cat.name,
+        uom: cat.uom,
+        quantity: 1,
+        unitPrice: cat.currentUnitPrice,
+        subtotal: cat.currentUnitPrice,
+        specificationNote: cat.specification,
+      },
+    ]);
+  };
+
+  const addNonCatalogRow = () => {
+    setPrItems((prev) => [
+      ...prev,
+      {
+        id: `tmp-${Date.now()}-${Math.random()}`,
+        source: "NON_CATALOG",
+        catalogItemId: null,
+        itemCode: "NON-CAT",
+        itemName: "",
+        uom: "Unit",
+        quantity: 1,
+        unitPrice: 0,
+        subtotal: 0,
+        specificationNote: "",
+      },
+    ]);
+  };
+
+  const updatePrItem = (idx: number, patch: Partial<PrItemRow>) => {
+    setPrItems((prev) =>
+      prev.map((row, i) => {
+        if (i !== idx) return row;
+        const next = { ...row, ...patch };
+        next.subtotal = Math.round((Number(next.quantity) || 0) * (Number(next.unitPrice) || 0));
+        return next;
+      }),
+    );
+  };
+
+  const computedItemsTotal = prItems.reduce((acc, it) => acc + it.subtotal, 0);
+  const effectiveEstimate =
+    computedItemsTotal > 0 ? computedItemsTotal : Math.round(Number(manualEstimate) || 0);
+  const exceedsHold = activePlan ? effectiveEstimate > activePlan.holdAmount : false;
+
+  const handleSavePr = async (action: "draft" | "submit") => {
+    if (!activePlan) return;
+    setNotice(null);
+    setWizardError(null);
+    setSubmitting(true);
+    try {
+      const fd = new FormData();
+      fd.set("action", action);
+      if (editingPrId) fd.set("prId", editingPrId);
+      fd.set("budgetPlanId", activePlan.id);
+      fd.set("orgUnitId", orgUnitId);
+      fd.set("title", title);
+      fd.set("specification", specification);
+      fd.set("volumeDescription", volumeDescription);
+      fd.set("needStartDate", needStartDate);
+      fd.set("needEndDate", needEndDate);
+      fd.set("businessJustification", businessJustification);
+      fd.set("itemsJson", JSON.stringify(prItems));
+      fd.set("estimatedAmount", String(effectiveEstimate));
+      if (kakFile) fd.set("kakDraftFile", kakFile);
+      if (justFile) fd.set("justificationFile", justFile);
+      if (suppFile) fd.set("supportingFile", suppFile);
+
+      const res = await fetch("/api/pr", { method: "POST", body: fd });
+      const json = (await res.json()) as {
+        ok: boolean;
+        error?: string;
+        message?: string;
+        budgetWarning?: string | null;
+      };
+      if (!res.ok || !json.ok) {
+        setWizardError(json.error ?? "Gagal memproses PR.");
+        return;
+      }
+      setNotice({
+        type: json.budgetWarning ? "warn" : "ok",
+        text: json.budgetWarning ?? json.message ?? "PR berhasil diproses.",
+      });
+      setWizardOpen(false);
+      await loadData();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleEprocDecision = async (prId: string, decision: "APPROVE_EPROC" | "REVISION") => {
+    setNotice(null);
+    setReviewing(true);
+    try {
+      const res = await fetch(`/api/pr/${prId}/eproc-review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          decision,
+          procurementMethod: decision === "APPROVE_EPROC" ? eprocMethod : undefined,
+          checklist: {
+            urComplete: eprocUrOk,
+            kakAttached: eprocKakOk,
+            budgetMatched: eprocBudgetOk,
+          },
+          notes: eprocNotes,
+        }),
+      });
+      const json = (await res.json()) as { ok: boolean; error?: string; message?: string };
+      if (!res.ok || !json.ok) {
+        setNotice({ type: "err", text: json.error ?? "Gagal menyimpan hasil review Tim E-Proc." });
+        return;
+      }
+      setNotice({ type: "ok", text: json.message ?? "Review Tim E-Proc berhasil disimpan." });
+      setEprocNotes("");
+      await loadData();
+    } finally {
+      setReviewing(false);
+    }
+  };
+
+  const filteredPrs = prs.filter((pr) => {
+    const matchStatus = statusFilter === "ALL" || pr.status === statusFilter;
+    const q = search.trim().toLowerCase();
+    const matchSearch =
+      !q ||
+      (pr.prNumber ?? "draft").toLowerCase().includes(q) ||
+      pr.title.toLowerCase().includes(q) ||
+      pr.budgetPlanCode.toLowerCase().includes(q);
+    return matchStatus && matchSearch;
+  });
+
+  const selectedPr = prs.find((p) => p.id === selectedPrId) ?? null;
+
+  if (loading) return <p className="text-sm text-ink-secondary">Memuat data Purchase Requisition...</p>;
+  if (error) {
+    return (
+      <div className="rounded-[6px] border border-danger/40 bg-danger-bg p-5 text-sm text-danger">
+        {error}
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-ink">
+            Purchase Requisition &amp; User Requirement
+          </h1>
+          <p className="mt-1 text-sm text-ink-secondary">
+            Relasi ketat 1 Rencana Belanja = 1 PR. Urutan alur: Approval Internal, Review Tim E-Proc (Terbuka/Tertutup), lalu Dynamic Approval Matrix.
+          </p>
+        </div>
+        {canCreatePr && (
+          <button
+            type="button"
+            onClick={() => setShowPlanPicker(true)}
+            className="btn-primary h-10 px-4 text-xs"
+          >
+            <Plus size={16} weight="bold" aria-hidden="true" />
+            Buat PR ({eligiblePlans.length})
+          </button>
+        )}
+      </div>
+
+      {notice && (
+        <div
+          role={notice.type === "err" ? "alert" : "status"}
+          className={
+            notice.type === "err"
+              ? "flex items-center gap-2 rounded-[6px] border border-danger/40 bg-danger-bg px-4 py-3 text-sm text-danger"
+              : notice.type === "warn"
+                ? "flex items-center gap-2 rounded-[6px] border border-warning/40 bg-warning-bg px-4 py-3 text-sm text-warning"
+                : "flex items-center gap-2 rounded-[6px] border border-success/40 bg-success-bg px-4 py-3 text-sm text-success"
+          }
+        >
+          {notice.type === "ok" ? (
+            <CheckCircle size={18} weight="fill" aria-hidden="true" />
+          ) : (
+            <WarningCircle size={18} weight="fill" aria-hidden="true" />
+          )}
+          <span>{notice.text}</span>
+        </div>
+      )}
+
+      {/* Filter & Pencarian */}
+      <div className="surface-card grid grid-cols-1 gap-3 p-4 sm:grid-cols-12">
+        <div className="sm:col-span-8">
+          <label htmlFor="pr-search" className="field-label">Pencarian PR</label>
+          <div className="relative">
+            <MagnifyingGlass
+              size={15}
+              className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-muted"
+              aria-hidden="true"
+            />
+            <input
+              id="pr-search"
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Cari nomor PR, judul pengadaan, atau kode rencana belanja..."
+              className="field-control-sm pl-9"
+            />
+          </div>
+        </div>
+        <div className="sm:col-span-4">
+          <label htmlFor="pr-status-filter" className="field-label">Status PR</label>
+          <select
+            id="pr-status-filter"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="field-control-sm"
+          >
+            <option value="ALL">Semua Status</option>
+            <option value="DRAFT">Draft</option>
+            <option value="WAIT_INTERNAL_APPR">Approval Internal</option>
+            <option value="WAIT_EPROC_REV">Review Tim E-Proc</option>
+            <option value="WAIT_MATRIX_APPR">Approval Matrix</option>
+            <option value="NEED_REVISION">Perlu Revisi</option>
+            <option value="APPROVED">Disetujui (Siap HPS)</option>
+            <option value="REJECTED">Ditolak</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Tabel Daftar PR (SCR-20) */}
+      <section className="surface-card overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[780px] border-collapse text-left text-sm">
+            <thead>
+              <tr className="border-b border-border bg-subtle text-xs font-semibold text-ink-secondary">
+                <th className="px-4 py-2.5">No. PR</th>
+                <th className="px-4 py-2.5">Judul</th>
+                <th className="px-4 py-2.5">Tipe CapEx/OpEx</th>
+                <th className="px-4 py-2.5 text-right">Estimasi Nilai</th>
+                <th className="px-4 py-2.5">Status</th>
+                <th className="px-4 py-2.5 text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {filteredPrs.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-10 text-center text-sm text-ink-secondary">
+                    Belum ada dokumen Purchase Requisition. Mulai dengan memilih Rencana Belanja yang memiliki Budget Hold aktif.
+                  </td>
+                </tr>
+              ) : (
+                filteredPrs.map((pr) => {
+                  const badge = STATUS_LABEL[pr.status];
+                  return (
+                    <tr
+                      key={pr.id}
+                      className={selectedPrId === pr.id ? "bg-brand-subtle/60" : "hover:bg-subtle/60"}
+                    >
+                      <td className="px-4 py-3 font-mono text-xs whitespace-nowrap">
+                        <span className="font-semibold text-brand">{pr.prNumber ?? "DRAFT"}</span>
+                        <span className="ml-1.5 rounded-[4px] bg-subtle px-1.5 py-0.5 text-[11px] text-ink-secondary">
+                          v{pr.currentVersion}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <p className="font-semibold text-ink">{pr.title}</p>
+                        <p className="font-mono text-[11px] text-ink-muted">
+                          {pr.budgetPlanCode} / {pr.costCenterCode}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <span className="inline-flex rounded-[4px] bg-brand-subtle px-2 py-0.5 font-mono text-xs font-semibold text-brand">
+                          {pr.budgetType === "CAPEX" ? "CapEx" : "OpEx"}
+                        </span>
+                        {pr.procurementMethod && (
+                          <div className="mt-0.5 text-[11px] text-ink-muted">
+                            {pr.procurementMethod === "OPEN" ? "Terbuka" : "Tertutup"}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono text-xs tabular-nums-strict">
+                        <div className="font-semibold text-ink">{formatIDR(pr.estimatedAmount)}</div>
+                        <div className="text-[11px] text-ink-muted">
+                          Hold: {formatIDR(pr.budgetHoldAmount)}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <span className={`inline-flex rounded-[4px] px-2 py-0.5 text-xs font-semibold ${badge.cls}`}>
+                          {badge.label}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-3">
+                          {canCreatePr && (pr.status === "DRAFT" || pr.status === "NEED_REVISION") && (
+                            <button
+                              type="button"
+                              onClick={() => openEditPr(pr)}
+                              className="text-xs font-semibold text-warning hover:underline"
+                            >
+                              {pr.status === "NEED_REVISION" ? "Revisi & Submit Ulang" : "Lanjutkan Draft"}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedPrId(pr.id);
+                              setEprocNotes("");
+                            }}
+                            className="text-xs font-semibold text-brand hover:underline"
+                          >
+                            {canEprocReview && pr.status === "WAIT_EPROC_REV" ? "Review E-Proc" : "Detail"}
+                          </button>
+                          {isSuperAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => void handleAdminDeletePr(pr)}
+                              className="text-xs font-semibold text-danger hover:underline"
+                            >
+                              Hapus
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Split-Pane Detail & Review Tim E-Proc (SCR-22) */}
+      {selectedPr && (
+        <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="space-y-4 rounded-[6px] border border-border bg-panel p-5 lg:col-span-8">
+            <div className="flex items-start justify-between border-b border-border pb-3">
+              <div>
+                <p className="font-mono text-xs text-brand">
+                  {selectedPr.prNumber ?? "DRAFT"} / v{selectedPr.currentVersion} / {selectedPr.budgetPlanCode}
+                </p>
+                <h2 className="text-lg font-semibold text-ink">{selectedPr.title}</h2>
+                <p className="text-xs text-ink-secondary">
+                  Pemohon: {selectedPr.createdByName} | Unit: {selectedPr.orgUnitLabel} | Cost Center: {selectedPr.costCenterCode}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedPrId(null)}
+                className="text-xs font-medium text-ink-secondary hover:text-ink"
+              >
+                Tutup
+              </button>
+            </div>
+
+            <PrWorkflowStepper
+              status={selectedPr.status}
+              procurementMethod={selectedPr.procurementMethod}
+            />
+
+            {selectedPr.lastRevisionNote && (
+              <div className="rounded-[4px] border border-danger/40 bg-danger-bg p-3 text-xs text-danger">
+                Catatan Revisi Terakhir ({selectedPr.lastRevisionByName}): {selectedPr.lastRevisionNote}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-4 text-xs sm:grid-cols-2">
+              <div className="rounded-[4px] border border-border bg-subtle p-3">
+                <p className="font-semibold text-ink">Spesifikasi Teknis (UR)</p>
+                <p className="mt-1 whitespace-pre-wrap text-ink-secondary">
+                  {selectedPr.userRequirement.specification || "-"}
+                </p>
+              </div>
+              <div className="rounded-[4px] border border-border bg-subtle p-3">
+                <p className="font-semibold text-ink">Justifikasi Bisnis &amp; Jadwal</p>
+                <p className="mt-1 text-ink-secondary">
+                  Volume: {selectedPr.userRequirement.volumeDescription || "-"}
+                </p>
+                <p className="font-mono text-[11px] text-ink-muted">
+                  Periode: {selectedPr.userRequirement.needStartDate || "-"} s/d {selectedPr.userRequirement.needEndDate || "-"}
+                </p>
+                <p className="mt-1 whitespace-pre-wrap text-ink-secondary">
+                  {selectedPr.userRequirement.businessJustification || "-"}
+                </p>
+              </div>
+            </div>
+
+            {selectedPr.items.length > 0 && (
+              <div>
+                <h3 className="mb-2 text-xs font-semibold text-ink">Rincian Item PR</h3>
+                <div className="overflow-x-auto">
+                  <table className="w-full border-collapse text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                        <th className="px-3 py-2">Sumber &amp; Item</th>
+                        <th className="px-3 py-2 text-right">Qty</th>
+                        <th className="px-3 py-2 text-right">Harga Satuan</th>
+                        <th className="px-3 py-2 text-right">Subtotal</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {selectedPr.items.map((it) => (
+                        <tr key={it.id}>
+                          <td className="px-3 py-2">
+                            <span className="font-mono text-[11px] text-brand">{it.itemCode}</span>{" "}
+                            <span className="font-medium text-ink">{it.itemName}</span>
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono tabular-nums-strict">
+                            {it.quantity} {it.uom}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono tabular-nums-strict">
+                            {formatIDR(it.unitPrice)}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict">
+                            {formatIDR(it.subtotal)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            <div>
+              <h3 className="mb-2 text-xs font-semibold text-ink">Lampiran Dokumen (Max {maxUploadMb} MB)</h3>
+              {selectedPr.attachments.length === 0 ? (
+                <p className="text-xs text-ink-muted">Belum ada lampiran.</p>
+              ) : (
+                <ul className="flex flex-wrap gap-2">
+                  {selectedPr.attachments.map((att) => (
+                    <li key={att.id}>
+                      <a
+                        href={`/api/files/${att.id}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-[4px] border border-border bg-subtle px-2.5 py-1.5 text-xs font-medium text-brand hover:underline"
+                      >
+                        <FileText size={14} aria-hidden="true" />
+                        [{att.docType}] {att.originalName}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            {/* Jejak Dynamic Approval Matrix (termasuk penanda SKIPPED otomatis) */}
+            {selectedPr.approvalSteps.length > 0 && (
+              <div>
+                <h3 className="mb-2 text-xs font-semibold text-ink">Routing Dynamic Approval Matrix</h3>
+                <ul className="divide-y divide-border rounded-[4px] border border-border text-xs">
+                  {selectedPr.approvalSteps.map((step) => (
+                    <li key={step.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                      <div>
+                        <span className="font-mono font-semibold text-ink">
+                          Level {step.levelOrder} ({step.requiredJobLevel})
+                        </span>
+                        {step.approverName && (
+                          <span className="ml-2 text-ink-secondary">{step.approverName}</span>
+                        )}
+                        {step.notes && <p className="text-[11px] text-ink-muted">{step.notes}</p>}
+                      </div>
+                      <span
+                        className={
+                          step.decision === "APPROVED"
+                            ? "rounded-[4px] bg-success-bg px-2 py-0.5 font-semibold text-success"
+                            : step.decision === "SKIPPED"
+                              ? "rounded-[4px] bg-brand-subtle px-2 py-0.5 font-semibold text-brand"
+                              : step.decision === "REJECTED" || step.decision === "REVISION"
+                                ? "rounded-[4px] bg-danger-bg px-2 py-0.5 font-semibold text-danger"
+                                : "rounded-[4px] bg-warning-bg px-2 py-0.5 font-semibold text-warning"
+                        }
+                      >
+                        {step.isSkippedDuplicate ? "SKIPPED (Sudah Approve Internal)" : step.decision}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+
+          {/* Panel Kanan: Review Tim E-Proc (SCR-22) atau Ringkasan Status */}
+          <aside className="h-fit rounded-[6px] border border-border bg-panel p-5 lg:sticky lg:top-6 lg:col-span-4">
+            {canEprocReview && selectedPr.status === "WAIT_EPROC_REV" ? (
+              <div className="space-y-4">
+                <div>
+                  <h3 className="text-sm font-semibold text-ink">Review Paket UR &amp; PR (Tim E-Proc)</h3>
+                  <p className="mt-1 text-xs text-ink-secondary">
+                    Approval Internal telah disetujui oleh {selectedPr.internalApprovedByName ?? "-"}. Tentukan metode pengadaan untuk memulai Dynamic Approval Matrix.
+                  </p>
+                </div>
+
+                <fieldset className="space-y-2 rounded-[4px] border border-border bg-subtle p-3 text-xs">
+                  <legend className="px-1 font-semibold text-ink">Checklist Kelengkapan</legend>
+                  <label className="flex items-center gap-2 text-ink">
+                    <input
+                      type="checkbox"
+                      checked={eprocUrOk}
+                      onChange={(e) => setEprocUrOk(e.target.checked)}
+                    />
+                    Spesifikasi &amp; Justifikasi UR lengkap
+                  </label>
+                  <label className="flex items-center gap-2 text-ink">
+                    <input
+                      type="checkbox"
+                      checked={eprocKakOk}
+                      onChange={(e) => setEprocKakOk(e.target.checked)}
+                    />
+                    Draft KAK terlampir dan terbaca (jika ada)
+                  </label>
+                  <label className="flex items-center gap-2 text-ink">
+                    <input
+                      type="checkbox"
+                      checked={eprocBudgetOk}
+                      onChange={(e) => setEprocBudgetOk(e.target.checked)}
+                    />
+                    Estimasi sesuai Budget Hold ({formatIDR(selectedPr.budgetHoldAmount)})
+                  </label>
+                </fieldset>
+
+                <fieldset className="space-y-2 text-xs">
+                  <legend className="font-semibold text-ink">Metode Pengadaan (Wajib jika Sesuai)</legend>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="flex items-center gap-2 rounded-[4px] border border-border px-3 py-2 text-ink">
+                      <input
+                        type="radio"
+                        name="eproc-method"
+                        value="OPEN"
+                        checked={eprocMethod === "OPEN"}
+                        onChange={() => setEprocMethod("OPEN")}
+                      />
+                      Terbuka (OPEN)
+                    </label>
+                    <label className="flex items-center gap-2 rounded-[4px] border border-border px-3 py-2 text-ink">
+                      <input
+                        type="radio"
+                        name="eproc-method"
+                        value="CLOSED"
+                        checked={eprocMethod === "CLOSED"}
+                        onChange={() => setEprocMethod("CLOSED")}
+                      />
+                      Tertutup (CLOSED)
+                    </label>
+                  </div>
+                </fieldset>
+
+                <div>
+                  <label htmlFor="eproc-notes" className="mb-1 block text-xs font-semibold text-ink">
+                    Catatan Review Tim E-Proc (Wajib min 10 karakter)
+                  </label>
+                  <textarea
+                    id="eproc-notes"
+                    rows={4}
+                    value={eprocNotes}
+                    onChange={(e) => setEprocNotes(e.target.value)}
+                    placeholder="Tuliskan hasil verifikasi dokumen UR/PR dan dasar pemilihan metode pengadaan..."
+                    className="w-full rounded-[4px] border border-border-strong bg-panel p-2.5 text-xs text-ink"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={reviewing}
+                    onClick={() => void handleEprocDecision(selectedPr.id, "APPROVE_EPROC")}
+                    className="btn-success h-10 px-3 text-xs disabled:opacity-50"
+                  >
+                    Sesuai &amp; Lanjut Matrix
+                  </button>
+                  <button
+                    type="button"
+                    disabled={reviewing}
+                    onClick={() => void handleEprocDecision(selectedPr.id, "REVISION")}
+                    className="btn-warning h-10 px-3 text-xs disabled:opacity-50"
+                  >
+                    Minta Revisi
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3 text-xs">
+                <h3 className="text-sm font-semibold text-ink">Ringkasan Alur PR</h3>
+                <dl className="ledger-rule divide-y divide-border">
+                  <div className="flex justify-between py-2">
+                    <dt className="text-ink-secondary">Status PR</dt>
+                    <dd className="font-semibold text-ink">{STATUS_LABEL[selectedPr.status].label}</dd>
+                  </div>
+                  <div className="flex justify-between py-2">
+                    <dt className="text-ink-secondary">Estimasi PR</dt>
+                    <dd className="font-mono font-semibold text-ink tabular-nums-strict">
+                      {formatIDR(selectedPr.estimatedAmount)}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between py-2">
+                    <dt className="text-ink-secondary">Budget Hold</dt>
+                    <dd className="font-mono text-ink tabular-nums-strict">
+                      {formatIDR(selectedPr.budgetHoldAmount)}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between py-2">
+                    <dt className="text-ink-secondary">Approval Internal</dt>
+                    <dd className="text-ink">{selectedPr.internalApprovedByName ?? "Menunggu"}</dd>
+                  </div>
+                  <div className="flex justify-between py-2">
+                    <dt className="text-ink-secondary">Review Tim E-Proc</dt>
+                    <dd className="text-ink">
+                      {selectedPr.eprocReviewedByName
+                        ? `${selectedPr.eprocReviewedByName} (${selectedPr.procurementMethod ?? "-"})`
+                        : "Menunggu"}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between py-2">
+                    <dt className="text-ink-secondary">Status HPS</dt>
+                    <dd className="font-mono text-ink">
+                      {selectedPr.linkedHpsNumber ?? selectedPr.linkedHpsStatus ?? "Belum Ditugaskan"}
+                    </dd>
+                  </div>
+                </dl>
+                {selectedPr.revisionHistory.length > 0 && (
+                  <div className="pt-2">
+                    <p className="font-semibold text-ink">Riwayat Versi Submit</p>
+                    <ul className="mt-1.5 space-y-1 text-[11px] text-ink-secondary">
+                      {selectedPr.revisionHistory.map((h) => (
+                        <li key={h.versionNo}>
+                          <span className="font-mono font-semibold text-brand">v{h.versionNo}</span>{" "}
+                          ({formatDateTimeID(h.submittedAt)}): {formatIDR(h.estimatedAmount)}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
+          </aside>
+        </section>
+      )}
+
+      {/* Modal 1: Pilih Rencana Belanja (Relasi ketat 1:1) */}
+      {showPlanPicker && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="plan-picker-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+        >
+          <div className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-[6px] border border-border bg-panel p-5">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div>
+                <h2 id="plan-picker-title" className="text-base font-semibold text-ink">
+                  Pilih Rencana Belanja (Budget Hold Aktif)
+                </h2>
+                <p className="text-xs text-ink-secondary">
+                  Hanya menampilkan Rencana Belanja berstatus Dalam Pengajuan Budget yang belum terikat pada PR lain (aturan 1:1).
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Tutup modal pilih rencana belanja"
+                onClick={() => setShowPlanPicker(false)}
+                className="rounded-[4px] p-1.5 text-ink-secondary hover:bg-subtle hover:text-ink"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {eligiblePlans.length === 0 ? (
+              <p className="py-8 text-center text-sm text-ink-secondary">
+                Tidak ada Rencana Belanja yang tersedia. Buat Pengajuan Penggunaan Budget terlebih dahulu di modul Budgeting.
+              </p>
+            ) : (
+              <ul className="mt-4 divide-y divide-border">
+                {eligiblePlans.map((plan) => (
+                  <li key={plan.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                    <div>
+                      <p className="font-mono text-xs font-semibold text-brand">
+                        {plan.planCode} / {plan.costCenterCode} ({plan.budgetType})
+                      </p>
+                      <p className="text-sm font-semibold text-ink">{plan.title}</p>
+                      <p className="text-xs text-ink-secondary">
+                        Target {plan.plannedQuarter} {plan.plannedYear} | Budget Hold:{" "}
+                        <span className="font-mono font-semibold text-ink tabular-nums-strict">
+                          {formatIDR(plan.estimatedAmount)}
+                        </span>
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => startNewPrFromPlan(plan)}
+                      className="btn-primary h-9 px-3.5 text-xs"
+                    >
+                      Pilih &amp; Susun UR
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Modal 2: Wizard 2-Step UR & PR (SCR-21) */}
+      {wizardOpen && activePlan && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pr-wizard-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+        >
+          <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-[6px] border border-border bg-panel p-5">
+            <div className="flex items-start justify-between border-b border-border pb-3">
+              <div>
+                <p className="font-mono text-xs text-brand">
+                  {activePlan.code} ({activePlan.budgetType}) / Hold: {formatIDR(activePlan.holdAmount)}
+                </p>
+                <h2 id="pr-wizard-title" className="text-lg font-semibold text-ink">
+                  {editingPrId ? "Edit / Revisi Paket UR & PR" : "Wizard Penyusunan UR & PR"}
+                </h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Tutup wizard UR & PR"
+                onClick={() => setWizardOpen(false)}
+                className="rounded-[4px] p-1.5 text-ink-secondary hover:bg-subtle hover:text-ink"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {revisionBanner && (
+              <div className="mt-3 rounded-[4px] border border-danger/40 bg-danger-bg px-3.5 py-2.5 text-xs text-danger">
+                {revisionBanner}
+              </div>
+            )}
+
+            {wizardError && (
+              <div role="alert" className="mt-3 rounded-[4px] border border-danger/40 bg-danger-bg px-3.5 py-2.5 text-xs font-medium text-danger">
+                {wizardError}
+              </div>
+            )}
+
+            {/* Ringkasan Rencana Belanja Read-Only (FSD Step 6) */}
+            <div className="mt-4 grid grid-cols-1 gap-3 rounded-[6px] border border-border bg-subtle/60 p-3.5 text-xs sm:grid-cols-3">
+              <div>
+                <p className="text-[11px] font-semibold text-ink-muted">Cost Center ({activePlan.budgetType})</p>
+                <p className="mt-0.5 font-medium text-ink">{activePlan.costCenterLabel}</p>
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold text-ink-muted">Nominal Rencana Belanja (Hold)</p>
+                <p className="mt-0.5 font-mono font-semibold text-brand tabular-nums-strict">
+                  {formatIDR(activePlan.holdAmount)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold text-ink-muted">Sisa Anggaran Cost Center</p>
+                <p className="mt-0.5 font-mono font-semibold text-success tabular-nums-strict">
+                  {formatIDR(activePlan.remainingBudget)}
+                </p>
+              </div>
+            </div>
+
+            {/* Step Tabs */}
+            <div className="tab-strip mt-4">
+              <button
+                type="button"
+                data-active={wizardStep === 1}
+                onClick={() => setWizardStep(1)}
+                className="tab-btn"
+              >
+                1. User Requirement (UR)
+              </button>
+              <button
+                type="button"
+                data-active={wizardStep === 2}
+                onClick={() => setWizardStep(2)}
+                className="tab-btn"
+              >
+                2. Form PR &amp; Lampiran
+              </button>
+            </div>
+
+            {wizardStep === 1 ? (
+              <div className="mt-5 space-y-4">
+                <div>
+                  <label htmlFor="ur-spec" className="field-label">
+                    Spesifikasi Teknis Kebutuhan <span className="text-danger">*</span>{" "}
+                    <span className="font-normal text-ink-muted">(min 10 karakter saat Submit)</span>
+                  </label>
+                  <textarea
+                    id="ur-spec"
+                    rows={3}
+                    value={specification}
+                    onChange={(e) => setSpecification(e.target.value)}
+                    placeholder="Uraikan spesifikasi teknis barang/jasa, standar mutu, SLA, dan output yang diharapkan..."
+                    className="field-textarea text-xs"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-3">
+                  <div>
+                    <label htmlFor="ur-vol" className="field-label">
+                      Volume / Kuantitas <span className="text-danger">*</span>
+                    </label>
+                    <input
+                      id="ur-vol"
+                      type="text"
+                      value={volumeDescription}
+                      onChange={(e) => setVolumeDescription(e.target.value)}
+                      placeholder="Contoh: 10 Unit / 1 Paket"
+                      className="field-control-sm"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="ur-start" className="field-label">
+                      Jadwal Mulai Kebutuhan <span className="text-danger">*</span>
+                    </label>
+                    <input
+                      id="ur-start"
+                      type="date"
+                      value={needStartDate}
+                      onChange={(e) => setNeedStartDate(e.target.value)}
+                      className="field-control-sm"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="ur-end" className="field-label">
+                      Jadwal Akhir Kebutuhan <span className="text-danger">*</span>
+                    </label>
+                    <input
+                      id="ur-end"
+                      type="date"
+                      value={needEndDate}
+                      onChange={(e) => setNeedEndDate(e.target.value)}
+                      className="field-control-sm"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="ur-just" className="field-label">
+                    Justifikasi Bisnis <span className="text-danger">*</span>{" "}
+                    <span className="font-normal text-ink-muted">(min 10 karakter saat Submit)</span>
+                  </label>
+                  <textarea
+                    id="ur-just"
+                    rows={3}
+                    value={businessJustification}
+                    onChange={(e) => setBusinessJustification(e.target.value)}
+                    placeholder="Jelaskan urgensi bisnis dan dampak operasional pengadaan ini..."
+                    className="field-textarea text-xs"
+                  />
+                </div>
+
+                {/* Pilih Item dari Repository Katalog (Opsional, FSD Step 7) */}
+                <div className="space-y-3 rounded-[4px] border border-border bg-subtle p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-ink">
+                      Pilih Item dari Repository Katalog (Opsional)
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {catalogItems.length > 0 && (
+                        <select
+                          aria-label="Tambah item dari katalog aktif"
+                          defaultValue=""
+                          onChange={(e) => {
+                            const found = catalogItems.find((c) => c.id === e.target.value);
+                            if (found) addCatalogItemToPr(found);
+                            e.target.value = "";
+                          }}
+                          className="h-8 rounded-[4px] border border-border-strong bg-panel px-2.5 text-xs text-ink"
+                        >
+                          <option value="">+ Pilih dari Katalog Aktif...</option>
+                          {catalogItems.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.itemCode} - {c.name} ({formatIDR(c.currentUnitPrice)}/{c.uom})
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <button
+                        type="button"
+                        onClick={addNonCatalogRow}
+                        className="h-8 rounded-[4px] border border-border-strong bg-panel px-2.5 text-xs font-semibold text-ink hover:bg-subtle"
+                      >
+                        + Item Non-Katalog
+                      </button>
+                    </div>
+                  </div>
+
+                  {prItems.length > 0 && (
+                    <div className="overflow-x-auto">
+                      <table className="w-full border-collapse text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-border text-ink-secondary">
+                            <th className="py-1.5 pr-2">Nama Item</th>
+                            <th className="w-20 py-1.5 pr-2">Satuan</th>
+                            <th className="w-20 py-1.5 pr-2">Qty</th>
+                            <th className="w-36 py-1.5 pr-2">Harga Satuan (Rp)</th>
+                            <th className="w-32 py-1.5 text-right">Subtotal</th>
+                            <th className="w-8 py-1.5" />
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          {prItems.map((row, idx) => (
+                            <tr key={row.id}>
+                              <td className="py-1.5 pr-2">
+                                <input
+                                  type="text"
+                                  aria-label={`Nama item baris ${idx + 1}`}
+                                  value={row.itemName}
+                                  onChange={(e) => updatePrItem(idx, { itemName: e.target.value })}
+                                  placeholder="Nama barang/jasa"
+                                  className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2 text-xs text-ink"
+                                />
+                              </td>
+                              <td className="py-1.5 pr-2">
+                                <input
+                                  type="text"
+                                  aria-label={`Satuan baris ${idx + 1}`}
+                                  value={row.uom}
+                                  onChange={(e) => updatePrItem(idx, { uom: e.target.value })}
+                                  className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2 text-xs text-ink"
+                                />
+                              </td>
+                              <td className="py-1.5 pr-2">
+                                <input
+                                  type="number"
+                                  min={1}
+                                  aria-label={`Kuantitas baris ${idx + 1}`}
+                                  value={row.quantity}
+                                  onChange={(e) =>
+                                    updatePrItem(idx, { quantity: Number(e.target.value) })
+                                  }
+                                  className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2 font-mono text-xs text-ink"
+                                />
+                              </td>
+                              <td className="py-1.5 pr-2">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  aria-label={`Harga satuan baris ${idx + 1}`}
+                                  value={row.unitPrice}
+                                  onChange={(e) =>
+                                    updatePrItem(idx, { unitPrice: Number(e.target.value) })
+                                  }
+                                  className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2 font-mono text-xs text-ink"
+                                />
+                              </td>
+                              <td className="py-1.5 text-right font-mono font-semibold tabular-nums-strict">
+                                {formatIDR(row.subtotal)}
+                              </td>
+                              <td className="py-1.5 text-right">
+                                <button
+                                  type="button"
+                                  aria-label={`Hapus baris ${idx + 1}`}
+                                  onClick={() =>
+                                    setPrItems((prev) => prev.filter((_, i) => i !== idx))
+                                  }
+                                  className="rounded-[4px] p-1 text-danger hover:bg-danger-bg"
+                                >
+                                  <Trash size={14} />
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex justify-end border-t border-border pt-3">
+                  <button
+                    type="button"
+                    onClick={() => setWizardStep(2)}
+                    className="btn-primary h-9 px-4 text-xs"
+                  >
+                    Lanjut ke Form PR
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-5 space-y-5">
+                {/* Form PR (FSD Steps 9-10): Cost Center read-only, Divisi & Departemen, Judul PR, Estimasi Nilai, Lampiran opsional */}
+                <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-12">
+                  <div className="sm:col-span-6">
+                    <label htmlFor="pr-cc-ro" className="field-label">
+                      Cost Center (Mengikuti Rencana Belanja)
+                    </label>
+                    <input
+                      id="pr-cc-ro"
+                      type="text"
+                      readOnly
+                      value={`${activePlan.costCenterLabel} (${activePlan.budgetType})`}
+                      className="field-control-sm border-border bg-subtle text-ink-secondary"
+                    />
+                  </div>
+                  <div className="sm:col-span-6">
+                    <label htmlFor="pr-org" className="field-label">
+                      Divisi &amp; Departemen / Unit Pemohon <span className="text-danger">*</span>
+                    </label>
+                    <select
+                      id="pr-org"
+                      value={orgUnitId}
+                      onChange={(e) => setOrgUnitId(e.target.value)}
+                      className="field-control-sm"
+                    >
+                      {orgUnits.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          [{o.levelType}] {o.code} - {o.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="sm:col-span-7">
+                    <label htmlFor="pr-title" className="field-label">
+                      Judul PR <span className="text-danger">*</span>
+                    </label>
+                    <input
+                      id="pr-title"
+                      type="text"
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
+                      placeholder="Masukkan judul pengadaan / PR"
+                      className="field-control-sm"
+                    />
+                  </div>
+                  <div className="sm:col-span-5">
+                    <label htmlFor="pr-manual-est" className="field-label">
+                      Estimasi Nilai PR (Rp) <span className="text-danger">*</span>
+                    </label>
+                    {computedItemsTotal > 0 ? (
+                      <input
+                        id="pr-manual-est"
+                        type="text"
+                        readOnly
+                        value={`${formatIDR(computedItemsTotal)} (dari ${prItems.length} item UR)`}
+                        className="field-control-sm border-border bg-subtle font-mono font-semibold text-brand"
+                      />
+                    ) : (
+                      <input
+                        id="pr-manual-est"
+                        type="number"
+                        min={0}
+                        value={manualEstimate}
+                        onChange={(e) => setManualEstimate(e.target.value)}
+                        className="field-control-sm font-mono"
+                      />
+                    )}
+                  </div>
+                </div>
+
+                {/* Upload Lampiran (Max 5 MB per file) */}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <div>
+                    <label htmlFor="file-kak" className="field-label">
+                      Draft KAK (Opsional, max {maxUploadMb} MB)
+                    </label>
+                    <input
+                      id="file-kak"
+                      type="file"
+                      accept=".pdf,.xlsx,.csv,.jpg,.jpeg,.png"
+                      onChange={(e) => setKakFile(e.target.files?.[0] ?? null)}
+                      className="field-file-box"
+                    />
+                    {existingAttachments.some((a) => a.docType === "KAK_DRAFT") && !kakFile && (
+                      <p className="mt-1 font-mono text-[11px] text-success">
+                        Draft KAK sudah terlampir (tetap dipakai jika tidak diganti).
+                      </p>
+                    )}
+                  </div>
+                  <div>
+                    <label htmlFor="file-just" className="field-label">
+                      Dokumen Justifikasi (Opsional)
+                    </label>
+                    <input
+                      id="file-just"
+                      type="file"
+                      accept=".pdf,.xlsx,.csv,.jpg,.jpeg,.png"
+                      onChange={(e) => setJustFile(e.target.files?.[0] ?? null)}
+                      className="field-file-box"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="file-supp" className="field-label">
+                      Lampiran Pendukung (Opsional)
+                    </label>
+                    <input
+                      id="file-supp"
+                      type="file"
+                      accept=".pdf,.xlsx,.csv,.jpg,.jpeg,.png"
+                      onChange={(e) => setSuppFile(e.target.files?.[0] ?? null)}
+                      className="field-file-box"
+                    />
+                  </div>
+                </div>
+
+                {/* Real-Time Budget Hold Comparison (pola Ramp) */}
+                <BudgetUtilizationMeter
+                  label={`Perbandingan Estimasi PR terhadap Budget Hold (${activePlan.code})`}
+                  limitAmount={activePlan.holdAmount}
+                  incomingAmount={effectiveEstimate}
+                  incomingLabel="Total Estimasi PR"
+                  limitLabel="Budget Hold"
+                />
+                {exceedsHold && (
+                  <p className="rounded-[6px] border border-danger/50 bg-danger-bg px-3.5 py-2.5 text-xs font-semibold text-danger">
+                    PERINGATAN / HARD BLOCK: Estimasi PR melebihi Budget Hold. Simpan Draft masih diizinkan dengan peringatan, namun tombol Submit diblokir.
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+                  <button
+                    type="button"
+                    onClick={() => setWizardStep(1)}
+                    className="h-9 rounded-[6px] border border-border-strong bg-panel px-3.5 text-xs font-semibold text-ink hover:bg-subtle"
+                  >
+                    Kembali ke UR
+                  </button>
+                  <div className="flex flex-wrap gap-2.5">
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => void handleSavePr("draft")}
+                      className="btn-secondary h-9 px-4 text-xs disabled:opacity-50"
+                    >
+                      Simpan Draft
+                    </button>
+                    <button
+                      type="button"
+                      disabled={submitting || exceedsHold}
+                      onClick={() => void handleSavePr("submit")}
+                      className="btn-primary h-9 px-4 text-xs disabled:opacity-50"
+                    >
+                      <FileArrowUp size={15} weight="bold" aria-hidden="true" />
+                      Submit UR &amp; PR ke Approval Internal
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
