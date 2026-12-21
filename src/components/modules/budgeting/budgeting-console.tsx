@@ -279,6 +279,7 @@ export function BudgetingConsole() {
   const [impSubmitting, setImpSubmitting] = useState(false);
   const [impTypeFilter, setImpTypeFilter] = useState<"ALL" | "CAPEX" | "OPEX">("ALL");
   const [budgetDetailTarget, setBudgetDetailTarget] = useState<BudgetAllocation | null>(null);
+  const [resettingDemo, setResettingDemo] = useState(false);
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
@@ -717,8 +718,6 @@ export function BudgetingConsole() {
 
   const activeTab: BudgetingTab =
     tab && tabs.some((t) => t.id === tab) ? tab : (tabs[0]?.id ?? "monitoring");
-
-  const [resettingDemo, setResettingDemo] = useState(false);
 
   const handleResetDemoBudgeting = async () => {
     if (

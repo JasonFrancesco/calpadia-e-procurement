@@ -476,7 +476,9 @@ export function computeBudgetRollupSummary(params: {
     allocsByCc.set(a.costCenterId, list);
   }
 
+  const visited = new Set<string>();
   const buildNode = (cc: CostCenterRecord): BudgetRollupNode => {
+    visited.add(cc.id);
     const directAllocs = allocsByCc.get(cc.id) ?? [];
     let ownAllocated = 0;
     let ownRealized = 0;
@@ -500,9 +502,9 @@ export function computeBudgetRollupSummary(params: {
       }
     }
 
-    const childRecords = (childrenMap.get(cc.id) ?? []).sort((a, b) =>
-      a.code.localeCompare(b.code),
-    );
+    const childRecords = (childrenMap.get(cc.id) ?? [])
+      .filter((c) => !visited.has(c.id))
+      .sort((a, b) => a.code.localeCompare(b.code));
     const childNodes = childRecords.map(buildNode);
 
     const childrenAllocated = childNodes.reduce((s, c) => s + c.rollupAllocated, 0);
