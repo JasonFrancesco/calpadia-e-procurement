@@ -392,13 +392,6 @@ export function BudgetingConsole() {
   const heldAmt = matchingAllocs.reduce((s, a) => s + a.heldAmount, 0);
   const remainingAmt = allocatedAmt - realizedAmt - heldAmt;
 
-  // Ringkasan Akumulasi Bottom-Up (Sub sub-unit -> Sub-unit -> Unit -> Total Perusahaan)
-  const companyRollup = computeBudgetRollupSummary({
-    costCenters: data.costCenters as unknown as Parameters<typeof computeBudgetRollupSummary>[0]["costCenters"],
-    budgetAllocations: data.budgetAllocations as unknown as Parameters<typeof computeBudgetRollupSummary>[0]["budgetAllocations"],
-    fiscalYear: selectedYear,
-  });
-
   const estNumber = Number(planEstimate || 0);
   const isHardBlocked =
     !matchingAlloc || !selectedCcId || (estNumber > 0 && estNumber > remainingAmt);
@@ -719,6 +712,126 @@ export function BudgetingConsole() {
   const activeTab: BudgetingTab =
     tab && tabs.some((t) => t.id === tab) ? tab : (tabs[0]?.id ?? "monitoring");
 
+  // Ringkasan Akumulasi Bottom-Up (Sub sub-unit -> Sub-unit -> Unit -> Total Perusahaan)
+  const rollupYear = activeTab === "imports" ? impYear : selectedYear;
+  const companyRollup = computeBudgetRollupSummary({
+    costCenters: data.costCenters as unknown as Parameters<typeof computeBudgetRollupSummary>[0]["costCenters"],
+    budgetAllocations: data.budgetAllocations as unknown as Parameters<typeof computeBudgetRollupSummary>[0]["budgetAllocations"],
+    fiscalYear: rollupYear,
+  });
+
+  const companyRollupSection = (
+    <section className="surface-card overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-subtle/50 px-5 py-4">
+        <div>
+          <h2 className="text-base font-semibold text-ink">
+            Total Anggaran Perusahaan &amp; Akumulasi Hierarki (Tahun {rollupYear})
+          </h2>
+          <p className="text-xs text-ink-secondary">
+            Anggaran bersifat akumulatif bottom-up: Sub sub-unit → Sub-unit → Unit/Divisi → Total Perusahaan.
+          </p>
+        </div>
+        <div className="text-right">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
+            Total Anggaran Perusahaan ({companyRollup.unitCount} Unit)
+          </p>
+          <p className="font-mono text-xl font-bold text-brand tabular-nums-strict">
+            {formatIDR(companyRollup.companyAllocated)}
+          </p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 border-b border-border bg-panel px-5 py-3.5 text-xs sm:grid-cols-4">
+        <div>
+          <p className="text-ink-muted">Total CapEx Perusahaan</p>
+          <p className="mt-0.5 font-mono font-semibold text-ink tabular-nums-strict">
+            {formatIDR(companyRollup.companyCapexAllocated)}
+          </p>
+        </div>
+        <div>
+          <p className="text-ink-muted">Total OpEx Perusahaan</p>
+          <p className="mt-0.5 font-mono font-semibold text-ink tabular-nums-strict">
+            {formatIDR(companyRollup.companyOpexAllocated)}
+          </p>
+        </div>
+        <div>
+          <p className="text-ink-muted">Total Budget Hold</p>
+          <p className="mt-0.5 font-mono font-semibold text-warning tabular-nums-strict">
+            {formatIDR(companyRollup.companyHeld)}
+          </p>
+        </div>
+        <div>
+          <p className="text-ink-muted">Total Sisa Anggaran</p>
+          <p className="mt-0.5 font-mono font-semibold text-success tabular-nums-strict">
+            {formatIDR(companyRollup.companyRemaining)}
+          </p>
+        </div>
+      </div>
+
+      {companyRollup.units.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[760px] border-collapse text-left text-xs">
+            <thead>
+              <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                <th className="px-4 py-2.5">Struktur Unit / Sub-unit / Sub sub-unit</th>
+                <th className="px-4 py-2.5 text-right">Anggaran Langsung</th>
+                <th className="px-4 py-2.5 text-right">Akumulasi Turunan</th>
+                <th className="px-4 py-2.5 text-right">Total Akumulatif</th>
+                <th className="px-4 py-2.5 text-right">Sisa Anggaran</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {(() => {
+                const rows: { node: BudgetRollupNode; depth: number }[] = [];
+                const visit = (node: BudgetRollupNode, depth: number) => {
+                  rows.push({ node, depth });
+                  for (const child of node.children) visit(child, depth + 1);
+                };
+                for (const u of companyRollup.units) visit(u, 0);
+                return rows.map(({ node, depth }) => (
+                  <tr
+                    key={node.costCenterId}
+                    className={
+                      depth === 0
+                        ? "bg-subtle/30 font-semibold"
+                        : depth === 1
+                          ? "bg-panel"
+                          : "bg-panel text-ink-secondary"
+                    }
+                  >
+                    <td className="px-4 py-2.5">
+                      <div style={{ paddingLeft: `${depth * 20}px` }} className="flex items-center gap-2">
+                        <span className="font-mono text-[11px] font-semibold text-brand">
+                          {node.code}
+                        </span>
+                        <span className="text-ink">{node.ownName}</span>
+                        <span className="rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+                          {LEVEL_BADGE[node.levelType]}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums-strict whitespace-nowrap">
+                      {formatIDR(node.ownAllocated)}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums-strict text-ink-secondary whitespace-nowrap">
+                      {node.children.length > 0 ? formatIDR(node.childrenAllocated) : "-"}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono font-semibold text-ink tabular-nums-strict whitespace-nowrap">
+                      {formatIDR(node.rollupAllocated)}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono font-semibold text-success tabular-nums-strict whitespace-nowrap">
+                      {formatIDR(node.rollupRemaining)}
+                    </td>
+                  </tr>
+                ));
+              })()}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+
   const handleResetDemoBudgeting = async () => {
     if (
       !window.confirm(
@@ -938,116 +1051,7 @@ export function BudgetingConsole() {
             )
           ) : (
             <div className="space-y-6">
-              {/* RINGKASAN AKUMULASI ANGGARAN PERUSAHAAN & ROLL-UP BOTTOM-UP (B.4 & B.5) */}
-              <section className="surface-card overflow-hidden">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-subtle/50 px-5 py-4">
-                  <div>
-                    <h2 className="text-base font-semibold text-ink">
-                      Total Anggaran Perusahaan &amp; Akumulasi Hierarki (Tahun {selectedYear})
-                    </h2>
-                    <p className="text-xs text-ink-secondary">
-                      Anggaran bersifat akumulatif bottom-up: Sub sub-unit → Sub-unit → Unit/Divisi → Total Perusahaan.
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
-                      Total Anggaran Perusahaan ({companyRollup.unitCount} Unit)
-                    </p>
-                    <p className="font-mono text-xl font-bold text-brand tabular-nums-strict">
-                      {formatIDR(companyRollup.companyAllocated)}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3 border-b border-border bg-panel px-5 py-3.5 text-xs sm:grid-cols-4">
-                  <div>
-                    <p className="text-ink-muted">Total CapEx Perusahaan</p>
-                    <p className="mt-0.5 font-mono font-semibold text-ink tabular-nums-strict">
-                      {formatIDR(companyRollup.companyCapexAllocated)}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-ink-muted">Total OpEx Perusahaan</p>
-                    <p className="mt-0.5 font-mono font-semibold text-ink tabular-nums-strict">
-                      {formatIDR(companyRollup.companyOpexAllocated)}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-ink-muted">Total Budget Hold</p>
-                    <p className="mt-0.5 font-mono font-semibold text-warning tabular-nums-strict">
-                      {formatIDR(companyRollup.companyHeld)}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-ink-muted">Total Sisa Anggaran</p>
-                    <p className="mt-0.5 font-mono font-semibold text-success tabular-nums-strict">
-                      {formatIDR(companyRollup.companyRemaining)}
-                    </p>
-                  </div>
-                </div>
-
-                {companyRollup.units.length > 0 && (
-                  <div className="overflow-x-auto">
-                    <table className="w-full min-w-[760px] border-collapse text-left text-xs">
-                      <thead>
-                        <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
-                          <th className="px-4 py-2.5">Struktur Unit / Sub-unit / Sub sub-unit</th>
-                          <th className="px-4 py-2.5 text-right">Anggaran Langsung</th>
-                          <th className="px-4 py-2.5 text-right">Akumulasi Turunan</th>
-                          <th className="px-4 py-2.5 text-right">Total Akumulatif</th>
-                          <th className="px-4 py-2.5 text-right">Sisa Anggaran</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border">
-                        {(() => {
-                          const rows: { node: BudgetRollupNode; depth: number }[] = [];
-                          const visit = (node: BudgetRollupNode, depth: number) => {
-                            rows.push({ node, depth });
-                            for (const child of node.children) visit(child, depth + 1);
-                          };
-                          for (const u of companyRollup.units) visit(u, 0);
-                          return rows.map(({ node, depth }) => (
-                            <tr
-                              key={node.costCenterId}
-                              className={
-                                depth === 0
-                                  ? "bg-subtle/30 font-semibold"
-                                  : depth === 1
-                                    ? "bg-panel"
-                                    : "bg-panel text-ink-secondary"
-                              }
-                            >
-                              <td className="px-4 py-2.5">
-                                <div style={{ paddingLeft: `${depth * 20}px` }} className="flex items-center gap-2">
-                                  <span className="font-mono text-[11px] font-semibold text-brand">
-                                    {node.code}
-                                  </span>
-                                  <span className="text-ink">{node.ownName}</span>
-                                  <span className="rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
-                                    {LEVEL_BADGE[node.levelType]}
-                                  </span>
-                                </div>
-                              </td>
-                              <td className="px-4 py-2.5 text-right font-mono tabular-nums-strict whitespace-nowrap">
-                                {formatIDR(node.ownAllocated)}
-                              </td>
-                              <td className="px-4 py-2.5 text-right font-mono tabular-nums-strict text-ink-secondary whitespace-nowrap">
-                                {node.children.length > 0 ? formatIDR(node.childrenAllocated) : "-"}
-                              </td>
-                              <td className="px-4 py-2.5 text-right font-mono font-semibold text-ink tabular-nums-strict whitespace-nowrap">
-                                {formatIDR(node.rollupAllocated)}
-                              </td>
-                              <td className="px-4 py-2.5 text-right font-mono font-semibold text-success tabular-nums-strict whitespace-nowrap">
-                                {formatIDR(node.rollupRemaining)}
-                              </td>
-                            </tr>
-                          ));
-                        })()}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </section>
+              {companyRollupSection}
 
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
               {/* Kiri: Ringkasan Ledger Anggaran + Histori Mutasi */}
@@ -1816,6 +1820,7 @@ export function BudgetingConsole() {
       {/* TAB 4: IMPORT DATA ANGGARAN (Tabel Data Anggaran berdasarkan Cost Center mengikuti kolom Template Excel + Detail) */}
       {activeTab === "imports" && (
         <div className="space-y-6">
+          {companyRollupSection}
           {(() => {
             const availableYears = Array.from(
               new Set([impYear, new Date().getFullYear(), ...data.budgetAllocations.map((a) => a.fiscalYear)]),
