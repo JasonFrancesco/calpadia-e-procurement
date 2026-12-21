@@ -46,7 +46,7 @@ function escapeCsvCell(value: string): string {
 export function generateBudgetTemplateCsv(
   activeCostCenters: BudgetTemplateCostCenterRow[] = [],
 ): string {
-  const header = "Kode CC,Nama Unit,Tipe Anggaran,Anggaran,Nominal";
+  const header = "Kode CC,Nama Unit,Tipe Anggaran,Nama Anggaran,Nominal";
   const rows = activeCostCenters.map(
     (cc) => `${escapeCsvCell(cc.code)},${escapeCsvCell(cc.name)},,,`,
   );
@@ -63,7 +63,7 @@ export async function generateBudgetTemplateBuffer(
     { header: "Kode CC", key: "kode_cc", width: 20 },
     { header: "Nama Unit", key: "nama_unit", width: 34 },
     { header: "Tipe Anggaran", key: "tipe_anggaran", width: 18 },
-    { header: "Anggaran", key: "anggaran", width: 28 },
+    { header: "Nama Anggaran", key: "nama_anggaran", width: 28 },
     { header: "Nominal", key: "nominal", width: 20 },
   ];
 
@@ -72,7 +72,7 @@ export async function generateBudgetTemplateBuffer(
       kode_cc: cc.code,
       nama_unit: cc.name,
       tipe_anggaran: "",
-      anggaran: "",
+      nama_anggaran: "",
       nominal: "",
     });
   }

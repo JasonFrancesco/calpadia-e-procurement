@@ -1923,7 +1923,7 @@ export function BudgetingConsole() {
                     Kolom template: <code className="font-mono">Kode CC</code> &amp;{" "}
                     <code className="font-mono">Nama Unit</code> (terisi otomatis untuk semua CC Aktif),{" "}
                     <code className="font-mono">Tipe Anggaran</code> (Capex / Opex),{" "}
-                    <code className="font-mono">Anggaran</code> (nama pos anggaran), dan{" "}
+                    <code className="font-mono">Nama Anggaran</code> (nama pos anggaran), dan{" "}
                     <code className="font-mono">Nominal</code>.
                   </p>
                   <p className="text-ink-muted">
@@ -2032,7 +2032,7 @@ export function BudgetingConsole() {
                           <th className="px-3 py-2">Kode CC</th>
                           <th className="px-3 py-2">Nama Unit</th>
                           <th className="px-3 py-2">Tipe Anggaran</th>
-                          <th className="px-3 py-2">Anggaran</th>
+                          <th className="px-3 py-2">Nama Anggaran</th>
                           <th className="px-3 py-2 text-right">Nominal</th>
                         </tr>
                       </thead>

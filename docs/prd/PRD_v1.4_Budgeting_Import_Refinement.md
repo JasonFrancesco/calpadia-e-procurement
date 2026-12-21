@@ -28,8 +28,8 @@
 - **Penghapusan Kolom Aksi per Baris:** Kolom `Aksi` pada tabel Cost Center di tab `Import Data Anggaran` dihilangkan. Tim Finance kini cukup melakukan **1x import anggaran** yang merangkap seluruh unit / Cost Center berstatus `Aktif`.
 - **Posisi Tombol Import:** Tombol **`Import Data Anggaran`** dipindahkan ke bagian atas, sejajar dengan strip tab (`Master Cost Center` / `Import Data Anggaran`) di **ujung kanan**.
 - **Format Template Excel (`.xlsx`) & CSV (`.csv`) Auto-Generated:**
-  - Kolom resmi: `Kode CC`, `Nama Unit`, `Tipe Anggaran`, `Anggaran`, `Nominal`.
-  - Saat Tim Finance mengunduh template, sistem secara otomatis mengisi (**auto-generate**) kolom `Kode CC` dan `Nama Unit` untuk seluruh Cost Center berstatus `Aktif`, sedangkan kolom `Tipe Anggaran`, `Anggaran`, dan `Nominal` dibiarkan kosong untuk diisi.
+  - Kolom resmi: `Kode CC`, `Nama Unit`, `Tipe Anggaran`, `Nama Anggaran`, `Nominal`.
+  - Saat Tim Finance mengunduh template, sistem secara otomatis mengisi (**auto-generate**) kolom `Kode CC` dan `Nama Unit` untuk seluruh Cost Center berstatus `Aktif`, sedangkan kolom `Tipe Anggaran`, `Nama Anggaran`, dan `Nominal` dibiarkan kosong untuk diisi.
   - Contoh baris valid: `CC-01, IT, Capex, Mobil, 1000000`.
 - **Validasi Upload & Dukungan Multi-Baris:**
   - Tim Finance dapat **menambah baris baru** untuk Cost Center yang sama (misal beberapa item CapEx/OpEx pada satu unit).

@@ -776,7 +776,7 @@ export function ApprovalConsole() {
                             <th className="px-3 py-2">Kode CC</th>
                             <th className="px-3 py-2">Nama Unit</th>
                             <th className="px-3 py-2">Tipe Anggaran</th>
-                            <th className="px-3 py-2">Anggaran</th>
+                            <th className="px-3 py-2">Nama Anggaran</th>
                             <th className="px-3 py-2 text-right">Nominal</th>
                           </tr>
                         </thead>

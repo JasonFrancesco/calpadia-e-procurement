@@ -37,7 +37,7 @@ describe("Milestone 2 Business Rules (FR-04 Budgeting & FR-05 Katalog)", () => {
       bgWs?.getRow(1).getCell(3).value,
       bgWs?.getRow(1).getCell(4).value,
       bgWs?.getRow(1).getCell(5).value,
-    ]).toEqual(["Kode CC", "Nama Unit", "Tipe Anggaran", "Anggaran", "Nominal"]);
+    ]).toEqual(["Kode CC", "Nama Unit", "Tipe Anggaran", "Nama Anggaran", "Nominal"]);
     expect(bgWs?.getRow(2).getCell(1).value).toBe("CC-01");
     expect(bgWs?.getRow(2).getCell(2).value).toBe("IT");
     expect(bgWs?.getRow(3).getCell(1).value).toBe("CC-01-INF");

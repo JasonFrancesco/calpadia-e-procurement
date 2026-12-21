@@ -17,7 +17,7 @@ const REQUIRED_COLUMNS = [
   "kode_cc",
   "nama_unit",
   "tipe_anggaran",
-  "anggaran",
+  "nama_anggaran",
   "nominal",
 ];
 
@@ -61,12 +61,16 @@ export async function POST(request: Request) {
     );
   }
 
-  const missingCols = REQUIRED_COLUMNS.filter((c) => !parsedSheet.headers.includes(c));
+  const hasNamaAnggaran =
+    parsedSheet.headers.includes("nama_anggaran") || parsedSheet.headers.includes("anggaran");
+  const missingCols = REQUIRED_COLUMNS.filter((c) =>
+    c === "nama_anggaran" ? !hasNamaAnggaran : !parsedSheet.headers.includes(c),
+  );
   if (missingCols.length > 0) {
     return NextResponse.json(
       {
         ok: false,
-        error: `Kolom wajib tidak ditemukan: ${missingCols.join(", ")}. Gunakan template resmi dengan kolom: Kode CC, Nama Unit, Tipe Anggaran, Anggaran, Nominal.`,
+        error: `Kolom wajib tidak ditemukan: ${missingCols.join(", ")}. Gunakan template resmi dengan kolom: Kode CC, Nama Unit, Tipe Anggaran, Nama Anggaran, Nominal.`,
       },
       { status: 400 },
     );
@@ -81,7 +85,7 @@ export async function POST(request: Request) {
   for (const row of parsedSheet.rows) {
     const ccCode = (row.values.kode_cc ?? "").trim().toUpperCase();
     const tipeRaw = (row.values.tipe_anggaran ?? "").trim().toUpperCase();
-    const itemName = (row.values.anggaran ?? "").trim();
+    const itemName = (row.values.nama_anggaran ?? row.values.anggaran ?? "").trim();
     const nominalRaw = (row.values.nominal ?? "").replace(/[.,\s]/g, "").trim();
 
     // Lewati baris template pre-generated yang belum diisi anggarannya oleh Tim Finance
@@ -113,9 +117,9 @@ export async function POST(request: Request) {
     if (!itemName) {
       rowErrors.push({
         rowNo: row.rowNo,
-        column: "Anggaran",
+        column: "Nama Anggaran",
         value: itemName,
-        message: "Nama pos Anggaran wajib diisi (contoh: Mobil, Server, Lisensi).",
+        message: "Nama Anggaran wajib diisi (contoh: Mobil, Server, Lisensi).",
       });
     }
 
@@ -154,7 +158,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ok: false,
-        error: "Belum ada baris anggaran yang diisi (kolom Tipe Anggaran, Anggaran, dan Nominal masih kosong semua).",
+        error: "Belum ada baris anggaran yang diisi (kolom Tipe Anggaran, Nama Anggaran, dan Nominal masih kosong semua).",
       },
       { status: 400 },
     );
