@@ -42,6 +42,8 @@ interface CatalogPickItem {
   id: string;
   itemCode: string;
   name: string;
+  itemKind?: "GOODS" | "SERVICE";
+  category?: string;
   uom: string;
   currentUnitPrice: number;
   specification: string;
@@ -184,6 +186,10 @@ export function PrConsole() {
   const [needEndDate, setNeedEndDate] = useState("");
   const [businessJustification, setBusinessJustification] = useState("");
   const [prItems, setPrItems] = useState<PrItemRow[]>([]);
+  const [catalogPickerOpen, setCatalogPickerOpen] = useState(false);
+  const [catalogSearch, setCatalogSearch] = useState("");
+  const [catalogKindFilter, setCatalogKindFilter] = useState("ALL");
+  const [catalogCategoryFilter, setCatalogCategoryFilter] = useState("ALL");
   const [manualEstimate, setManualEstimate] = useState("");
   const [kakFile, setKakFile] = useState<File | null>(null);
   const [justFile, setJustFile] = useState<File | null>(null);
@@ -259,13 +265,17 @@ export function PrConsole() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (catalogPickerOpen) {
+          setCatalogPickerOpen(false);
+          return;
+        }
         setShowPlanPicker(false);
         setWizardOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [catalogPickerOpen]);
 
   const startNewPrFromPlan = (plan: EligiblePlan) => {
     setShowPlanPicker(false);
@@ -1179,36 +1189,20 @@ export function PrConsole() {
                     <p className="text-xs font-semibold text-ink">
                       Pilih Item dari Repository Katalog (Opsional)
                     </p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <select
-                        aria-label="Tambah item dari katalog aktif"
-                        defaultValue=""
-                        disabled={catalogItems.length === 0}
-                        onChange={(e) => {
-                          const found = catalogItems.find((c) => c.id === e.target.value);
-                          if (found) addCatalogItemToPr(found);
-                          e.target.value = "";
-                        }}
-                        className="h-8 rounded-[4px] border border-border-strong bg-panel px-2.5 text-xs font-semibold text-ink disabled:cursor-not-allowed disabled:opacity-60"
-                      >
-                        <option value="">
-                          {catalogItems.length > 0
-                            ? "+ Item Katalog"
-                            : "+ Item Katalog (Belum ada item aktif)"}
-                        </option>
-                        {catalogItems.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.itemCode} - {c.name} ({formatIDR(c.currentUnitPrice)}/{c.uom})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCatalogSearch("");
+                        setCatalogKindFilter("ALL");
+                        setCatalogCategoryFilter("ALL");
+                        setCatalogPickerOpen(true);
+                      }}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-brand bg-brand-subtle px-3 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg"
+                    >
+                      <Plus size={14} weight="bold" aria-hidden="true" />
+                      <span>Item Katalog</span>
+                    </button>
                   </div>
-                  {catalogItems.length === 0 && (
-                    <p className="text-[11px] text-ink-muted">
-                      Belum ada item aktif di Repository Katalog. Item dapat ditambahkan oleh Tim E-Proc melalui menu Repository Katalog.
-                    </p>
-                  )}
 
                   {prItems.length > 0 && (
                     <div className="overflow-x-auto">
@@ -1216,7 +1210,7 @@ export function PrConsole() {
                         <thead>
                           <tr className="border-b border-border text-ink-secondary">
                             <th className="py-1.5 pr-2">Nama Item</th>
-                            <th className="w-20 py-1.5 pr-2">Satuan</th>
+                            <th className="w-24 py-1.5 pr-2">Satuan</th>
                             <th className="w-20 py-1.5 pr-2">Qty</th>
                             <th className="w-36 py-1.5 pr-2">Harga Satuan (Rp)</th>
                             <th className="w-32 py-1.5 text-right">Subtotal</th>
@@ -1224,68 +1218,100 @@ export function PrConsole() {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-border">
-                          {prItems.map((row, idx) => (
-                            <tr key={row.id}>
-                              <td className="py-1.5 pr-2">
-                                <input
-                                  type="text"
-                                  aria-label={`Nama item baris ${idx + 1}`}
-                                  value={row.itemName}
-                                  onChange={(e) => updatePrItem(idx, { itemName: e.target.value })}
-                                  placeholder="Nama barang/jasa"
-                                  className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2 text-xs text-ink"
-                                />
-                              </td>
-                              <td className="py-1.5 pr-2">
-                                <input
-                                  type="text"
-                                  aria-label={`Satuan baris ${idx + 1}`}
-                                  value={row.uom}
-                                  onChange={(e) => updatePrItem(idx, { uom: e.target.value })}
-                                  className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2 text-xs text-ink"
-                                />
-                              </td>
-                              <td className="py-1.5 pr-2">
-                                <input
-                                  type="number"
-                                  min={1}
-                                  aria-label={`Kuantitas baris ${idx + 1}`}
-                                  value={row.quantity}
-                                  onChange={(e) =>
-                                    updatePrItem(idx, { quantity: Number(e.target.value) })
-                                  }
-                                  className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2 font-mono text-xs text-ink"
-                                />
-                              </td>
-                              <td className="py-1.5 pr-2">
-                                <input
-                                  type="number"
-                                  min={0}
-                                  aria-label={`Harga satuan baris ${idx + 1}`}
-                                  value={row.unitPrice}
-                                  onChange={(e) =>
-                                    updatePrItem(idx, { unitPrice: Number(e.target.value) })
-                                  }
-                                  className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2 font-mono text-xs text-ink"
-                                />
-                              </td>
-                              <td className="py-1.5 text-right font-mono font-semibold tabular-nums-strict">
-                                {formatIDR(row.subtotal)}
-                              </td>
-                              <td className="py-1.5 text-right">
-                                <button
-                                  type="button"
-                                  aria-label={`Hapus baris ${idx + 1}`}
-                                  onClick={() =>
-                                    setPrItems((prev) => prev.filter((_, i) => i !== idx))
-                                  }
-                                  className="rounded-[4px] p-1 text-danger hover:bg-danger-bg"
-                                >
-                                  <Trash size={14} />
-                                </button>
-                              </td>
-                            </tr>
-                          ))}
+                          {prItems.map((row, idx) => {
+                            const isFromCatalog = row.source === "CATALOG";
+                            return (
+                              <tr key={row.id}>
+                                <td className="py-1.5 pr-2">
+                                  {isFromCatalog ? (
+                                    <div className="rounded-[4px] border border-border bg-panel/70 px-2.5 py-1.5 text-xs">
+                                      <span className="font-mono text-[11px] font-semibold text-brand">
+                                        {row.itemCode}
+                                      </span>{" "}
+                                      <span className="font-medium text-ink">{row.itemName}</span>
+                                    </div>
+                                  ) : (
+                                    <input
+                                      type="text"
+                                      aria-label={`Nama item baris ${idx + 1}`}
+                                      value={row.itemName}
+                                      onChange={(e) => updatePrItem(idx, { itemName: e.target.value })}
+                                      placeholder="Nama barang/jasa"
+                                      className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2 text-xs text-ink"
+                                    />
+                                  )}
+                                </td>
+                                <td className="py-1.5 pr-2">
+                                  {isFromCatalog ? (
+                                    <input
+                                      type="text"
+                                      readOnly
+                                      aria-label={`Satuan baris ${idx + 1}`}
+                                      value={row.uom}
+                                      className="h-8 w-full rounded-[4px] border border-border bg-panel/70 px-2 text-xs text-ink-secondary"
+                                    />
+                                  ) : (
+                                    <input
+                                      type="text"
+                                      aria-label={`Satuan baris ${idx + 1}`}
+                                      value={row.uom}
+                                      onChange={(e) => updatePrItem(idx, { uom: e.target.value })}
+                                      className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2 text-xs text-ink"
+                                    />
+                                  )}
+                                </td>
+                                <td className="py-1.5 pr-2">
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    aria-label={`Kuantitas baris ${idx + 1}`}
+                                    value={row.quantity}
+                                    onChange={(e) =>
+                                      updatePrItem(idx, { quantity: Number(e.target.value) })
+                                    }
+                                    className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2 font-mono text-xs text-ink"
+                                  />
+                                </td>
+                                <td className="py-1.5 pr-2">
+                                  {isFromCatalog ? (
+                                    <input
+                                      type="text"
+                                      readOnly
+                                      aria-label={`Harga satuan baris ${idx + 1}`}
+                                      value={formatIDR(row.unitPrice)}
+                                      className="h-8 w-full rounded-[4px] border border-border bg-panel/70 px-2 font-mono text-xs text-ink-secondary"
+                                    />
+                                  ) : (
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      aria-label={`Harga satuan baris ${idx + 1}`}
+                                      value={row.unitPrice}
+                                      onChange={(e) =>
+                                        updatePrItem(idx, { unitPrice: Number(e.target.value) })
+                                      }
+                                      className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2 font-mono text-xs text-ink"
+                                    />
+                                  )}
+                                </td>
+                                <td className="py-1.5 text-right font-mono font-semibold tabular-nums-strict">
+                                  {formatIDR(row.subtotal)}
+                                </td>
+                                <td className="py-1.5 text-right">
+                                  <button
+                                    type="button"
+                                    aria-label={`Hapus baris ${idx + 1}`}
+                                    onClick={() =>
+                                      setPrItems((prev) => prev.filter((_, i) => i !== idx))
+                                    }
+                                    className="rounded-[4px] p-1 text-danger hover:bg-danger-bg"
+                                  >
+                                    <Trash size={14} />
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -1465,6 +1491,164 @@ export function PrConsole() {
           </div>
         </div>
       )}
+
+      {/* POP-UP PILIH ITEM KATALOG (Search & Filter) */}
+      {catalogPickerOpen && (() => {
+        const catOptions = Array.from(
+          new Set(catalogItems.map((c) => c.category).filter((v): v is string => Boolean(v))),
+        ).sort();
+        const qNorm = catalogSearch.trim().toLowerCase();
+        const filteredCatalog = catalogItems.filter((c) => {
+          const matchQ =
+            !qNorm ||
+            c.itemCode.toLowerCase().includes(qNorm) ||
+            c.name.toLowerCase().includes(qNorm) ||
+            c.specification.toLowerCase().includes(qNorm);
+          const matchKind = catalogKindFilter === "ALL" || c.itemKind === catalogKindFilter;
+          const matchCat = catalogCategoryFilter === "ALL" || c.category === catalogCategoryFilter;
+          return matchQ && matchKind && matchCat;
+        });
+
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pr-catalog-picker-title"
+            className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4"
+          >
+            <div className="max-h-[85vh] w-full max-w-3xl overflow-hidden rounded-[8px] border border-border bg-panel shadow-xl flex flex-col">
+              <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
+                <div>
+                  <h2 id="pr-catalog-picker-title" className="text-base font-semibold text-ink">
+                    Pilih Item dari Repository Katalog
+                  </h2>
+                  <p className="mt-0.5 text-xs text-ink-secondary">
+                    Hanya menampilkan item Katalog berstatus Aktif. Nama, satuan, dan harga ditarik otomatis; hanya Qty yang dapat diubah.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Tutup pop-up pilih item katalog"
+                  onClick={() => setCatalogPickerOpen(false)}
+                  className="rounded-[4px] p-1 text-ink-secondary hover:bg-subtle hover:text-ink"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 border-b border-border bg-subtle/40 px-5 py-3 sm:grid-cols-12">
+                <div className="relative sm:col-span-6">
+                  <MagnifyingGlass
+                    size={15}
+                    className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-muted"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    value={catalogSearch}
+                    onChange={(e) => setCatalogSearch(e.target.value)}
+                    placeholder="Cari kode, nama item, atau spesifikasi..."
+                    className="field-control-sm pl-9"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <select
+                    aria-label="Filter jenis item katalog"
+                    value={catalogKindFilter}
+                    onChange={(e) => setCatalogKindFilter(e.target.value)}
+                    className="field-control-sm"
+                  >
+                    <option value="ALL">Semua Jenis</option>
+                    <option value="GOODS">Barang</option>
+                    <option value="SERVICE">Jasa</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-3">
+                  <select
+                    aria-label="Filter kategori item katalog"
+                    value={catalogCategoryFilter}
+                    onChange={(e) => setCatalogCategoryFilter(e.target.value)}
+                    className="field-control-sm"
+                  >
+                    <option value="ALL">Semua Kategori</option>
+                    {catOptions.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="overflow-y-auto p-4">
+                {filteredCatalog.length === 0 ? (
+                  <p className="py-10 text-center text-xs text-ink-secondary">
+                    {catalogItems.length === 0
+                      ? "Belum ada item aktif di Repository Katalog. Tambahkan item melalui menu Repository Katalog terlebih dahulu."
+                      : "Tidak ada item katalog yang cocok dengan pencarian/filter."}
+                  </p>
+                ) : (
+                  <table className="w-full border-collapse text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                        <th className="px-3 py-2">Kode &amp; Nama Item</th>
+                        <th className="px-3 py-2">Jenis / Kategori</th>
+                        <th className="px-3 py-2 text-right">Harga Satuan</th>
+                        <th className="px-3 py-2 text-right">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {filteredCatalog.map((cat) => (
+                        <tr key={cat.id} className="hover:bg-subtle/50">
+                          <td className="px-3 py-2.5">
+                            <p className="font-mono text-[11px] font-semibold text-brand">
+                              {cat.itemCode}
+                            </p>
+                            <p className="font-medium text-ink">{cat.name}</p>
+                            <p className="mt-0.5 line-clamp-1 text-[11px] text-ink-muted">
+                              {cat.specification}
+                            </p>
+                          </td>
+                          <td className="px-3 py-2.5 text-ink-secondary whitespace-nowrap">
+                            <div>{cat.itemKind === "SERVICE" ? "Jasa" : "Barang"}</div>
+                            <div className="text-[11px] text-ink-muted">{cat.category ?? "-"}</div>
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono font-semibold text-ink tabular-nums-strict whitespace-nowrap">
+                            {formatIDR(cat.currentUnitPrice)}
+                            <span className="font-sans font-normal text-ink-muted">/{cat.uom}</span>
+                          </td>
+                          <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                addCatalogItemToPr(cat);
+                                setCatalogPickerOpen(false);
+                              }}
+                              className="inline-flex h-7 items-center rounded-[4px] bg-brand px-3 text-xs font-semibold text-brand-fg hover:bg-brand-hover"
+                            >
+                              Pilih
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+
+              <div className="flex justify-end border-t border-border px-5 py-3">
+                <button
+                  type="button"
+                  onClick={() => setCatalogPickerOpen(false)}
+                  className="h-8 rounded-[6px] border border-border-strong bg-panel px-4 text-xs font-medium text-ink hover:bg-subtle"
+                >
+                  Tutup
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

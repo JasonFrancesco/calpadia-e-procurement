@@ -97,6 +97,8 @@ export async function GET() {
       id: i.id,
       itemCode: i.itemCode,
       name: i.name,
+      itemKind: i.itemKind,
+      category: i.category,
       uom: i.uom,
       currentUnitPrice: i.currentUnitPrice,
       specification: i.specification,
