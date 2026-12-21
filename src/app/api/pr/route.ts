@@ -339,7 +339,7 @@ export async function POST(request: Request) {
       if (parsedItems.length === 0 && specification.length < 3) {
         return {
           status: 400 as const,
-          body: { ok: false, error: "Pilih minimal 1 item dari Repository Katalog agar Spesifikasi terisi." },
+          body: { ok: false, error: "Spesifikasi wajib diisi minimal 3 karakter atau pilih item dari Repository Katalog." },
         };
       }
       if (volumeDescription.length < 2) {

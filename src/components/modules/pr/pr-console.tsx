@@ -1130,17 +1130,40 @@ export function PrConsole() {
             {wizardStep === 1 ? (
               <div className="mt-5 space-y-4">
                 <div>
-                  <label htmlFor="ur-spec" className="field-label">
-                    Spesifikasi <span className="font-normal text-ink-muted">(Otomatis dari Item Katalog, Read-Only)</span>
-                  </label>
-                  <textarea
-                    id="ur-spec"
-                    rows={3}
-                    readOnly
-                    value={specification}
-                    placeholder="Pilih item dari Repository Katalog di bawah untuk mengisi spesifikasi secara otomatis..."
-                    className="field-textarea border-border bg-subtle text-xs text-ink-secondary"
-                  />
+                  {(() => {
+                    const hasCatalogSelection = prItems.some((it) => it.source === "CATALOG");
+                    return (
+                      <>
+                        <label htmlFor="ur-spec" className="field-label">
+                          Spesifikasi <span className="text-danger">*</span>{" "}
+                          <span className="font-normal text-ink-muted">
+                            {hasCatalogSelection
+                              ? "(Otomatis dari Item Katalog, Read-Only)"
+                              : "(Isi manual jika tidak memilih item dari katalog)"}
+                          </span>
+                        </label>
+                        <textarea
+                          id="ur-spec"
+                          rows={3}
+                          readOnly={hasCatalogSelection}
+                          value={specification}
+                          onChange={(e) => {
+                            if (!hasCatalogSelection) setSpecification(e.target.value);
+                          }}
+                          placeholder={
+                            hasCatalogSelection
+                              ? "Terisi otomatis dari spesifikasi item katalog..."
+                              : "Uraikan spesifikasi kebutuhan barang/jasa..."
+                          }
+                          className={
+                            hasCatalogSelection
+                              ? "field-textarea border-border bg-subtle text-xs text-ink-secondary"
+                              : "field-textarea text-xs"
+                          }
+                        />
+                      </>
+                    );
+                  })()}
                 </div>
 
                 <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
