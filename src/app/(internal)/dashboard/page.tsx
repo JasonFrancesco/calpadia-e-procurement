@@ -17,7 +17,15 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
-  const [session, data] = await Promise.all([getCurrentSession(), readStore()]);
+  const session = await getCurrentSession();
+  let data;
+  try {
+    data = await readStore();
+  } catch {
+    // Retry sekali bila koneksi pooler Supabase baru cold-start / sibuk
+    await new Promise((r) => setTimeout(r, 350));
+    data = await readStore();
+  }
 
   const roles = session?.roles ?? [];
   const isSuperAdmin = roles.includes("SUPER_ADMIN");
