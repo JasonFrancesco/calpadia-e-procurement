@@ -1647,18 +1647,44 @@ export function BudgetingConsole() {
                   ? inactiveCcs
                   : data.costCenters;
 
+            const availableYears = Array.from(
+              new Set([impYear, new Date().getFullYear(), ...data.budgetAllocations.map((a) => a.fiscalYear)]),
+            ).sort((a, b) => b - a);
+
+            const allocByKey = new Map<string, BudgetAllocation>();
+            for (const a of data.budgetAllocations) {
+              if (a.fiscalYear === impYear) {
+                allocByKey.set(`${a.costCenterId}::${a.budgetType}`, a);
+              }
+            }
+
             return (
               <section className="rounded-[6px] border border-border bg-panel">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
                   <div>
                     <h2 className="text-base font-semibold text-ink">
-                      Daftar Cost Center untuk Import Data Anggaran
+                      Daftar Cost Center &amp; Sisa Anggaran Real-Time ({impYear})
                     </h2>
                     <p className="text-xs text-ink-secondary">
-                      Gunakan tombol <strong className="text-ink">&quot;Import Data Anggaran&quot;</strong> di kanan atas sejajar tab untuk mengunduh template (Kode CC &amp; Nama Unit terisi otomatis) dan mengunggah anggaran seluruh unit sekaligus.
+                      Menampilkan sisa anggaran aktual (Alokasi - Realisasi - Hold) per Cost Center. Gunakan tombol <strong className="text-ink">&quot;Import Data Anggaran&quot;</strong> di kanan atas sejajar tab untuk mengunggah anggaran seluruh unit sekaligus.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    <label htmlFor="imp-table-year" className="sr-only">
+                      Tahun Anggaran
+                    </label>
+                    <select
+                      id="imp-table-year"
+                      value={impYear}
+                      onChange={(e) => setImpYear(Number(e.target.value))}
+                      className="h-7 rounded-[5px] border border-border-strong bg-panel px-2 font-mono text-xs font-semibold text-ink"
+                    >
+                      {availableYears.map((yr) => (
+                        <option key={yr} value={yr}>
+                          Tahun {yr}
+                        </option>
+                      ))}
+                    </select>
                     <button
                       type="button"
                       onClick={() => setImpCcFilter("ALL")}
@@ -1695,49 +1721,98 @@ export function BudgetingConsole() {
                   </div>
                 </div>
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[600px] border-collapse text-left text-xs">
+                  <table className="w-full min-w-[780px] border-collapse text-left text-xs">
                     <thead>
                       <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
                         <th className="px-4 py-2.5">Kode CC</th>
                         <th className="px-4 py-2.5">Nama (Path Penuh)</th>
                         <th className="px-4 py-2.5">Level</th>
                         <th className="px-4 py-2.5">Status Cost Center</th>
+                        <th className="px-4 py-2.5 text-right">Sisa Anggaran CapEx</th>
+                        <th className="px-4 py-2.5 text-right">Sisa Anggaran OpEx</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
                       {filteredCcs.length === 0 ? (
                         <tr>
-                          <td colSpan={4} className="px-4 py-8 text-center text-ink-secondary">
+                          <td colSpan={6} className="px-4 py-8 text-center text-ink-secondary">
                             Tidak ada Cost Center pada filter ini.
                           </td>
                         </tr>
                       ) : (
-                        filteredCcs.map((cc) => (
-                          <tr key={cc.id}>
-                            <td className="px-4 py-2.5 font-mono font-semibold text-ink whitespace-nowrap">
-                              {cc.code}
-                            </td>
-                            <td className="px-4 py-2.5 font-medium text-ink">{cc.name}</td>
-                            <td className="px-4 py-2.5 text-ink-secondary whitespace-nowrap">
-                              {LEVEL_BADGE[cc.levelType]}
-                            </td>
-                            <td className="px-4 py-2.5 whitespace-nowrap">
-                              {cc.approvalStatus === "PENDING_APPROVAL" ? (
-                                <span className="inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 font-semibold text-warning">
-                                  Menunggu Approval
-                                </span>
-                              ) : cc.isActive ? (
-                                <span className="inline-flex rounded-[4px] bg-success-bg px-2 py-0.5 font-semibold text-success">
-                                  Aktif
-                                </span>
-                              ) : (
-                                <span className="inline-flex rounded-[4px] bg-danger-bg px-2 py-0.5 font-semibold text-danger">
-                                  Nonaktif
-                                </span>
-                              )}
-                            </td>
-                          </tr>
-                        ))
+                        filteredCcs.map((cc) => {
+                          const capex = allocByKey.get(`${cc.id}::CAPEX`);
+                          const opex = allocByKey.get(`${cc.id}::OPEX`);
+                          const capexRem = capex
+                            ? capex.allocatedAmount - capex.realizedAmount - capex.heldAmount
+                            : null;
+                          const opexRem = opex
+                            ? opex.allocatedAmount - opex.realizedAmount - opex.heldAmount
+                            : null;
+
+                          return (
+                            <tr key={cc.id}>
+                              <td className="px-4 py-2.5 font-mono font-semibold text-ink whitespace-nowrap">
+                                {cc.code}
+                              </td>
+                              <td className="px-4 py-2.5 font-medium text-ink">{cc.name}</td>
+                              <td className="px-4 py-2.5 text-ink-secondary whitespace-nowrap">
+                                {LEVEL_BADGE[cc.levelType]}
+                              </td>
+                              <td className="px-4 py-2.5 whitespace-nowrap">
+                                {cc.approvalStatus === "PENDING_APPROVAL" ? (
+                                  <span className="inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 font-semibold text-warning">
+                                    Menunggu Approval
+                                  </span>
+                                ) : cc.isActive ? (
+                                  <span className="inline-flex rounded-[4px] bg-success-bg px-2 py-0.5 font-semibold text-success">
+                                    Aktif
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex rounded-[4px] bg-danger-bg px-2 py-0.5 font-semibold text-danger">
+                                    Nonaktif
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                                {capex && capexRem !== null ? (
+                                  <div>
+                                    <p
+                                      className={`font-mono font-semibold tabular-nums-strict ${
+                                        capexRem > 0 ? "text-success" : "text-danger"
+                                      }`}
+                                    >
+                                      {formatIDR(capexRem)}
+                                    </p>
+                                    <p className="font-mono text-[10px] text-ink-muted tabular-nums-strict">
+                                      Alokasi: {formatIDR(capex.allocatedAmount)} · Hold: {formatIDR(capex.heldAmount)}
+                                    </p>
+                                  </div>
+                                ) : (
+                                  <span className="text-ink-muted">-</span>
+                                )}
+                              </td>
+                              <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                                {opex && opexRem !== null ? (
+                                  <div>
+                                    <p
+                                      className={`font-mono font-semibold tabular-nums-strict ${
+                                        opexRem > 0 ? "text-success" : "text-danger"
+                                      }`}
+                                    >
+                                      {formatIDR(opexRem)}
+                                    </p>
+                                    <p className="font-mono text-[10px] text-ink-muted tabular-nums-strict">
+                                      Alokasi: {formatIDR(opex.allocatedAmount)} · Hold: {formatIDR(opex.heldAmount)}
+                                    </p>
+                                  </div>
+                                ) : (
+                                  <span className="text-ink-muted">-</span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })
                       )}
                     </tbody>
                   </table>
