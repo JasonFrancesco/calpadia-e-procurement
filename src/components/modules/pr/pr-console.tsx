@@ -1131,16 +1131,15 @@ export function PrConsole() {
               <div className="mt-5 space-y-4">
                 <div>
                   <label htmlFor="ur-spec" className="field-label">
-                    Spesifikasi Teknis Kebutuhan <span className="text-danger">*</span>{" "}
-                    <span className="font-normal text-ink-muted">(min 10 karakter saat Submit)</span>
+                    Spesifikasi <span className="font-normal text-ink-muted">(Otomatis dari Item Katalog, Read-Only)</span>
                   </label>
                   <textarea
                     id="ur-spec"
                     rows={3}
+                    readOnly
                     value={specification}
-                    onChange={(e) => setSpecification(e.target.value)}
-                    placeholder="Uraikan spesifikasi teknis barang/jasa, standar mutu, SLA, dan output yang diharapkan..."
-                    className="field-textarea text-xs"
+                    placeholder="Pilih item dari Repository Katalog di bawah untuk mengisi spesifikasi secara otomatis..."
+                    className="field-textarea border-border bg-subtle text-xs text-ink-secondary"
                   />
                 </div>
 
@@ -1329,9 +1328,17 @@ export function PrConsole() {
                                   <button
                                     type="button"
                                     aria-label={`Hapus baris ${idx + 1}`}
-                                    onClick={() =>
-                                      setPrItems((prev) => prev.filter((_, i) => i !== idx))
-                                    }
+                                    onClick={() => {
+                                      setPrItems((prev) => {
+                                        const next = prev.filter((_, i) => i !== idx);
+                                        const rebuiltSpec = next
+                                          .filter((r) => r.specificationNote.trim().length > 0)
+                                          .map((r) => `${r.itemName}: ${r.specificationNote.trim()}`)
+                                          .join("\n");
+                                        setSpecification(rebuiltSpec);
+                                        return next;
+                                      });
+                                    }}
                                     className="rounded-[4px] p-1 text-danger hover:bg-danger-bg"
                                   >
                                     <Trash size={14} />

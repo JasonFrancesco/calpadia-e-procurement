@@ -336,10 +336,10 @@ export async function POST(request: Request) {
     );
 
     if (action === "submit") {
-      if (specification.length < 10) {
+      if (parsedItems.length === 0 && specification.length < 3) {
         return {
           status: 400 as const,
-          body: { ok: false, error: "Spesifikasi teknis User Requirement wajib diisi minimal 10 karakter." },
+          body: { ok: false, error: "Pilih minimal 1 item dari Repository Katalog agar Spesifikasi terisi." },
         };
       }
       if (volumeDescription.length < 2) {
