@@ -15,7 +15,7 @@ export function BrandLogo({
   className,
 }: BrandLogoProps) {
   const { theme } = useTheme();
-  const needsLightPlaque = onDarkSurface || theme === "dark";
+  const useLightTextLogo = onDarkSurface || theme === "dark";
 
   if (compact) {
     return (
@@ -32,18 +32,12 @@ export function BrandLogo({
   }
 
   return (
-    <div
-      className={cn(
-        "inline-flex items-center rounded-[6px] transition-colors duration-150",
-        needsLightPlaque && "bg-[#F8FAFC] px-2.5 py-1 shadow-xs",
-        className,
-      )}
-    >
+    <div className={cn("inline-flex items-center", className)}>
       <img
-        src="/brand/calpadia-logo.png"
+        src={useLightTextLogo ? "/brand/calpadia-logo-dark.png" : "/brand/calpadia-logo.png"}
         alt="Logo Calpadia"
-        width={136}
-        height={50}
+        width={144}
+        height={42}
         fetchPriority="high"
         className="h-8 w-auto object-contain"
       />
