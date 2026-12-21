@@ -335,16 +335,28 @@ export function ApprovalConsole() {
           role={notice.type === "err" ? "alert" : "status"}
           className={
             notice.type === "err"
-              ? "flex items-center gap-2 rounded-[6px] border border-danger/40 bg-danger-bg px-4 py-3 text-sm text-danger"
-              : "flex items-center gap-2 rounded-[6px] border border-success/40 bg-success-bg px-4 py-3 text-sm text-success"
+              ? "calpadia-toast-in flex items-center gap-2 rounded-[6px] border border-danger/40 bg-danger-bg px-4 py-3 text-sm text-danger"
+              : "calpadia-toast-in flex items-center justify-between gap-3 rounded-[6px] border border-success/40 bg-success-bg px-4 py-3 text-sm text-success"
           }
         >
-          {notice.type === "err" ? (
-            <WarningCircle size={18} weight="fill" aria-hidden="true" />
-          ) : (
-            <CheckCircle size={18} weight="fill" aria-hidden="true" />
+          <div className="flex items-center gap-2">
+            {notice.type === "err" ? (
+              <WarningCircle size={18} weight="fill" aria-hidden="true" />
+            ) : (
+              <CheckCircle
+                size={18}
+                weight="fill"
+                className="calpadia-stamp-pop shrink-0"
+                aria-hidden="true"
+              />
+            )}
+            <span>{notice.text}</span>
+          </div>
+          {notice.type === "ok" && (
+            <span className="calpadia-stamp-pop shrink-0 rounded-[4px] border border-success/50 bg-success/10 px-2 py-0.5 font-mono text-[10px] font-bold tracking-wider uppercase text-success">
+              Diproses
+            </span>
           )}
-          <span>{notice.text}</span>
         </div>
       )}
 

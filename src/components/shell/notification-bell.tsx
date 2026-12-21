@@ -137,7 +137,7 @@ export function NotificationBell() {
         <Bell
           size={17}
           weight={unreadCount > 0 ? "fill" : "regular"}
-          className={unreadCount > 0 ? "text-brand" : "text-ink-secondary"}
+          className={unreadCount > 0 ? "calpadia-bell-wiggle text-brand" : "text-ink-secondary"}
           aria-hidden="true"
         />
         <span className="hidden sm:inline">Notifikasi</span>
@@ -152,7 +152,7 @@ export function NotificationBell() {
         <div
           role="dialog"
           aria-label="Daftar Notifikasi Web"
-          className="absolute right-0 z-40 mt-2 w-[380px] max-w-[92vw] overflow-hidden rounded-[10px] border border-border bg-panel shadow-xl"
+          className="calpadia-toast-in absolute right-0 z-40 mt-2 w-[380px] max-w-[92vw] overflow-hidden rounded-[10px] border border-border bg-panel shadow-xl"
         >
           <div className="flex items-center justify-between border-b border-border bg-subtle/70 px-4 py-3">
             <div className="flex items-center gap-2">

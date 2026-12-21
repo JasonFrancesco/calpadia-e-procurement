@@ -34,16 +34,20 @@ export default function LoginPage() {
   return (
     <div className="grid min-h-screen grid-cols-1 bg-canvas text-ink lg:grid-cols-12">
       {/* Sisi Kiri (50%): Panel Brand Eksekutif Calpadia Navy (pola Ramp / Stripe) */}
-      <aside className="calpadia-hero-surface hidden flex-col justify-between p-10 text-white lg:col-span-6 lg:flex xl:p-14">
-        <div className="flex items-center justify-between">
+      <aside className="calpadia-hero-surface relative hidden flex-col justify-between overflow-hidden p-10 text-white lg:col-span-6 lg:flex xl:p-14">
+        <div
+          aria-hidden="true"
+          className="calpadia-aurora-float pointer-events-none absolute -top-28 left-1/2 h-[360px] w-[540px] -translate-x-1/2 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(82,174,240,0.22)_0%,rgba(13,102,171,0.08)_48%,transparent_72%)] blur-2xl"
+        />
+        <div className="relative z-10 flex items-center justify-between">
           <BrandLogo onDarkSurface />
           <span className="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs font-medium text-[#C5D0E6]">
             Portal Internal
           </span>
         </div>
 
-        <div className="my-auto max-w-lg space-y-8 py-10">
-          <div className="space-y-4">
+        <div className="relative z-10 my-auto max-w-lg space-y-8 py-10">
+          <div className="calpadia-page-enter space-y-4">
             <h1 className="text-3xl font-semibold leading-tight tracking-tight text-white xl:text-4xl">
               Pengadaan internal lebih tertib, transparan, dan terkendali.
             </h1>
@@ -52,12 +56,12 @@ export default function LoginPage() {
             </p>
           </div>
 
-          <ul className="space-y-4 border-t border-white/10 pt-7">
+          <ul className="calpadia-stagger space-y-4 border-t border-white/10 pt-7">
             {HIGHLIGHTS.map((item) => {
               const Icon = item.icon;
               return (
-                <li key={item.title} className="flex items-start gap-3.5">
-                  <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-white/15 bg-white/8 text-[#7EC4F8]">
+                <li key={item.title} className="group flex items-start gap-3.5 transition-transform duration-150 hover:translate-x-1">
+                  <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-white/15 bg-white/8 text-[#7EC4F8] transition-colors duration-150 group-hover:border-[#7EC4F8]/40 group-hover:bg-white/12">
                     <Icon size={17} weight="duotone" aria-hidden="true" />
                   </span>
                   <div>
@@ -70,7 +74,7 @@ export default function LoginPage() {
           </ul>
         </div>
 
-        <div className="flex items-center justify-between border-t border-white/10 pt-5 text-xs text-[#8DA0C4]">
+        <div className="relative z-10 flex items-center justify-between border-t border-white/10 pt-5 text-xs text-[#8DA0C4]">
           <span>Calpadia Sistem Integrasi</span>
           <span>E-Procurement</span>
         </div>

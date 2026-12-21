@@ -130,7 +130,7 @@ export function InternalShell({
                       aria-current={isActive ? "page" : undefined}
                       aria-label={isCompact ? item.label : undefined}
                       className={cn(
-                        "relative flex min-h-10 items-center gap-3 rounded-[8px] px-3 text-[13px] transition-colors duration-150",
+                        "group relative flex min-h-10 items-center gap-3 rounded-[8px] px-3 text-[13px] transition-colors duration-150",
                         isCompact && "justify-center px-0",
                         isActive
                           ? "bg-sidebar-active-bg font-semibold text-sidebar-active-text shadow-xs"
@@ -140,10 +140,12 @@ export function InternalShell({
                       {isActive && (
                         <span
                           aria-hidden="true"
-                          className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r bg-sidebar-accent"
+                          className="calpadia-sidebar-accent absolute left-0 top-2 bottom-2 w-[3px] rounded-r bg-sidebar-accent"
                         />
                       )}
-                      <NavIcon name={item.icon} active={isActive} />
+                      <span className="inline-flex shrink-0 transition-transform duration-150 group-hover:translate-x-0.5">
+                        <NavIcon name={item.icon} active={isActive} />
+                      </span>
                       {!isCompact && <span className="truncate">{item.label}</span>}
                     </Link>
                   </li>

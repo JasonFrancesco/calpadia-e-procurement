@@ -81,19 +81,19 @@ export function BudgetUtilizationMeter({
         {basePct > 0 && (
           <div
             style={{ width: `${basePct}%` }}
-            className="h-full bg-ink-secondary transition-[width] duration-150"
+            className="h-full bg-ink-secondary transition-[width,background-color] duration-300 ease-out"
           />
         )}
         {heldPct > 0 && (
           <div
             style={{ width: `${heldPct}%` }}
-            className="h-full bg-warning transition-[width] duration-150"
+            className="h-full bg-warning transition-[width,background-color] duration-300 ease-out"
           />
         )}
         {incomingPct > 0 && (
           <div
             style={{ width: `${incomingPct}%` }}
-            className={`h-full transition-[width] duration-150 ${isExceeded ? "bg-danger" : "bg-brand"}`}
+            className={`h-full transition-[width,background-color] duration-300 ease-out ${isExceeded ? "bg-danger" : "bg-brand"}`}
           />
         )}
       </div>

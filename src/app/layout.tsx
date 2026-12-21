@@ -3,6 +3,7 @@ import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
 import type { ReactNode } from "react";
 import { ThemeProvider } from "@/components/shell/theme-provider";
 import { LoginTransitionOverlay } from "@/components/shell/login-transition-overlay";
+import { RouteProgressBar } from "@/components/shell/route-progress-bar";
 import "@/styles/globals.css";
 
 const ibmPlexSans = IBM_Plex_Sans({
@@ -46,6 +47,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       </head>
       <body>
         <ThemeProvider>
+          <RouteProgressBar />
           {children}
           <LoginTransitionOverlay />
         </ThemeProvider>

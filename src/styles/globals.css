@@ -663,6 +663,84 @@
   border-radius: 6px;
 }
 
+@keyframes calpadiaRouteBar {
+  0% {
+    transform: translateX(-100%);
+    opacity: 1;
+  }
+  75% {
+    transform: translateX(0%);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(0%);
+    opacity: 0;
+  }
+}
+
+@keyframes calpadiaBellWiggle {
+  0%,
+  82%,
+  100% {
+    transform: rotate(0deg);
+  }
+  86% {
+    transform: rotate(12deg);
+  }
+  90% {
+    transform: rotate(-10deg);
+  }
+  94% {
+    transform: rotate(6deg);
+  }
+  97% {
+    transform: rotate(-3deg);
+  }
+}
+
+@keyframes calpadiaStampPop {
+  0% {
+    opacity: 0;
+    transform: scale(1.25) rotate(-4deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(0.95) rotate(1deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes calpadiaSidebarAccentIn {
+  from {
+    transform: scaleY(0.2);
+    opacity: 0;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.calpadia-route-bar {
+  animation: calpadiaRouteBar 500ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.calpadia-bell-wiggle {
+  transform-origin: top center;
+  animation: calpadiaBellWiggle 4.2s ease-in-out infinite;
+}
+
+.calpadia-stamp-pop {
+  animation: calpadiaStampPop 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.calpadia-sidebar-accent {
+  animation: calpadiaSidebarAccentIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .calpadia-curtain-enter,
   .calpadia-curtain-exit,
@@ -673,9 +751,14 @@
   .calpadia-page-enter,
   .calpadia-stagger > *,
   .calpadia-modal-backdrop,
+  .calpadia-modal-backdrop > div,
   .calpadia-modal-panel,
   .calpadia-toast-in,
-  .calpadia-skeleton {
+  .calpadia-skeleton,
+  .calpadia-route-bar,
+  .calpadia-bell-wiggle,
+  .calpadia-stamp-pop,
+  .calpadia-sidebar-accent {
     animation: none !important;
     opacity: 1 !important;
     transform: none !important;
