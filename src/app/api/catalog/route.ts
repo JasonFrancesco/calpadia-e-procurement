@@ -8,21 +8,38 @@ import { appendAuditLog, getParamInt, mutateStore, readStore } from "@/lib/store
 export const dynamic = "force-dynamic";
 
 export const createCatalogItemSchema = z.object({
-  itemCode: z
-    .string()
-    .trim()
-    .min(2, "Kode item minimal 2 karakter.")
-    .max(50, "Kode item maksimal 50 karakter."),
+  itemCode: z.string().trim().max(50).optional(),
   name: z.string().trim().min(2, "Nama item wajib diisi.").max(200),
   itemKind: z.enum(["GOODS", "SERVICE"]),
-  category: z.string().trim().min(2, "Kategori wajib dipilih/diisi.").max(100),
-  uom: z.string().trim().min(1, "Satuan (UoM) wajib diisi.").max(30),
+  category: z.string().trim().min(2, "Kategori wajib dipilih.").max(100),
+  uom: z.string().trim().min(1, "Satuan (UoM) wajib dipilih.").max(30),
   specification: z.string().trim().min(3, "Spesifikasi item wajib diisi.").max(2000),
   materialCost: z.coerce.number().min(0, "Biaya material tidak boleh negatif."),
   serviceCost: z.coerce.number().min(0, "Biaya jasa tidak boleh negatif."),
   marginCost: z.coerce.number().min(0, "Margin tidak boleh negatif."),
   taxCost: z.coerce.number().min(0, "Pajak tidak boleh negatif."),
 });
+
+export function generateNextCatalogCode(existingCodes: Iterable<string>): string {
+  const used = new Set<string>();
+  let maxNum = 0;
+  for (const code of existingCodes) {
+    const upper = code.trim().toUpperCase();
+    used.add(upper);
+    const match = /^CAT-(\d+)$/.exec(upper);
+    if (match) {
+      const n = Number(match[1]);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  }
+  let next = maxNum + 1;
+  let candidate = `CAT-${String(next).padStart(4, "0")}`;
+  while (used.has(candidate)) {
+    next += 1;
+    candidate = `CAT-${String(next).padStart(4, "0")}`;
+  }
+  return candidate;
+}
 
 export function calculateUnitPrice(costs: {
   materialCost: number;
@@ -77,6 +94,10 @@ export async function GET(request: Request) {
   const safePage = Math.min(page, totalPages);
   const start = (safePage - 1) * pageSize;
 
+  const nextItemCode = generateNextCatalogCode(
+    data.catalogItems.map((i) => i.itemCode),
+  );
+
   return NextResponse.json({
     ok: true,
     userRoles: session.roles,
@@ -86,6 +107,7 @@ export async function GET(request: Request) {
     pageSize,
     totalPages,
     categories,
+    nextItemCode,
   });
 }
 
@@ -106,7 +128,7 @@ export async function POST(request: Request) {
   }
 
   const parsed = createCatalogItemSchema.safeParse({
-    itemCode: formData.get("itemCode"),
+    itemCode: formData.get("itemCode") ?? undefined,
     name: formData.get("name"),
     itemKind: formData.get("itemKind"),
     category: formData.get("category"),
@@ -155,11 +177,7 @@ export async function POST(request: Request) {
   }
 
   const snapshot = await readStore();
-  const codeUpper = fields.itemCode.toUpperCase();
   const dupErrors: Record<string, string[]> = {};
-  if (snapshot.catalogItems.some((i) => i.itemCode.toUpperCase() === codeUpper)) {
-    dupErrors.itemCode = [`Kode item ${codeUpper} sudah terdaftar.`];
-  }
   if (
     snapshot.catalogItems.some(
       (i) =>
@@ -190,9 +208,10 @@ export async function POST(request: Request) {
   const ipAddress = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "127.0.0.1";
   const created = await mutateStore((data) => {
     const now = new Date().toISOString();
+    const generatedCode = generateNextCatalogCode(data.catalogItems.map((i) => i.itemCode));
     const record = {
       id: crypto.randomUUID(),
-      itemCode: codeUpper,
+      itemCode: generatedCode,
       name: fields.name,
       itemKind: fields.itemKind,
       category: fields.category,

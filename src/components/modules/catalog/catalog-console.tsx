@@ -52,6 +52,37 @@ interface CatalogItem {
   statusHistories: StatusHistory[];
 }
 
+const CATALOG_CATEGORIES = [
+  "IT & Infrastruktur",
+  "Perangkat Keras (Hardware)",
+  "Perangkat Lunak & Lisensi",
+  "Perlengkapan & ATK Kantor",
+  "Furnitur & Interior",
+  "Kendaraan & Transportasi",
+  "Pemeliharaan & Perbaikan",
+  "Jasa Konsultasi & Profesional",
+  "Jasa Konstruksi & Renovasi",
+  "Operasional & Umum",
+] as const;
+
+const CATALOG_UOM_OPTIONS = [
+  "Unit",
+  "Pcs",
+  "Set",
+  "Paket",
+  "Box",
+  "Rim",
+  "Meter",
+  "Kg",
+  "Liter",
+  "Lisensi",
+  "Bulan",
+  "Tahun",
+  "Orang/Bulan (OB)",
+  "Orang/Hari (OH)",
+  "Lump Sum (Ls)",
+] as const;
+
 export function CatalogConsole() {
   const [items, setItems] = useState<CatalogItem[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
@@ -72,7 +103,7 @@ export function CatalogConsole() {
 
   // Modal Tambah Item (SCR-18)
   const [addOpen, setAddOpen] = useState(false);
-  const [newCode, setNewCode] = useState("");
+  const [nextItemCode, setNextItemCode] = useState("CAT-0001");
   const [newName, setNewName] = useState("");
   const [newKind, setNewKind] = useState<"GOODS" | "SERVICE">("GOODS");
   const [newCat, setNewCat] = useState("IT & Infrastruktur");
@@ -130,6 +161,7 @@ export function CatalogConsole() {
         total?: number;
         totalPages?: number;
         categories?: string[];
+        nextItemCode?: string;
       };
       if (!res.ok || !json.ok) {
         setError(json.error ?? "Gagal memuat Repository Katalog.");
@@ -140,6 +172,7 @@ export function CatalogConsole() {
       setTotal(json.total ?? 0);
       setTotalPages(json.totalPages ?? 1);
       setCategories(json.categories ?? []);
+      if (json.nextItemCode) setNextItemCode(json.nextItemCode);
     } catch {
       setError("Tidak dapat terhubung ke server.");
     } finally {
@@ -185,7 +218,6 @@ export function CatalogConsole() {
     setSavingNew(true);
     try {
       const fd = new FormData();
-      fd.set("itemCode", newCode);
       fd.set("name", newName);
       fd.set("itemKind", newKind);
       fd.set("category", newCat);
@@ -213,7 +245,6 @@ export function CatalogConsole() {
       setAddOpen(false);
       setAddError(null);
       setAddFieldErrors({});
-      setNewCode("");
       setNewName("");
       setNewSpec("");
       setNewMat("0");
@@ -763,8 +794,16 @@ export function CatalogConsole() {
               )}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label htmlFor="ci-code" className="mb-1 block text-xs font-semibold text-ink">Kode Item (Unik)</label>
-                  <input id="ci-code" type="text" required value={newCode} onChange={(e) => setNewCode(e.target.value.toUpperCase())} placeholder="Contoh: IT-LPT-001" className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 font-mono text-xs text-ink" />
+                  <label htmlFor="ci-code" className="mb-1 block text-xs font-semibold text-ink-secondary">
+                    Kode Item (Otomatis)
+                  </label>
+                  <input
+                    id="ci-code"
+                    type="text"
+                    readOnly
+                    value={nextItemCode}
+                    className="h-9 w-full rounded-[4px] border border-border bg-subtle px-3 font-mono text-xs text-ink-secondary"
+                  />
                 </div>
                 <div>
                   <label htmlFor="ci-kind" className="mb-1 block text-xs font-semibold text-ink">Jenis</label>
@@ -779,11 +818,35 @@ export function CatalogConsole() {
                 </div>
                 <div>
                   <label htmlFor="ci-cat" className="mb-1 block text-xs font-semibold text-ink">Kategori</label>
-                  <input id="ci-cat" type="text" required value={newCat} onChange={(e) => setNewCat(e.target.value)} className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 text-xs text-ink" />
+                  <select
+                    id="ci-cat"
+                    required
+                    value={newCat}
+                    onChange={(e) => setNewCat(e.target.value)}
+                    className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 text-xs text-ink"
+                  >
+                    {CATALOG_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <div>
                   <label htmlFor="ci-uom" className="mb-1 block text-xs font-semibold text-ink">Satuan (UoM)</label>
-                  <input id="ci-uom" type="text" required value={newUom} onChange={(e) => setNewUom(e.target.value)} placeholder="Unit / Pcs / Paket / Ls" className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 text-xs text-ink" />
+                  <select
+                    id="ci-uom"
+                    required
+                    value={newUom}
+                    onChange={(e) => setNewUom(e.target.value)}
+                    className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 text-xs text-ink"
+                  >
+                    {CATALOG_UOM_OPTIONS.map((uom) => (
+                      <option key={uom} value={uom}>
+                        {uom}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <div className="sm:col-span-2">
                   <label htmlFor="ci-spec" className="mb-1 block text-xs font-semibold text-ink">Spesifikasi (cek duplikasi Nama + Spesifikasi)</label>
