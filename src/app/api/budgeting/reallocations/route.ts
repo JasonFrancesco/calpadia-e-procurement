@@ -121,7 +121,7 @@ export async function POST(request: Request) {
             targetCc.levelType === "UNIT"
               ? "Untuk tujuan Unit, sumber hanya boleh dari Unit lain (setingkat) atau Sub-unit di bawah Unit tersebut."
               : targetCc.levelType === "SUB_UNIT"
-                ? "Untuk tujuan Sub-unit, sumber hanya boleh dari Unit induknya (1 tingkat di atas) atau Sub sub-unit di bawahnya (1 tingkat di bawah)."
+                ? "Untuk tujuan Sub-unit, sumber hanya boleh dari Sub-unit lain dalam 1 Unit, Unit induknya (1 tingkat di atas), atau Sub sub-unit di bawahnya (1 tingkat di bawah)."
                 : "Untuk tujuan Sub sub-unit, sumber hanya boleh dari Sub sub-unit lain dalam 1 lingkup atau Sub-unit induknya (1 tingkat di atas).";
           return {
             status: 400 as const,

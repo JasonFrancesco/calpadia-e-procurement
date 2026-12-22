@@ -430,6 +430,13 @@ export function isEligibleReallocationSource(
   }
 
   if (targetCc.levelType === "SUB_UNIT") {
+    if (sourceCc.levelType === "SUB_UNIT") {
+      return (
+        (targetCc.parentCostCenterId !== null &&
+          sourceCc.parentCostCenterId === targetCc.parentCostCenterId) ||
+        normalizeKeySegment(sourceCc.unitName) === normalizeKeySegment(targetCc.unitName)
+      );
+    }
     if (sourceCc.levelType === "UNIT") {
       return (
         sourceCc.id === targetCc.parentCostCenterId ||

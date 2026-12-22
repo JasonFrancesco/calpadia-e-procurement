@@ -4381,7 +4381,7 @@ export function BudgetingConsole() {
           targetLevelType === "UNIT"
             ? "Unit lain (setingkat) atau Sub-unit di bawahnya (1 lingkup)"
             : targetLevelType === "SUB_UNIT"
-              ? "Unit induknya (1 tingkat di atas) atau Sub sub-unit di bawahnya (1 lingkup)"
+              ? "Sub-unit selevel (1 Unit), Unit induknya (1 tingkat di atas), atau Sub sub-unit di bawahnya (1 lingkup)"
               : targetLevelType === "SUB_SUB_UNIT"
                 ? "Sub sub-unit selevel (1 lingkup) atau Sub-unit induknya (1 tingkat di atas)"
                 : "Cost Center sumber";
