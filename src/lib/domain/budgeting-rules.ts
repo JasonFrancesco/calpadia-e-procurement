@@ -403,6 +403,32 @@ export function computeRemainingBudget(alloc: {
   return alloc.allocatedAmount - alloc.realizedAmount - alloc.heldAmount;
 }
 
+const COST_CENTER_LEVEL_DEPTH: Record<CostCenterLevelType, number> = {
+  UNIT: 1,
+  SUB_UNIT: 2,
+  SUB_SUB_UNIT: 3,
+};
+
+/**
+ * Aturan sumber realokasi anggaran:
+ * 1. Bukan Cost Center tujuan itu sendiri.
+ * 2. Wajib berada dalam 1 Unit yang sama (unitName sama).
+ * 3. Level sumber harus setingkat ATAU 1 tingkat di atas Cost Center tujuan
+ *    (mis. Sub sub-unit -> Sub sub-unit / Sub-unit; Sub-unit -> Sub-unit / Unit).
+ */
+export function isEligibleReallocationSource(
+  sourceCc: Pick<CostCenterRecord, "id" | "levelType" | "unitName">,
+  targetCc: Pick<CostCenterRecord, "id" | "levelType" | "unitName">,
+): boolean {
+  if (sourceCc.id === targetCc.id) return false;
+  if (normalizeKeySegment(sourceCc.unitName) !== normalizeKeySegment(targetCc.unitName)) {
+    return false;
+  }
+  const srcDepth = COST_CENTER_LEVEL_DEPTH[sourceCc.levelType];
+  const tgtDepth = COST_CENTER_LEVEL_DEPTH[targetCc.levelType];
+  return srcDepth === tgtDepth || srcDepth === tgtDepth - 1;
+}
+
 export function getCostCenterDisplayStatus(
   cc: CostCenterRecord,
   hasPendingEdit: boolean,

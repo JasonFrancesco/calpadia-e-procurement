@@ -23,6 +23,7 @@ import {
   computeBudgetRollupSummary,
   evaluateBudgetUsageWithAdhoc,
   isAdhocBudgetName,
+  isEligibleReallocationSource,
   type BudgetRollupNode,
 } from "@/lib/domain/budgeting-rules";
 import { formatDateTimeID, formatIDR } from "@/lib/format";
@@ -965,13 +966,12 @@ export function BudgetingConsole() {
         remByCc.set(a.costCenterId, (remByCc.get(a.costCenterId) ?? 0) + rem);
       }
     }
-    const defaultTarget = usableCostCenters[0];
-    const eligibleSameLevelCcs = defaultTarget
+    const defaultTarget =
+      usableCostCenters.find((c) => c.levelType !== "UNIT") ?? usableCostCenters[0];
+    const eligibleSameUnitCcs = defaultTarget
       ? data.costCenters.filter(
           (c) =>
-            c.id !== defaultTarget.id &&
-            c.levelType === defaultTarget.levelType &&
-            c.parentCostCenterId === defaultTarget.parentCostCenterId &&
+            isEligibleReallocationSource(c, defaultTarget) &&
             (remByCc.get(c.id) ?? 0) > 0,
         )
       : [];
@@ -981,7 +981,7 @@ export function BudgetingConsole() {
     setReallocSources([
       {
         key: makeKey(),
-        sourceCostCenterId: eligibleSameLevelCcs[0]?.id ?? "",
+        sourceCostCenterId: eligibleSameUnitCcs[0]?.id ?? "",
         amount: "",
       },
     ]);
@@ -4332,10 +4332,7 @@ export function BudgetingConsole() {
           .filter(
             (c) =>
               (remByCc.get(c.id) ?? 0) > 0 &&
-              (!selectedTargetCc ||
-                (c.id !== selectedTargetCc.id &&
-                  c.levelType === selectedTargetCc.levelType &&
-                  c.parentCostCenterId === selectedTargetCc.parentCostCenterId)),
+              (!selectedTargetCc || isEligibleReallocationSource(c, selectedTargetCc)),
           )
           .map((c) => ({
             cc: c,
@@ -4361,19 +4358,17 @@ export function BudgetingConsole() {
           setReallocTargetCcId(nextTargetId);
           const nextTarget = usableCostCenters.find((c) => c.id === nextTargetId);
           if (!nextTarget) return;
-          const validSameLevel = data.costCenters.filter(
+          const validSources = data.costCenters.filter(
             (c) =>
-              c.id !== nextTarget.id &&
-              c.levelType === nextTarget.levelType &&
-              c.parentCostCenterId === nextTarget.parentCostCenterId &&
+              isEligibleReallocationSource(c, nextTarget) &&
               (remByCc.get(c.id) ?? 0) > 0,
           );
-          const validIdSet = new Set(validSameLevel.map((c) => c.id));
+          const validIdSet = new Set(validSources.map((c) => c.id));
           setReallocSources((prev) =>
             prev.map((row) =>
               validIdSet.has(row.sourceCostCenterId)
                 ? row
-                : { ...row, sourceCostCenterId: validSameLevel[0]?.id ?? "" },
+                : { ...row, sourceCostCenterId: validSources[0]?.id ?? "" },
             ),
           );
         };
@@ -4397,7 +4392,7 @@ export function BudgetingConsole() {
                     Realokasi / Transfer Anggaran (Total Perusahaan Tetap)
                   </h2>
                   <p className="mt-0.5 text-xs text-ink-secondary">
-                    Tentukan Cost Center tujuan terlebih dahulu, lalu pilih satu atau beberapa Cost Center sumber yang setingkat tanpa mengubah Total Anggaran Perusahaan. Wajib approval Finance Head.
+                    Tentukan Cost Center tujuan terlebih dahulu, lalu pilih satu atau beberapa Cost Center sumber (setingkat atau 1 tingkat di atasnya, dalam 1 Unit yang sama, dengan Sisa Tersedia &gt; 0) tanpa mengubah Total Anggaran Perusahaan. Wajib approval Finance Head.
                   </p>
                 </div>
                 <button
@@ -4495,11 +4490,11 @@ export function BudgetingConsole() {
                   </div>
                 </div>
 
-                {/* 2. Daftar Cost Center Sumber Pemotongan (Setingkat & Satu Induk dengan Tujuan) */}
+                {/* 2. Daftar Cost Center Sumber Pemotongan (Setingkat / 1 Tingkat di Atasnya, 1 Unit yang Sama) */}
                 <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs font-semibold text-ink">
-                      2. Sumber Pemotongan — Cost Center Setingkat &amp; Satu Induk ({targetLevelLabel}, hanya dari Sisa Tersedia)
+                      2. Sumber Pemotongan — Setingkat / 1 Tingkat di Atasnya (Unit {selectedTargetCc?.unitName ?? "-"}, Sisa Tersedia &gt; 0)
                     </p>
                     <button
                       type="button"
@@ -4548,7 +4543,7 @@ export function BudgetingConsole() {
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
                           <div className="sm:col-span-8">
                             <label className="field-label">
-                              Cost Center Sumber ({targetLevelLabel}) *
+                              Cost Center Sumber (Unit {selectedTargetCc?.unitName ?? "-"}) *
                             </label>
                             <SearchableCostCenterSelect
                               value={src.sourceCostCenterId}
@@ -4560,8 +4555,8 @@ export function BudgetingConsole() {
                                   ),
                                 )
                               }
-                              placeholder={`Pilih Cost Center sumber (${targetLevelLabel})...`}
-                              emptyMessage={`Tidak ada Cost Center level ${targetLevelLabel} satu induk lain dengan Sisa Tersedia.`}
+                              placeholder="Pilih Cost Center sumber (setingkat / 1 tingkat di atasnya)..."
+                              emptyMessage={`Tidak ada Cost Center sumber (setingkat / 1 tingkat di atasnya) di Unit ${selectedTargetCc?.unitName ?? "-"} yang memiliki Sisa Tersedia > 0.`}
                             />
                           </div>
                           <div className="sm:col-span-4">

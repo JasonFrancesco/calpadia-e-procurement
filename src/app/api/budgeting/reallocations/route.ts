@@ -4,6 +4,8 @@ import { z } from "zod";
 import {
   computeRemainingBudget,
   isCostCenterUsableForBudget,
+  isEligibleReallocationSource,
+  normalizeKeySegment,
 } from "@/lib/domain/budgeting-rules";
 import { formatIDR } from "@/lib/format";
 import { getCurrentSession, hasAnyRole } from "@/lib/session";
@@ -115,23 +117,23 @@ export async function POST(request: Request) {
             },
           };
         }
-        if (srcCc.levelType !== targetCc.levelType) {
+        if (normalizeKeySegment(srcCc.unitName) !== normalizeKeySegment(targetCc.unitName)) {
+          return {
+            status: 400 as const,
+            body: {
+              ok: false,
+              error: `Sumber #${i + 1} (${srcCc.code} — ${srcCc.name}): Realokasi harus dalam 1 Unit yang sama (Tujuan di Unit "${targetCc.unitName}", Sumber di Unit "${srcCc.unitName}").`,
+            },
+          };
+        }
+        if (!isEligibleReallocationSource(srcCc, targetCc)) {
           const levelLabel = (lvl: string) =>
             lvl === "UNIT" ? "Unit" : lvl === "SUB_UNIT" ? "Sub-unit" : "Sub sub-unit";
           return {
             status: 400 as const,
             body: {
               ok: false,
-              error: `Sumber #${i + 1} (${srcCc.code}): Cost Center sumber harus setingkat dengan Cost Center tujuan (Tujuan: ${levelLabel(targetCc.levelType)}, Sumber: ${levelLabel(srcCc.levelType)}).`,
-            },
-          };
-        }
-        if (srcCc.parentCostCenterId !== targetCc.parentCostCenterId) {
-          return {
-            status: 400 as const,
-            body: {
-              ok: false,
-              error: `Sumber #${i + 1} (${srcCc.code} — ${srcCc.name}): Tidak boleh lintas induk. Cost Center sumber harus berada di bawah induk yang sama dengan Cost Center tujuan (${targetCc.code} — ${targetCc.name}).`,
+              error: `Sumber #${i + 1} (${srcCc.code}): Cost Center sumber harus setingkat atau 1 tingkat di atas Cost Center tujuan (Tujuan: ${levelLabel(targetCc.levelType)}, Sumber: ${levelLabel(srcCc.levelType)}).`,
             },
           };
         }
