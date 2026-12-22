@@ -29,6 +29,20 @@ interface EligiblePlan {
   costCenterCode: string;
   costCenterName: string;
   defaultOrgUnitId: string;
+  defaultDivisionId?: string;
+  defaultDepartmentId?: string;
+}
+
+interface CostCenterNodeOption {
+  id: string;
+  code: string;
+  name: string;
+  ownName: string;
+  levelType: "UNIT" | "SUB_UNIT" | "SUB_SUB_UNIT";
+  parentCostCenterId: string | null;
+  unitName: string;
+  subUnitName: string | null;
+  subSubUnitName: string | null;
 }
 
 interface OrgUnitOption {
@@ -94,6 +108,10 @@ interface PrRow {
   costCenterName: string;
   orgUnitId: string;
   orgUnitLabel: string;
+  divisionCostCenterId?: string | null;
+  divisionName?: string | null;
+  departmentCostCenterId?: string | null;
+  departmentName?: string | null;
   title: string;
   estimatedAmount: number;
   procurementMethod: "OPEN" | "CLOSED" | null;
@@ -147,6 +165,7 @@ export function PrConsole() {
   const [prs, setPrs] = useState<PrRow[]>([]);
   const [eligiblePlans, setEligiblePlans] = useState<EligiblePlan[]>([]);
   const [orgUnits, setOrgUnits] = useState<OrgUnitOption[]>([]);
+  const [ccHierarchy, setCcHierarchy] = useState<CostCenterNodeOption[]>([]);
   const [currentUserOrgUnit, setCurrentUserOrgUnit] = useState<{
     id: string;
     code: string;
@@ -183,8 +202,14 @@ export function PrConsole() {
   const [revisionBanner, setRevisionBanner] = useState<string | null>(null);
   const [wizardError, setWizardError] = useState<string | null>(null);
 
-  // Form fields UR & PR
+  // Form fields UR & PR (Tabel 4 FSD)
   const [orgUnitId, setOrgUnitId] = useState("");
+  const [divisionId, setDivisionId] = useState("");
+  const [departmentId, setDepartmentId] = useState("");
+  const [prBudgetType, setPrBudgetType] = useState<"CAPEX" | "OPEX">("OPEX");
+  const [divisionPickerOpen, setDivisionPickerOpen] = useState(false);
+  const [departmentPickerOpen, setDepartmentPickerOpen] = useState(false);
+  const [pickerSearch, setPickerSearch] = useState("");
   const [title, setTitle] = useState("");
   const [specification, setSpecification] = useState("");
   const [volumeDescription, setVolumeDescription] = useState("");
@@ -244,6 +269,7 @@ export function PrConsole() {
         purchaseRequisitions?: PrRow[];
         eligibleBudgetPlans?: EligiblePlan[];
         organizationUnits?: OrgUnitOption[];
+        costCenterHierarchy?: CostCenterNodeOption[];
         currentUserOrgUnit?: { id: string; code: string; name: string; label: string } | null;
         activeCatalogItems?: CatalogPickItem[];
         maxUploadMb?: number;
@@ -256,6 +282,7 @@ export function PrConsole() {
       setPrs(json.purchaseRequisitions ?? []);
       setEligiblePlans(json.eligibleBudgetPlans ?? []);
       setOrgUnits(json.organizationUnits ?? []);
+      setCcHierarchy(json.costCenterHierarchy ?? []);
       setCurrentUserOrgUnit(json.currentUserOrgUnit ?? null);
       setCatalogItems(json.activeCatalogItems ?? []);
       setMaxUploadMb(json.maxUploadMb ?? 5);
@@ -274,6 +301,14 @@ export function PrConsole() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (divisionPickerOpen) {
+          setDivisionPickerOpen(false);
+          return;
+        }
+        if (departmentPickerOpen) {
+          setDepartmentPickerOpen(false);
+          return;
+        }
         if (catalogPickerOpen) {
           setCatalogPickerOpen(false);
           return;
@@ -284,7 +319,7 @@ export function PrConsole() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [catalogPickerOpen]);
+  }, [catalogPickerOpen, divisionPickerOpen, departmentPickerOpen]);
 
   const startNewPrFromPlan = (plan: EligiblePlan) => {
     setShowPlanPicker(false);
@@ -299,6 +334,9 @@ export function PrConsole() {
       costCenterLabel: `${plan.costCenterCode} - ${plan.costCenterName}`,
     });
     setOrgUnitId(currentUserOrgUnit?.id || plan.defaultOrgUnitId || orgUnits[0]?.id || "");
+    setDivisionId(plan.defaultDivisionId ?? "");
+    setDepartmentId(plan.defaultDepartmentId ?? "");
+    setPrBudgetType(plan.budgetType);
     setTitle(plan.title);
     setSpecification("");
     setVolumeDescription("");
@@ -329,6 +367,9 @@ export function PrConsole() {
       costCenterLabel: `${pr.costCenterCode} - ${pr.costCenterName}`,
     });
     setOrgUnitId(pr.orgUnitId);
+    setDivisionId(pr.divisionCostCenterId ?? "");
+    setDepartmentId(pr.departmentCostCenterId ?? "");
+    setPrBudgetType(pr.budgetType);
     setTitle(pr.title);
     setSpecification(pr.userRequirement.specification);
     setVolumeDescription(pr.userRequirement.volumeDescription);
@@ -409,6 +450,9 @@ export function PrConsole() {
       if (editingPrId) fd.set("prId", editingPrId);
       fd.set("budgetPlanId", activePlan.id);
       fd.set("orgUnitId", orgUnitId);
+      fd.set("divisionCostCenterId", divisionId);
+      fd.set("departmentCostCenterId", departmentId);
+      fd.set("budgetType", prBudgetType);
       fd.set("title", title);
       fd.set("specification", specification);
       fd.set("volumeDescription", volumeDescription);
@@ -1396,99 +1440,206 @@ export function PrConsole() {
               </div>
             ) : (
               <div className="mt-5 space-y-5">
-                {/* Form PR (FSD Steps 9-10): Cost Center read-only, Divisi & Departemen, Judul PR, Estimasi Nilai, Lampiran opsional */}
-                <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-12">
-                  <div className="sm:col-span-6">
-                    <label htmlFor="pr-cc-ro" className="field-label">
-                      Cost Center (Mengikuti Rencana Belanja)
+                {/* 4a. Informasi PR (Tabel 4 FSD) */}
+                {(() => {
+                  const selectedDiv = ccHierarchy.find((c) => c.id === divisionId);
+                  const selectedDept = ccHierarchy.find((c) => c.id === departmentId);
+                  const deptsUnderDiv = selectedDiv
+                    ? ccHierarchy.filter(
+                        (c) => c.levelType !== "UNIT" && c.unitName === selectedDiv.unitName,
+                      )
+                    : [];
+
+                  return (
+                    <div className="space-y-3">
+                      <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                        4a. Informasi PR
+                      </h3>
+                      <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-12">
+                        {/* Divisi (Wajib - Pop-up) */}
+                        <div className="sm:col-span-6">
+                          <label htmlFor="pr-divisi" className="field-label">
+                            Divisi <span className="text-danger">*</span>
+                          </label>
+                          <div className="flex gap-2">
+                            <input
+                              id="pr-divisi"
+                              type="text"
+                              readOnly
+                              value={
+                                selectedDiv
+                                  ? `${selectedDiv.code} — ${selectedDiv.ownName}`
+                                  : ""
+                              }
+                              placeholder="Pilih Divisi melalui pop-up..."
+                              className="field-control-sm flex-1 border-border bg-subtle text-ink"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPickerSearch("");
+                                setDivisionPickerOpen(true);
+                              }}
+                              className="btn-secondary h-9 shrink-0 px-3 text-xs"
+                            >
+                              Pilih Divisi
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Departemen (Wajib - Pop-up mengikuti Divisi) */}
+                        <div className="sm:col-span-6">
+                          <label htmlFor="pr-departemen" className="field-label">
+                            Departemen <span className="text-danger">*</span>
+                          </label>
+                          <div className="flex gap-2">
+                            <input
+                              id="pr-departemen"
+                              type="text"
+                              readOnly
+                              value={
+                                selectedDept
+                                  ? `${selectedDept.code} — ${selectedDept.name}`
+                                  : selectedDiv && deptsUnderDiv.length === 0
+                                    ? `${selectedDiv.code} — ${selectedDiv.ownName} (Level Divisi)`
+                                    : ""
+                              }
+                              placeholder={
+                                selectedDiv
+                                  ? "Pilih Departemen melalui pop-up..."
+                                  : "Pilih Divisi terlebih dahulu..."
+                              }
+                              className="field-control-sm flex-1 border-border bg-subtle text-ink"
+                            />
+                            <button
+                              type="button"
+                              disabled={!selectedDiv || deptsUnderDiv.length === 0}
+                              onClick={() => {
+                                setPickerSearch("");
+                                setDepartmentPickerOpen(true);
+                              }}
+                              className="btn-secondary h-9 shrink-0 px-3 text-xs disabled:opacity-50"
+                            >
+                              Pilih Departemen
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Tipe PR (CapEx/OpEx) - Otomatis dari Rencana Belanja, bisa diperbaiki sebelum submit */}
+                        <div className="sm:col-span-4">
+                          <label htmlFor="pr-budget-type" className="field-label">
+                            Tipe PR (CapEx/OpEx) <span className="text-danger">*</span>
+                          </label>
+                          <select
+                            id="pr-budget-type"
+                            value={prBudgetType}
+                            onChange={(e) =>
+                              setPrBudgetType(e.target.value as "CAPEX" | "OPEX")
+                            }
+                            className="field-control-sm font-mono font-semibold"
+                          >
+                            <option value="CAPEX">CapEx</option>
+                            <option value="OPEX">OpEx</option>
+                          </select>
+                        </div>
+
+                        {/* Judul PR - Otomatis dari Rencana Belanja, bisa diperbaiki */}
+                        <div className="sm:col-span-8">
+                          <label htmlFor="pr-title" className="field-label">
+                            Judul PR <span className="text-danger">*</span>
+                          </label>
+                          <input
+                            id="pr-title"
+                            type="text"
+                            value={title}
+                            onChange={(e) => setTitle(e.target.value)}
+                            placeholder="Masukkan judul pengadaan / PR"
+                            className="field-control-sm"
+                          />
+                        </div>
+
+                        {/* Estimasi Nilai PR - > 0 dan tidak melebihi nominal Rencana Belanja */}
+                        <div className="sm:col-span-12">
+                          <label htmlFor="pr-manual-est" className="field-label">
+                            Estimasi Nilai PR (Rp) <span className="text-danger">*</span>{" "}
+                            <span className="font-normal text-ink-muted">
+                              (Harus lebih dari 0 dan tidak melebihi nominal Rencana Belanja {formatIDR(activePlan.holdAmount)})
+                            </span>
+                          </label>
+                          {computedItemsTotal > 0 ? (
+                            <input
+                              id="pr-manual-est"
+                              type="text"
+                              readOnly
+                              value={`${formatIDR(computedItemsTotal)} (dari ${prItems.length} item UR)`}
+                              className="field-control-sm border-border bg-subtle font-mono font-semibold text-brand"
+                            />
+                          ) : (
+                            <input
+                              id="pr-manual-est"
+                              type="number"
+                              min={1}
+                              value={manualEstimate}
+                              onChange={(e) => setManualEstimate(e.target.value)}
+                              className="field-control-sm font-mono"
+                            />
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* 4b. Lampiran (Opsional, multi-upload lebih dari satu file) */}
+                <div className="space-y-2 border-t border-border pt-4">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                    4b. Lampiran
+                  </h3>
+                  <div>
+                    <label htmlFor="file-supp" className="field-label">
+                      Lampiran Pendukung (Opsional — boleh lebih dari satu file, maks. {maxUploadMb} MB per file)
                     </label>
                     <input
-                      id="pr-cc-ro"
-                      type="text"
-                      readOnly
-                      value={`${activePlan.costCenterLabel} (${activePlan.budgetType})`}
-                      className="field-control-sm border-border bg-subtle text-ink-secondary"
+                      id="file-supp"
+                      type="file"
+                      multiple
+                      accept=".pdf,.xlsx,.csv,.jpg,.jpeg,.png"
+                      onChange={(e) => {
+                        const picked = Array.from(e.target.files ?? []);
+                        if (picked.length > 0) {
+                          setSuppFiles((prev) => [...prev, ...picked]);
+                        }
+                        e.target.value = "";
+                      }}
+                      className="field-file-box"
                     />
-                  </div>
-                  <div className="sm:col-span-6">
-                    <label htmlFor="pr-org" className="field-label">
-                      Divisi &amp; Departemen / Unit Pemohon (Otomatis)
-                    </label>
-                    <input
-                      id="pr-org"
-                      type="text"
-                      readOnly
-                      value={
-                        currentUserOrgUnit?.label ??
-                        (() => {
-                          const found = orgUnits.find((o) => o.id === orgUnitId);
-                          return found ? `${found.code} - ${found.name}` : "-";
-                        })()
-                      }
-                      className="field-control-sm border-border bg-subtle text-ink-secondary"
-                    />
-                  </div>
-                  <div className="sm:col-span-7">
-                    <label htmlFor="pr-title" className="field-label">
-                      Judul PR <span className="text-danger">*</span>
-                    </label>
-                    <input
-                      id="pr-title"
-                      type="text"
-                      value={title}
-                      onChange={(e) => setTitle(e.target.value)}
-                      placeholder="Masukkan judul pengadaan / PR"
-                      className="field-control-sm"
-                    />
-                  </div>
-                  <div className="sm:col-span-5">
-                    <label htmlFor="pr-manual-est" className="field-label">
-                      Estimasi Nilai PR (Rp) <span className="text-danger">*</span>
-                    </label>
-                    {computedItemsTotal > 0 ? (
-                      <input
-                        id="pr-manual-est"
-                        type="text"
-                        readOnly
-                        value={`${formatIDR(computedItemsTotal)} (dari ${prItems.length} item UR)`}
-                        className="field-control-sm border-border bg-subtle font-mono font-semibold text-brand"
-                      />
-                    ) : (
-                      <input
-                        id="pr-manual-est"
-                        type="number"
-                        min={0}
-                        value={manualEstimate}
-                        onChange={(e) => setManualEstimate(e.target.value)}
-                        className="field-control-sm font-mono"
-                      />
+                    {suppFiles.length > 0 && (
+                      <ul className="mt-2 space-y-1">
+                        {suppFiles.map((f, idx) => (
+                          <li
+                            key={`${f.name}-${idx}`}
+                            className="flex items-center justify-between rounded-[4px] border border-border bg-subtle/60 px-2.5 py-1 text-[11px] text-ink"
+                          >
+                            <span className="truncate">{f.name}</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSuppFiles((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="ml-2 shrink-0 font-semibold text-danger hover:underline"
+                            >
+                              Hapus
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {existingAttachments.length > 0 && suppFiles.length === 0 && (
+                      <p className="mt-1 font-mono text-[11px] text-success">
+                        {existingAttachments.length} lampiran tersimpan (tetap dipakai jika tidak diganti).
+                      </p>
                     )}
                   </div>
-                </div>
-
-                {/* Upload Lampiran Pendukung (Opsional, boleh lebih dari 1 file, maks. 5 MB per file) */}
-                <div>
-                  <label htmlFor="file-supp" className="field-label">
-                    Lampiran Pendukung (Opsional, boleh lebih dari 1 file, maks. {maxUploadMb} MB per file)
-                  </label>
-                  <input
-                    id="file-supp"
-                    type="file"
-                    multiple
-                    accept=".pdf,.xlsx,.csv,.jpg,.jpeg,.png"
-                    onChange={(e) => setSuppFiles(Array.from(e.target.files ?? []))}
-                    className="field-file-box"
-                  />
-                  {suppFiles.length > 0 && (
-                    <p className="mt-1 text-[11px] text-ink-secondary">
-                      {suppFiles.length} file dipilih: {suppFiles.map((f) => f.name).join(", ")}
-                    </p>
-                  )}
-                  {existingAttachments.length > 0 && suppFiles.length === 0 && (
-                    <p className="mt-1 font-mono text-[11px] text-success">
-                      {existingAttachments.length} lampiran tersimpan (tetap dipakai jika tidak diganti).
-                    </p>
-                  )}
                 </div>
 
                 {/* Real-Time Budget Hold Comparison (pola Ramp) */}
@@ -1691,6 +1842,167 @@ export function PrConsole() {
                 >
                   Tutup
                 </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* POP-UP PILIH DIVISI (Tabel 4a FSD) */}
+      {divisionPickerOpen && (() => {
+        const q = pickerSearch.trim().toLowerCase();
+        const divisions = ccHierarchy.filter(
+          (c) =>
+            c.levelType === "UNIT" &&
+            (!q ||
+              c.code.toLowerCase().includes(q) ||
+              c.ownName.toLowerCase().includes(q)),
+        );
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Pilih Divisi"
+            className="calpadia-modal-backdrop fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4"
+          >
+            <div className="flex max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-[8px] border border-border bg-panel shadow-xl">
+              <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
+                <div>
+                  <h2 className="text-sm font-semibold text-ink">Pilih Divisi (Unit)</h2>
+                  <p className="text-[11px] text-ink-secondary">
+                    Pilih Divisi untuk PR ini. Daftar Departemen akan otomatis mengikuti Divisi terpilih.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDivisionPickerOpen(false)}
+                  aria-label="Tutup pop-up pilih divisi"
+                  className="rounded-[4px] p-1 text-ink-secondary hover:bg-subtle hover:text-ink"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="border-b border-border px-5 py-2.5">
+                <input
+                  type="search"
+                  value={pickerSearch}
+                  onChange={(e) => setPickerSearch(e.target.value)}
+                  placeholder="Cari kode atau nama Divisi..."
+                  className="field-control-sm"
+                />
+              </div>
+              <div className="flex-1 overflow-y-auto divide-y divide-border">
+                {divisions.length === 0 ? (
+                  <p className="p-6 text-center text-xs text-ink-secondary">
+                    Tidak ada Divisi aktif yang cocok.
+                  </p>
+                ) : (
+                  divisions.map((div) => (
+                    <button
+                      key={div.id}
+                      type="button"
+                      onClick={() => {
+                        setDivisionId(div.id);
+                        // Reset departemen jika tidak berada di bawah divisi baru
+                        const currentDept = ccHierarchy.find((c) => c.id === departmentId);
+                        if (!currentDept || currentDept.unitName !== div.unitName) {
+                          setDepartmentId("");
+                        }
+                        setDivisionPickerOpen(false);
+                      }}
+                      className={`flex w-full items-center justify-between px-5 py-3 text-left text-xs transition-colors hover:bg-subtle ${
+                        divisionId === div.id ? "bg-brand-subtle/60" : ""
+                      }`}
+                    >
+                      <div>
+                        <span className="font-mono font-semibold text-brand">{div.code}</span>{" "}
+                        <span className="font-medium text-ink">{div.ownName}</span>
+                      </div>
+                      <span className="text-[11px] font-semibold text-brand">Pilih</span>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* POP-UP PILIH DEPARTEMEN MENGIKUTI DIVISI (Tabel 4a FSD) */}
+      {departmentPickerOpen && (() => {
+        const selectedDiv = ccHierarchy.find((c) => c.id === divisionId);
+        const q = pickerSearch.trim().toLowerCase();
+        const departments = selectedDiv
+          ? ccHierarchy.filter(
+              (c) =>
+                c.levelType !== "UNIT" &&
+                c.unitName === selectedDiv.unitName &&
+                (!q ||
+                  c.code.toLowerCase().includes(q) ||
+                  c.name.toLowerCase().includes(q)),
+            )
+          : [];
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Pilih Departemen"
+            className="calpadia-modal-backdrop fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4"
+          >
+            <div className="flex max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-[8px] border border-border bg-panel shadow-xl">
+              <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
+                <div>
+                  <h2 className="text-sm font-semibold text-ink">
+                    Pilih Departemen ({selectedDiv?.ownName ?? "-"})
+                  </h2>
+                  <p className="text-[11px] text-ink-secondary">
+                    Menampilkan Sub-unit &amp; Sub sub-unit yang berada di bawah Divisi terpilih.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDepartmentPickerOpen(false)}
+                  aria-label="Tutup pop-up pilih departemen"
+                  className="rounded-[4px] p-1 text-ink-secondary hover:bg-subtle hover:text-ink"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="border-b border-border px-5 py-2.5">
+                <input
+                  type="search"
+                  value={pickerSearch}
+                  onChange={(e) => setPickerSearch(e.target.value)}
+                  placeholder="Cari kode atau nama Departemen..."
+                  className="field-control-sm"
+                />
+              </div>
+              <div className="flex-1 overflow-y-auto divide-y divide-border">
+                {departments.length === 0 ? (
+                  <p className="p-6 text-center text-xs text-ink-secondary">
+                    Tidak ada Departemen / Sub-unit aktif di bawah Divisi ini.
+                  </p>
+                ) : (
+                  departments.map((dept) => (
+                    <button
+                      key={dept.id}
+                      type="button"
+                      onClick={() => {
+                        setDepartmentId(dept.id);
+                        setDepartmentPickerOpen(false);
+                      }}
+                      className={`flex w-full items-center justify-between px-5 py-3 text-left text-xs transition-colors hover:bg-subtle ${
+                        departmentId === dept.id ? "bg-brand-subtle/60" : ""
+                      }`}
+                    >
+                      <div>
+                        <span className="font-mono font-semibold text-brand">{dept.code}</span>{" "}
+                        <span className="font-medium text-ink">{dept.name}</span>
+                      </div>
+                      <span className="text-[11px] font-semibold text-brand">Pilih</span>
+                    </button>
+                  ))
+                )}
               </div>
             </div>
           </div>

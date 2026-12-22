@@ -46,10 +46,36 @@ export async function GET() {
       .map((pr) => pr.budgetPlanId),
   );
 
+  const activeCostCenters = data.costCenters
+    .filter((c) => c.approvalStatus === "ACTIVE" && c.isActive)
+    .map((c) => ({
+      id: c.id,
+      code: c.code,
+      name: c.name,
+      ownName: c.ownName,
+      levelType: c.levelType,
+      parentCostCenterId: c.parentCostCenterId,
+      unitName: c.unitName,
+      subUnitName: c.subUnitName,
+      subSubUnitName: c.subSubUnitName,
+    }));
+
+  const findDivisionForCc = (ccId: string) => {
+    let cur = ccMap.get(ccId);
+    const seen = new Set<string>();
+    while (cur && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      if (cur.levelType === "UNIT" || !cur.parentCostCenterId) return cur;
+      cur = ccMap.get(cur.parentCostCenterId);
+    }
+    return cur ?? null;
+  };
+
   const eligibleBudgetPlans = data.budgetPlans
     .filter((p) => p.status === "HOLD_BUDGET_SUBMITTED" && !usedPlanIds.has(p.id))
     .map((p) => {
       const cc = ccMap.get(p.costCenterId);
+      const divCc = cc ? findDivisionForCc(cc.id) : null;
       const alloc = allocMap.get(p.budgetAllocationId);
       const remainingBudget = alloc
         ? alloc.allocatedAmount - alloc.realizedAmount - alloc.heldAmount
@@ -60,6 +86,8 @@ export async function GET() {
         costCenterName: cc?.name ?? "-",
         remainingBudget,
         defaultOrgUnitId: cc?.subSubUnitId ?? cc?.subUnitId ?? cc?.unitId ?? "",
+        defaultDivisionId: divCc?.id ?? "",
+        defaultDepartmentId: cc && cc.levelType !== "UNIT" ? cc.id : "",
       };
     });
 
@@ -124,6 +152,7 @@ export async function GET() {
     purchaseRequisitions,
     eligibleBudgetPlans,
     organizationUnits: data.organizationUnits.filter((o) => o.isActive),
+    costCenterHierarchy: activeCostCenters,
     currentUserOrgUnit,
     activeCatalogItems,
     maxUploadMb,
@@ -172,6 +201,9 @@ export async function POST(request: Request) {
   const prId = String(formData.get("prId") ?? "").trim() || null;
   const budgetPlanId = String(formData.get("budgetPlanId") ?? "").trim();
   const orgUnitId = String(formData.get("orgUnitId") ?? "").trim();
+  const divisionCostCenterId = String(formData.get("divisionCostCenterId") ?? "").trim();
+  const departmentCostCenterId = String(formData.get("departmentCostCenterId") ?? "").trim();
+  const requestedBudgetTypeRaw = String(formData.get("budgetType") ?? "").trim().toUpperCase();
   const title = String(formData.get("title") ?? "").trim();
   const specification = String(formData.get("specification") ?? "").trim();
   const volumeDescription = String(formData.get("volumeDescription") ?? "").trim();
@@ -338,6 +370,50 @@ export async function POST(request: Request) {
       };
     }
 
+    const effectiveBudgetType: "CAPEX" | "OPEX" =
+      requestedBudgetTypeRaw === "CAPEX" || requestedBudgetTypeRaw === "OPEX"
+        ? requestedBudgetTypeRaw
+        : existingPr?.budgetType ?? plan.budgetType;
+
+    const ccLookup = new Map(data.costCenters.map((c) => [c.id, c]));
+    const resolvedDivisionId =
+      divisionCostCenterId || existingPr?.divisionCostCenterId || "";
+    const resolvedDepartmentId =
+      departmentCostCenterId || existingPr?.departmentCostCenterId || "";
+    const divisionCc = resolvedDivisionId ? ccLookup.get(resolvedDivisionId) : undefined;
+    const departmentCc = resolvedDepartmentId ? ccLookup.get(resolvedDepartmentId) : undefined;
+
+    if (action === "submit") {
+      if (!divisionCc || divisionCc.levelType !== "UNIT" || !divisionCc.isActive) {
+        return {
+          status: 400 as const,
+          body: { ok: false, error: "Divisi wajib dipilih melalui pop-up sebelum submit PR." },
+        };
+      }
+      const hasSubUnderDiv = data.costCenters.some(
+        (c) =>
+          c.approvalStatus === "ACTIVE" &&
+          c.isActive &&
+          c.levelType !== "UNIT" &&
+          c.unitName === divisionCc.unitName,
+      );
+      if (hasSubUnderDiv) {
+        if (
+          !departmentCc ||
+          !departmentCc.isActive ||
+          departmentCc.unitName !== divisionCc.unitName
+        ) {
+          return {
+            status: 400 as const,
+            body: {
+              ok: false,
+              error: `Departemen wajib dipilih melalui pop-up dan harus berada di bawah Divisi "${divisionCc.ownName}".`,
+            },
+          };
+        }
+      }
+    }
+
     // Gabungkan lampiran eksisting (replace tipe yang sama jika upload baru)
     const mergedAttachments: PrAttachmentRecord[] = [
       ...(existingPr?.attachments ?? []).filter(
@@ -425,6 +501,15 @@ export async function POST(request: Request) {
 
     if (existingPr) {
       existingPr.orgUnitId = effectiveOrgUnitId;
+      existingPr.divisionCostCenterId = divisionCc?.id ?? null;
+      existingPr.divisionName = divisionCc ? `${divisionCc.code} — ${divisionCc.ownName}` : null;
+      existingPr.departmentCostCenterId = departmentCc?.id ?? null;
+      existingPr.departmentName = departmentCc
+        ? `${departmentCc.code} — ${departmentCc.name}`
+        : divisionCc
+          ? `${divisionCc.code} — ${divisionCc.ownName}`
+          : null;
+      existingPr.budgetType = effectiveBudgetType;
       existingPr.title = effectiveTitle;
       existingPr.estimatedAmount = estimatedAmount;
       existingPr.prNumber = prNumber;
@@ -465,8 +550,16 @@ export async function POST(request: Request) {
         budgetPlanId: plan.id,
         costCenterId: plan.costCenterId,
         orgUnitId: effectiveOrgUnitId,
+        divisionCostCenterId: divisionCc?.id ?? null,
+        divisionName: divisionCc ? `${divisionCc.code} — ${divisionCc.ownName}` : null,
+        departmentCostCenterId: departmentCc?.id ?? null,
+        departmentName: departmentCc
+          ? `${departmentCc.code} — ${departmentCc.name}`
+          : divisionCc
+            ? `${divisionCc.code} — ${divisionCc.ownName}`
+            : null,
         title: effectiveTitle,
-        budgetType: plan.budgetType,
+        budgetType: effectiveBudgetType,
         estimatedAmount,
         procurementMethod: null,
         currentVersion: nextVersion,

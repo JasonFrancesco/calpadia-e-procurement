@@ -500,6 +500,10 @@ export interface PurchaseRequisitionRecord {
   budgetPlanId: string;
   costCenterId: string;
   orgUnitId: string;
+  divisionCostCenterId?: string | null;
+  divisionName?: string | null;
+  departmentCostCenterId?: string | null;
+  departmentName?: string | null;
   title: string;
   budgetType: "CAPEX" | "OPEX";
   estimatedAmount: number;
