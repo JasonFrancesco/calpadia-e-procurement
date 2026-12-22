@@ -112,6 +112,7 @@ export async function POST(request: Request) {
     fullName: string;
     hierarchyKey: string;
     parentKey: string | null;
+    paguAmount: number;
   }
 
   const candidates: ParsedRowItem[] = [];
@@ -120,6 +121,17 @@ export async function POST(request: Request) {
     const unitName = normalizeHierarchySegment(row.values.unit);
     const subUnitName = normalizeHierarchySegment(row.values.sub_unit) || null;
     const subSubUnitName = normalizeHierarchySegment(row.values.sub_sub_unit) || null;
+    const paguRaw = (row.values.pagu_anggaran ?? row.values.pagu ?? "").replace(/[.,\s]/g, "").trim();
+    const paguNum = paguRaw ? Number(paguRaw) : 0;
+    if (paguRaw && (!/^\d+$/.test(paguRaw) || !Number.isFinite(paguNum) || paguNum < 0)) {
+      rowErrors.push({
+        rowNo: row.rowNo,
+        column: "pagu_anggaran",
+        value: row.values.pagu_anggaran ?? row.values.pagu ?? "",
+        message: "Kolom Pagu Anggaran harus berupa angka numerik >= 0.",
+      });
+      continue;
+    }
 
     if (!unitName) {
       rowErrors.push({
@@ -187,6 +199,7 @@ export async function POST(request: Request) {
       fullName,
       hierarchyKey,
       parentKey,
+      paguAmount: paguNum,
     });
   }
 
@@ -326,6 +339,7 @@ export async function POST(request: Request) {
         subSubUnitId: null,
         approvalStatus: "PENDING_APPROVAL",
         isActive: false,
+        paguAmount: item.paguAmount,
         batchId,
         createdAt: now,
         updatedAt: now,

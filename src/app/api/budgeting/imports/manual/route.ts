@@ -1,7 +1,10 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { isCostCenterUsableForBudget } from "@/lib/domain/budgeting-rules";
+import {
+  isCostCenterUsableForBudget,
+  validateBudgetItemsAgainstPagu,
+} from "@/lib/domain/budgeting-rules";
 import { formatIDR } from "@/lib/format";
 import { getCurrentSession, hasAnyRole } from "@/lib/session";
 import {
@@ -80,6 +83,25 @@ export async function POST(request: Request) {
         annualBudget: row.amount,
         allocatedBudget: row.amount,
       });
+    }
+
+    // Validasi HARD BLOCK terhadap Pagu Anggaran per Cost Center
+    const paguViolations = validateBudgetItemsAgainstPagu({
+      fiscalYear,
+      costCenters: data.costCenters,
+      existingAllocations: data.budgetAllocations,
+      incomingItems: resolvedItems,
+    });
+    if (paguViolations.length > 0) {
+      const first = paguViolations[0];
+      return {
+        status: 400 as const,
+        body: {
+          ok: false,
+          code: "PAGU_EXCEEDED",
+          error: `HARD BLOCK: Total anggaran untuk ${first.costCenterCode} (${first.costCenterName}) menjadi ${formatIDR(first.projectedTotal)}, melebihi Pagu Anggaran Cost Center (${formatIDR(first.paguAmount)}) sebesar ${formatIDR(first.excessAmount)}. Pengajuan diblokir.`,
+        },
+      };
     }
 
     const totalAllocatedAmount = resolvedItems.reduce((s, i) => s + i.allocatedBudget, 0);

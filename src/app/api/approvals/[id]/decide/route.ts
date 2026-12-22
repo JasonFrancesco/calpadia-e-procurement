@@ -6,6 +6,7 @@ import {
   buildCostCenterPath,
   computeRemainingBudget,
   hasActiveBudgetHoldInSubtree,
+  validateBudgetItemsAgainstPagu,
 } from "@/lib/domain/budgeting-rules";
 import { buildHpsTemplateWithoutPrices } from "@/lib/domain/pr-hps-rules";
 import { formatIDR } from "@/lib/format";
@@ -149,6 +150,9 @@ export async function POST(
             batch.editProposal.proposedIsActive,
             now,
           );
+          if (typeof batch.editProposal.proposedPaguAmount === "number") {
+            targetCc.paguAmount = batch.editProposal.proposedPaguAmount;
+          }
 
           // Aktifkan CC turunan baru dalam batch (jika ada) & pastikan path induknya sinkron
           for (const cid of batch.createdCostCenterIds) {
@@ -416,6 +420,27 @@ export async function POST(
           );
         };
 
+        // Re-validasi HARD BLOCK terhadap Pagu Cost Center untuk pos reguler (non-Adhoc)
+        const nonAdhocItems = batch.items.filter((it) => it.budgetType !== "ADHOC");
+        if (nonAdhocItems.length > 0) {
+          const paguViolations = validateBudgetItemsAgainstPagu({
+            fiscalYear: batch.fiscalYear,
+            costCenters: data.costCenters,
+            existingAllocations: data.budgetAllocations,
+            incomingItems: nonAdhocItems,
+          });
+          if (paguViolations.length > 0) {
+            const first = paguViolations[0];
+            return {
+              status: 400 as const,
+              body: {
+                ok: false,
+                error: `HARD BLOCK Approve: Total anggaran ${first.costCenterCode} (${formatIDR(first.projectedTotal)}) melebihi Pagu Anggaran Cost Center (${formatIDR(first.paguAmount)}).`,
+              },
+            };
+          }
+        }
+
         for (const item of batch.items) {
           if (item.budgetType === "ADHOC") {
             const unitRegRem = data.budgetAllocations
@@ -650,6 +675,10 @@ export async function POST(
           srcAlloc.allocatedAmount = Math.max(0, srcAlloc.allocatedAmount - src.amount);
           srcAlloc.annualAmount = Math.max(0, srcAlloc.annualAmount - src.amount);
           srcAlloc.updatedAt = now;
+          const srcCcRec = data.costCenters.find((c) => c.id === src.sourceCostCenterId);
+          if (srcCcRec && typeof srcCcRec.paguAmount === "number") {
+            srcCcRec.paguAmount = Math.max(0, srcCcRec.paguAmount - src.amount);
+          }
           const balanceAfter = computeRemainingBudget(srcAlloc);
           data.budgetLedgerHistories.unshift({
             id: crypto.randomUUID(),
@@ -694,6 +723,11 @@ export async function POST(
           targetAlloc.annualAmount += realloc.totalAmount;
           targetAlloc.allocatedAmount += realloc.totalAmount;
           targetAlloc.updatedAt = now;
+        }
+
+        const targetCcRec = data.costCenters.find((c) => c.id === realloc.targetCostCenterId);
+        if (targetCcRec) {
+          targetCcRec.paguAmount = (targetCcRec.paguAmount ?? 0) + realloc.totalAmount;
         }
 
         const targetBalanceAfter = computeRemainingBudget(targetAlloc);

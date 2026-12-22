@@ -25,6 +25,7 @@ import {
   isAdhocAllocation,
   isAdhocBudgetName,
   isEligibleReallocationSource,
+  validateBudgetItemsAgainstPagu,
   type BudgetRollupNode,
 } from "@/lib/domain/budgeting-rules";
 import { formatDateTimeID, formatIDR } from "@/lib/format";
@@ -47,6 +48,7 @@ interface CostCenter {
   subSubUnitName: string | null;
   approvalStatus: "PENDING_APPROVAL" | "ACTIVE" | "REJECTED";
   isActive: boolean;
+  paguAmount?: number;
   batchId: string | null;
 }
 
@@ -404,6 +406,7 @@ export function BudgetingConsole() {
   // Bagian A2: Modal Tambah Cost Center via Form
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [addUnitName, setAddUnitName] = useState("");
+  const [addUnitPagu, setAddUnitPagu] = useState("");
   const [addSubUnits, setAddSubUnits] = useState<DraftSubUnit[]>([]);
   const [addFormError, setAddFormError] = useState<string | null>(null);
   const [savingAdd, setSavingAdd] = useState(false);
@@ -413,6 +416,7 @@ export function BudgetingConsole() {
   const [editTarget, setEditTarget] = useState<CostCenter | null>(null);
   const [editOwnName, setEditOwnName] = useState("");
   const [editIsActive, setEditIsActive] = useState(true);
+  const [editPaguAmount, setEditPaguAmount] = useState("");
   const [editNotes, setEditNotes] = useState("");
   const [editNewSubUnits, setEditNewSubUnits] = useState<DraftSubUnit[]>([]);
   const [editNewSubSubUnits, setEditNewSubSubUnits] = useState<DraftSubSubUnit[]>([]);
@@ -811,6 +815,7 @@ export function BudgetingConsole() {
   // Bagian A2: Tambah Cost Center via Form
   const openAddCostCenterModal = () => {
     setAddUnitName("");
+    setAddUnitPagu("");
     setAddSubUnits([]);
     setAddFormError(null);
     setAddModalOpen(true);
@@ -827,6 +832,7 @@ export function BudgetingConsole() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           unitName: addUnitName,
+          paguAmount: addUnitPagu ? Number(addUnitPagu) : 0,
           subUnits: addSubUnits.map((su) => ({
             name: su.name,
             subSubUnits: su.subSubUnits.map((ssu) => ({ name: ssu.name })),
@@ -854,6 +860,7 @@ export function BudgetingConsole() {
     setEditTarget(cc);
     setEditOwnName(cc.ownName);
     setEditIsActive(cc.isActive);
+    setEditPaguAmount(String(cc.paguAmount ?? 0));
     setEditNotes("");
     setEditNewSubUnits([]);
     setEditNewSubSubUnits([]);
@@ -873,6 +880,7 @@ export function BudgetingConsole() {
         body: JSON.stringify({
           proposedOwnName: editOwnName,
           proposedIsActive: editIsActive,
+          proposedPaguAmount: editPaguAmount !== "" ? Number(editPaguAmount) : (editTarget.paguAmount ?? 0),
           changeNotes: editNotes,
           newSubUnits:
             editTarget.levelType === "UNIT"
@@ -3360,6 +3368,20 @@ export function BudgetingConsole() {
                       className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 text-sm text-ink"
                     />
                   </div>
+                  <div className="sm:col-span-3">
+                    <label htmlFor="add-unit-pagu" className="mb-1 block text-xs font-semibold text-ink">
+                      Pagu Anggaran Unit (Rp)
+                    </label>
+                    <input
+                      id="add-unit-pagu"
+                      type="number"
+                      min={0}
+                      value={addUnitPagu}
+                      onChange={(e) => setAddUnitPagu(e.target.value)}
+                      placeholder="Contoh: 1000000000 (batas maksimal anggaran Cost Center ini)"
+                      className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 font-mono text-sm text-ink"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -3665,18 +3687,34 @@ export function BudgetingConsole() {
                 </div>
               </div>
 
-              <div>
-                <label htmlFor="ec-name" className="mb-1 block text-xs font-semibold text-ink">
-                  Nama {LEVEL_BADGE[editTarget.levelType]} <span className="text-danger">*</span>
-                </label>
-                <input
-                  id="ec-name"
-                  type="text"
-                  required
-                  value={editOwnName}
-                  onChange={(e) => setEditOwnName(e.target.value)}
-                  className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 text-sm text-ink"
-                />
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="ec-name" className="mb-1 block text-xs font-semibold text-ink">
+                    Nama {LEVEL_BADGE[editTarget.levelType]} <span className="text-danger">*</span>
+                  </label>
+                  <input
+                    id="ec-name"
+                    type="text"
+                    required
+                    value={editOwnName}
+                    onChange={(e) => setEditOwnName(e.target.value)}
+                    className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 text-sm text-ink"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="ec-pagu" className="mb-1 block text-xs font-semibold text-ink">
+                    Pagu Anggaran (Rp)
+                  </label>
+                  <input
+                    id="ec-pagu"
+                    type="number"
+                    min={0}
+                    value={editPaguAmount}
+                    onChange={(e) => setEditPaguAmount(e.target.value)}
+                    placeholder="Contoh: 1000000000"
+                    className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 font-mono text-sm text-ink"
+                  />
+                </div>
               </div>
 
               {!editIsActive && (
@@ -4211,7 +4249,25 @@ export function BudgetingConsole() {
       })()}
 
       {/* MODAL INPUT DATA ANGGARAN MANUAL */}
-      {manualModalOpen && (
+      {manualModalOpen && (() => {
+        const manualIncomingForPagu = manualRows
+          .filter((r) => r.costCenterId && Number(r.amount) > 0)
+          .map((r) => ({
+            costCenterId: r.costCenterId,
+            budgetType: r.budgetType,
+            budgetName: r.budgetName.trim() || `Pos ${r.key}`,
+            implementationQuarter: r.implementationQuarter,
+            allocatedBudget: Number(r.amount),
+          }));
+        const manualPaguViolations = validateBudgetItemsAgainstPagu({
+          fiscalYear: manualYear,
+          costCenters: data.costCenters,
+          existingAllocations: data.budgetAllocations,
+          incomingItems: manualIncomingForPagu,
+        });
+        const manualHardBlocked = manualPaguViolations.length > 0;
+
+        return (
         <div
           className="calpadia-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
           role="dialog"
@@ -4225,7 +4281,7 @@ export function BudgetingConsole() {
                   Input Data Anggaran Manual
                 </h2>
                 <p className="mt-0.5 text-xs text-ink-secondary">
-                  Tambahkan satu atau beberapa pos anggaran secara manual (termasuk pos Ad-hoc). Semua baris dikirim sebagai 1 batch ke List Approval Finance Head.
+                  Tambahkan satu atau beberapa pos anggaran secara manual. Total nominal per Cost Center tidak boleh melebihi Pagu Anggaran Cost Center (Hard Block). Semua baris dikirim sebagai 1 batch ke List Approval Finance Head.
                 </p>
               </div>
               <button
@@ -4242,6 +4298,25 @@ export function BudgetingConsole() {
               {manualError && (
                 <div className="rounded-[6px] border border-danger/40 bg-danger-bg px-3.5 py-2.5 text-xs text-danger">
                   {manualError}
+                </div>
+              )}
+
+              {manualHardBlocked && (
+                <div
+                  role="alert"
+                  className="rounded-[6px] border border-danger bg-danger-bg px-3.5 py-2.5 text-xs text-danger space-y-1"
+                >
+                  <p className="font-semibold">
+                    HARD BLOCK: Total anggaran melebihi Pagu Anggaran Cost Center
+                  </p>
+                  {manualPaguViolations.map((v) => (
+                    <p key={v.costCenterId}>
+                      • <span className="font-mono font-semibold">{v.costCenterCode}</span> ({v.costCenterName}): Total menjadi{" "}
+                      <span className="font-mono font-semibold">{formatIDR(v.projectedTotal)}</span> melebihi Pagu{" "}
+                      <span className="font-mono font-semibold">{formatIDR(v.paguAmount)}</span> (lebih{" "}
+                      <span className="font-mono font-semibold">{formatIDR(v.excessAmount)}</span>).
+                    </p>
+                  ))}
                 </div>
               )}
 
@@ -4322,7 +4397,7 @@ export function BudgetingConsole() {
                         >
                           {usableCostCenters.map((cc) => (
                             <option key={cc.id} value={cc.id}>
-                              {cc.code} — {cc.name}
+                              {cc.code} — {cc.name} (Pagu {formatIDR(cc.paguAmount ?? 0)})
                             </option>
                           ))}
                         </select>
@@ -4440,7 +4515,7 @@ export function BudgetingConsole() {
                   </button>
                   <button
                     type="submit"
-                    disabled={manualSubmitting}
+                    disabled={manualSubmitting || manualHardBlocked}
                     className="btn-primary h-9 px-4 text-xs disabled:opacity-50"
                   >
                     {manualSubmitting ? "Mengirim..." : "Submit ke Approval Finance Head"}
@@ -4450,7 +4525,8 @@ export function BudgetingConsole() {
             </form>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* MODAL INPUT ANGGARAN AD-HOC (Level Unit, 1 Unit = 1 Ad-hoc, Budget Checking <= Sisa Pagu Unit, Zero-Sum) */}
       {adhocModalOpen && (() => {

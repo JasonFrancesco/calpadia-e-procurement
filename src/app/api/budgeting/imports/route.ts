@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { parseSpreadsheetRows } from "@/lib/excel";
 import { formatIDR } from "@/lib/format";
+import { validateBudgetItemsAgainstPagu } from "@/lib/domain/budgeting-rules";
 import { getCurrentSession, hasAnyRole } from "@/lib/session";
 import {
   appendAuditLog,
@@ -201,6 +202,31 @@ export async function POST(request: Request) {
         ok: false,
         error: `Ditemukan ${rowErrors.length} kesalahan pada file import anggaran. File tidak diproses.`,
         rowErrors,
+      },
+      { status: 400 },
+    );
+  }
+
+  // Validasi HARD BLOCK terhadap Pagu Anggaran per Cost Center
+  const paguViolations = validateBudgetItemsAgainstPagu({
+    fiscalYear,
+    costCenters: snapshot.costCenters,
+    existingAllocations: snapshot.budgetAllocations,
+    incomingItems: items,
+  });
+  if (paguViolations.length > 0) {
+    const paguRowErrors: ImportRowError[] = paguViolations.map((v, idx) => ({
+      rowNo: idx + 1,
+      column: "Nominal (Pagu CC)",
+      value: `${v.costCenterCode} (${formatIDR(v.projectedTotal)})`,
+      message: `HARD BLOCK: Total anggaran ${v.costCenterCode} (${formatIDR(v.projectedTotal)}) melebihi Pagu Anggaran Cost Center (${formatIDR(v.paguAmount)}) sebesar ${formatIDR(v.excessAmount)}.`,
+    }));
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "PAGU_EXCEEDED",
+        error: `HARD BLOCK: ${paguViolations.length} Cost Center melebihi batas Pagu Anggaran Cost Center. File tidak dapat diproses.`,
+        rowErrors: paguRowErrors,
       },
       { status: 400 },
     );

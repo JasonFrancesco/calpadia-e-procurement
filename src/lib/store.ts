@@ -208,6 +208,7 @@ export interface CostCenterRecord {
   subSubUnitId: string | null;
   approvalStatus: CostCenterApprovalStatus;
   isActive: boolean;
+  paguAmount?: number;
   batchId: string | null;
   createdAt: string;
   updatedAt: string;
@@ -218,9 +219,11 @@ export interface CostCenterBatchEditProposal {
   previousOwnName: string;
   previousFullName: string;
   previousIsActive: boolean;
+  previousPaguAmount?: number;
   proposedOwnName: string;
   proposedFullName: string;
   proposedIsActive: boolean;
+  proposedPaguAmount?: number;
   changeNotes: string;
   impactedDescendants: {
     id: string;
@@ -1070,6 +1073,12 @@ async function normalizeLoadedStore(
         subSubUnitId: legacy.subSubUnitId ?? null,
         approvalStatus: legacy.approvalStatus ?? "ACTIVE",
         isActive: cc.isActive,
+        paguAmount:
+          typeof legacy.paguAmount === "number"
+            ? legacy.paguAmount
+            : (parsed.budgetAllocations ?? [])
+                .filter((a) => a.costCenterId === cc.id)
+                .reduce((sum, a) => sum + (Number(a.allocatedAmount) || 0), 0),
         batchId: legacy.batchId ?? null,
         createdAt: cc.createdAt,
         updatedAt: cc.updatedAt,

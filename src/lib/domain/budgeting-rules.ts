@@ -645,6 +645,97 @@ export function isAdhocAllocation(alloc: {
   return alloc.budgetType === "ADHOC" || isAdhocBudgetName(alloc.budgetName);
 }
 
+export interface PaguViolation {
+  costCenterId: string;
+  costCenterCode: string;
+  costCenterName: string;
+  paguAmount: number;
+  existingAllocated: number;
+  incomingAmount: number;
+  projectedTotal: number;
+  excessAmount: number;
+}
+
+/**
+ * Validasi Hard Block terhadap Pagu Anggaran Cost Center untuk Import Excel/CSV & Input Manual:
+ * Menghitung total proyeksi anggaran per Cost Center pada tahun fiskal terpilih (memperhitungkan
+ * pos yang sudah aktif + pos baru/update dalam batch). Jika total proyeksi > Pagu Cost Center -> HARD BLOCK.
+ */
+export function validateBudgetItemsAgainstPagu(params: {
+  fiscalYear: number;
+  costCenters: Pick<CostCenterRecord, "id" | "code" | "name" | "paguAmount">[];
+  existingAllocations: Pick<
+    BudgetAllocationRecord,
+    "costCenterId" | "fiscalYear" | "budgetType" | "budgetName" | "implementationQuarter" | "allocatedAmount"
+  >[];
+  incomingItems: {
+    costCenterId: string;
+    budgetType: "CAPEX" | "OPEX" | "ADHOC";
+    budgetName: string;
+    implementationQuarter: "Q1" | "Q2" | "Q3" | "Q4" | null;
+    allocatedBudget: number;
+  }[];
+}): PaguViolation[] {
+  const ccMap = new Map(params.costCenters.map((c) => [c.id, c]));
+  const touchedCcIds = new Set(params.incomingItems.map((it) => it.costCenterId));
+  const violations: PaguViolation[] = [];
+
+  const makeKey = (
+    budgetType: string,
+    budgetName: string,
+    quarter: string | null,
+  ) =>
+    budgetType === "ADHOC"
+      ? "ADHOC"
+      : `${budgetType}::${budgetName.trim().toLowerCase()}::${quarter ?? "Q1"}`;
+
+  for (const ccId of touchedCcIds) {
+    const cc = ccMap.get(ccId);
+    if (!cc) continue;
+    const paguAmount = Math.max(0, Number(cc.paguAmount ?? 0));
+
+    const existingForCc = params.existingAllocations.filter(
+      (a) => a.costCenterId === ccId && a.fiscalYear === params.fiscalYear,
+    );
+    const existingAllocated = existingForCc.reduce((s, a) => s + a.allocatedAmount, 0);
+
+    // Simulasikan state akhir per pos agar update pos yang sama menimpa (bukan double-count)
+    const simulatedByKey = new Map<string, number>();
+    for (const a of existingForCc) {
+      const k = makeKey(a.budgetType, a.budgetName, a.implementationQuarter);
+      simulatedByKey.set(k, (simulatedByKey.get(k) ?? 0) + a.allocatedAmount);
+    }
+
+    let incomingAmount = 0;
+    for (const it of params.incomingItems) {
+      if (it.costCenterId !== ccId) continue;
+      incomingAmount += it.allocatedBudget;
+      const k = makeKey(it.budgetType, it.budgetName, it.implementationQuarter);
+      simulatedByKey.set(k, it.allocatedBudget);
+    }
+
+    let projectedTotal = 0;
+    for (const v of simulatedByKey.values()) {
+      projectedTotal += v;
+    }
+
+    if (projectedTotal > paguAmount) {
+      violations.push({
+        costCenterId: cc.id,
+        costCenterCode: cc.code,
+        costCenterName: cc.name,
+        paguAmount,
+        existingAllocated,
+        incomingAmount,
+        projectedTotal,
+        excessAmount: projectedTotal - paguAmount,
+      });
+    }
+  }
+
+  return violations;
+}
+
 export interface AdhocUsageEvaluation {
   allowed: boolean;
   hardBlocked: boolean;

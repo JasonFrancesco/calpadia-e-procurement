@@ -23,16 +23,19 @@ import {
 const editCostCenterSchema = z.object({
   proposedOwnName: z.string().trim().min(1, "Nama level Cost Center wajib diisi.").max(150),
   proposedIsActive: z.boolean(),
+  proposedPaguAmount: z.coerce.number().min(0, "Pagu Anggaran tidak boleh negatif.").optional(),
   changeNotes: z.string().trim().max(1000).optional(),
   // Hanya berlaku jika target = UNIT
   newSubUnits: z
     .array(
       z.object({
         name: z.string().trim().min(1, "Nama Sub-unit baru wajib diisi.").max(150),
+        paguAmount: z.coerce.number().min(0).optional().default(0),
         subSubUnits: z
           .array(
             z.object({
               name: z.string().trim().min(1, "Nama Sub sub-unit baru wajib diisi.").max(150),
+              paguAmount: z.coerce.number().min(0).optional().default(0),
             }),
           )
           .default([]),
@@ -44,6 +47,7 @@ const editCostCenterSchema = z.object({
     .array(
       z.object({
         name: z.string().trim().min(1, "Nama Sub sub-unit baru wajib diisi.").max(150),
+        paguAmount: z.coerce.number().min(0).optional().default(0),
       }),
     )
     .default([]),
@@ -179,12 +183,15 @@ export async function POST(
     // Validasi CC baru yang ditambahkan dalam batch edit
     const newSubUnitsClean = input.newSubUnits.map((su) => ({
       name: normalizeHierarchySegment(su.name),
+      paguAmount: su.paguAmount ?? 0,
       subSubUnits: su.subSubUnits.map((ssu) => ({
         name: normalizeHierarchySegment(ssu.name),
+        paguAmount: ssu.paguAmount ?? 0,
       })),
     }));
     const newSubSubUnitsClean = input.newSubSubUnits.map((ssu) => ({
       name: normalizeHierarchySegment(ssu.name),
+      paguAmount: ssu.paguAmount ?? 0,
     }));
 
     if (cc.levelType === "UNIT" && newSubUnitsClean.length > 0) {
@@ -248,9 +255,13 @@ export async function POST(
     }
 
     // Pastikan memang ada perubahan atau penambahan CC baru
+    const currentPagu = cc.paguAmount ?? 0;
+    const proposedPagu =
+      typeof input.proposedPaguAmount === "number" ? input.proposedPaguAmount : currentPagu;
     const hasFieldChange =
       normalizeKeySegment(proposedOwnName) !== normalizeKeySegment(cc.ownName) ||
-      input.proposedIsActive !== cc.isActive;
+      input.proposedIsActive !== cc.isActive ||
+      proposedPagu !== currentPagu;
     const hasNewChildren = newSubUnitsClean.length > 0 || newSubSubUnitsClean.length > 0;
     if (!hasFieldChange && !hasNewChildren) {
       return {
@@ -295,6 +306,7 @@ export async function POST(
           subSubUnitId: null,
           approvalStatus: "PENDING_APPROVAL",
           isActive: false,
+          paguAmount: su.paguAmount,
           batchId,
           createdAt: now,
           updatedAt: now,
@@ -325,6 +337,7 @@ export async function POST(
             subSubUnitId: null,
             approvalStatus: "PENDING_APPROVAL",
             isActive: false,
+            paguAmount: ssu.paguAmount,
             batchId,
             createdAt: now,
             updatedAt: now,
@@ -357,6 +370,7 @@ export async function POST(
           subSubUnitId: null,
           approvalStatus: "PENDING_APPROVAL",
           isActive: false,
+          paguAmount: ssu.paguAmount,
           batchId,
           createdAt: now,
           updatedAt: now,
@@ -384,9 +398,11 @@ export async function POST(
         previousOwnName: cc.ownName,
         previousFullName: cc.name,
         previousIsActive: cc.isActive,
+        previousPaguAmount: currentPagu,
         proposedOwnName,
         proposedFullName: impact.proposedFullName,
         proposedIsActive: input.proposedIsActive,
+        proposedPaguAmount: proposedPagu,
         changeNotes: input.changeNotes ?? "",
         impactedDescendants: impact.impactedDescendants,
       },

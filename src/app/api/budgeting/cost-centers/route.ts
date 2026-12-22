@@ -19,14 +19,17 @@ import {
 
 const createCostCenterFormSchema = z.object({
   unitName: z.string().trim().min(1, "Nama Unit wajib diisi.").max(150),
+  paguAmount: z.coerce.number().min(0, "Pagu Anggaran tidak boleh negatif.").optional().default(0),
   subUnits: z
     .array(
       z.object({
         name: z.string().trim().min(1, "Nama Sub-unit wajib diisi.").max(150),
+        paguAmount: z.coerce.number().min(0, "Pagu Anggaran tidak boleh negatif.").optional().default(0),
         subSubUnits: z
           .array(
             z.object({
               name: z.string().trim().min(1, "Nama Sub sub-unit wajib diisi.").max(150),
+              paguAmount: z.coerce.number().min(0, "Pagu Anggaran tidak boleh negatif.").optional().default(0),
             }),
           )
           .default([]),
@@ -57,10 +60,13 @@ export async function POST(request: Request) {
   }
 
   const unitName = normalizeHierarchySegment(parsed.data.unitName);
+  const unitPaguAmount = parsed.data.paguAmount ?? 0;
   const subUnits = parsed.data.subUnits.map((su) => ({
     name: normalizeHierarchySegment(su.name),
+    paguAmount: su.paguAmount ?? 0,
     subSubUnits: su.subSubUnits.map((ssu) => ({
       name: normalizeHierarchySegment(ssu.name),
+      paguAmount: ssu.paguAmount ?? 0,
     })),
   }));
 
@@ -147,6 +153,7 @@ export async function POST(request: Request) {
       subSubUnitId: null,
       approvalStatus: "PENDING_APPROVAL",
       isActive: false,
+      paguAmount: unitPaguAmount,
       batchId,
       createdAt: now,
       updatedAt: now,
@@ -177,6 +184,7 @@ export async function POST(request: Request) {
         subSubUnitId: null,
         approvalStatus: "PENDING_APPROVAL",
         isActive: false,
+        paguAmount: su.paguAmount,
         batchId,
         createdAt: now,
         updatedAt: now,
@@ -207,6 +215,7 @@ export async function POST(request: Request) {
           subSubUnitId: null,
           approvalStatus: "PENDING_APPROVAL",
           isActive: false,
+          paguAmount: ssu.paguAmount,
           batchId,
           createdAt: now,
           updatedAt: now,
