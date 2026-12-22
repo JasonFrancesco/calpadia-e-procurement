@@ -1,0 +1,201 @@
+import crypto from "node:crypto";
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import {
+  computeRemainingBudget,
+  isCostCenterUsableForBudget,
+} from "@/lib/domain/budgeting-rules";
+import { formatIDR } from "@/lib/format";
+import { getCurrentSession, hasAnyRole } from "@/lib/session";
+import {
+  appendAuditLog,
+  mutateStore,
+  queueEmailOutbox,
+  type BudgetReallocationRecord,
+  type BudgetReallocationSourceItem,
+} from "@/lib/store";
+
+const sourceSchema = z.object({
+  sourceAllocationId: z.string().min(1, "Pos anggaran sumber wajib dipilih."),
+  amount: z.coerce.number().positive("Nominal pemotongan sumber harus lebih dari 0."),
+});
+
+const createReallocationSchema = z.object({
+  fiscalYear: z.coerce.number().int().min(2020).max(2100),
+  sources: z.array(sourceSchema).min(1, "Minimal 1 pos anggaran sumber wajib dipilih.").max(50),
+  targetCostCenterId: z.string().min(1, "Cost Center tujuan wajib dipilih."),
+  targetBudgetType: z.enum(["CAPEX", "OPEX"]),
+  targetBudgetName: z.string().trim().min(2, "Nama Anggaran tujuan minimal 2 karakter.").max(160),
+  targetQuarter: z.enum(["Q1", "Q2", "Q3", "Q4"]),
+  notes: z.string().trim().max(1000).optional().default(""),
+});
+
+export async function POST(request: Request) {
+  const session = await getCurrentSession();
+  if (!session || !hasAnyRole(session, ["FINANCE_TEAM", "SUPER_ADMIN"])) {
+    return NextResponse.json(
+      { ok: false, error: "Akses ditolak. Khusus Tim Finance atau Super Admin." },
+      { status: 403 },
+    );
+  }
+
+  const parsed = createReallocationSchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: parsed.error.issues[0]?.message ?? "Isian pengajuan realokasi anggaran belum valid.",
+      },
+      { status: 400 },
+    );
+  }
+
+  const input = parsed.data;
+  const ipAddress =
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "127.0.0.1";
+
+  const outcome = await mutateStore((data) => {
+    const targetCc = data.costCenters.find((c) => c.id === input.targetCostCenterId);
+    if (
+      !targetCc ||
+      !isCostCenterUsableForBudget(
+        { costCenters: data.costCenters, costCenterBatches: data.costCenterBatches },
+        targetCc,
+      )
+    ) {
+      return {
+        status: 400 as const,
+        body: {
+          ok: false,
+          error: "Cost Center tujuan tidak ditemukan, belum Aktif, atau sedang diusulkan Nonaktif.",
+        },
+      };
+    }
+
+    const seenSourceIds = new Set<string>();
+    const resolvedSources: BudgetReallocationSourceItem[] = [];
+
+    for (let i = 0; i < input.sources.length; i++) {
+      const s = input.sources[i];
+      if (seenSourceIds.has(s.sourceAllocationId)) {
+        return {
+          status: 400 as const,
+          body: {
+            ok: false,
+            error: `Sumber #${i + 1}: Pos anggaran yang sama tidak boleh dipilih lebih dari sekali.`,
+          },
+        };
+      }
+      seenSourceIds.add(s.sourceAllocationId);
+
+      const alloc = data.budgetAllocations.find(
+        (a) => a.id === s.sourceAllocationId && a.fiscalYear === input.fiscalYear,
+      );
+      if (!alloc) {
+        return {
+          status: 404 as const,
+          body: {
+            ok: false,
+            error: `Sumber #${i + 1}: Pos anggaran sumber untuk tahun ${input.fiscalYear} tidak ditemukan.`,
+          },
+        };
+      }
+
+      const remaining = computeRemainingBudget(alloc);
+      if (s.amount > remaining) {
+        return {
+          status: 400 as const,
+          body: {
+            ok: false,
+            error: `Sumber #${i + 1} (${alloc.budgetName}): Nominal pemotongan (${formatIDR(s.amount)}) melebihi Sisa Tersedia (${formatIDR(remaining)}). Dana yang sedang di-hold atau terealisasi tidak dapat dipindahkan.`,
+          },
+        };
+      }
+
+      const srcCc = data.costCenters.find((c) => c.id === alloc.costCenterId);
+      resolvedSources.push({
+        sourceAllocationId: alloc.id,
+        sourceCostCenterId: alloc.costCenterId,
+        sourceCostCenterCode: srcCc?.code ?? "-",
+        sourceCostCenterName: srcCc?.name ?? "-",
+        sourceBudgetName: alloc.budgetName,
+        sourceBudgetType: alloc.budgetType,
+        amount: s.amount,
+      });
+    }
+
+    const totalAmount = resolvedSources.reduce((sum, s) => sum + s.amount, 0);
+    const reallocationCode = `REAL-${input.fiscalYear}-${String(
+      (data.budgetReallocations?.length ?? 0) + 1,
+    ).padStart(4, "0")}`;
+
+    const record: BudgetReallocationRecord = {
+      id: crypto.randomUUID(),
+      reallocationCode,
+      fiscalYear: input.fiscalYear,
+      sources: resolvedSources,
+      targetCostCenterId: targetCc.id,
+      targetCostCenterCode: targetCc.code,
+      targetCostCenterName: targetCc.name,
+      targetBudgetType: input.targetBudgetType,
+      targetBudgetName: input.targetBudgetName,
+      targetQuarter: input.targetQuarter,
+      totalAmount,
+      notes: input.notes,
+      status: "PENDING_APPROVAL",
+      submittedBy: session.id,
+      submittedByName: session.fullName,
+      decidedBy: null,
+      decidedByName: null,
+      decisionNotes: null,
+      createdAt: new Date().toISOString(),
+      decidedAt: null,
+    };
+
+    data.budgetReallocations = data.budgetReallocations ?? [];
+    data.budgetReallocations.unshift(record);
+
+    const financeHeads = data.users.filter(
+      (u) => u.status === "ACTIVE" && u.roles.includes("FINANCE_HEAD"),
+    );
+    for (const fh of financeHeads) {
+      queueEmailOutbox(data, {
+        to: fh.email,
+        subject: `[E-Procurement Calpadia] Menunggu Approval Realokasi Anggaran ${reallocationCode}`,
+        bodyText: `${session.fullName} mengajukan realokasi anggaran ${reallocationCode} sebesar ${formatIDR(totalAmount)} dari ${resolvedSources.length} pos sumber ke ${targetCc.code} (${input.targetBudgetName} · ${input.targetBudgetType} ${input.targetQuarter}). Total Anggaran Perusahaan tetap. Silakan review di List Approval.`,
+        actionUrl: "/approvals",
+        meta: { entityType: "BUDGET_REALLOCATION", reallocationId: record.id },
+      });
+    }
+
+    appendAuditLog(data, {
+      actorUserId: session.id,
+      actorUsername: session.username,
+      actorRole: session.roles.join(","),
+      ipAddress,
+      module: "BUDGETING",
+      action: "SUBMIT_BUDGET_REALLOCATION",
+      entityType: "BUDGET_REALLOCATION",
+      entityId: record.id,
+      newValues: {
+        reallocationCode,
+        totalAmount,
+        sourceCount: resolvedSources.length,
+        targetCostCenterCode: targetCc.code,
+        targetBudgetName: input.targetBudgetName,
+      },
+      notes: `Mengajukan realokasi anggaran ${reallocationCode} sebesar ${formatIDR(totalAmount)} ke ${targetCc.code} (${input.targetBudgetName}) — Total Perusahaan tetap.`,
+    });
+
+    return {
+      status: 201 as const,
+      body: {
+        ok: true,
+        data: record,
+        message: `Pengajuan Realokasi ${reallocationCode} (${formatIDR(totalAmount)} · Total Perusahaan tetap) berhasil dikirim ke List Approval Finance Head.`,
+      },
+    };
+  });
+
+  return NextResponse.json(outcome.body, { status: outcome.status });
+}

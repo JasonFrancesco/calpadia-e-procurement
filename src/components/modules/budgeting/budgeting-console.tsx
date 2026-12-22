@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
+  ArrowsLeftRight,
   CaretDown,
   CaretRight,
   CheckCircle,
@@ -134,11 +135,38 @@ interface LedgerRow {
   createdAt: string;
 }
 
+interface BudgetReallocationItem {
+  id: string;
+  reallocationCode: string;
+  fiscalYear: number;
+  sources: {
+    sourceAllocationId: string;
+    sourceCostCenterCode: string;
+    sourceCostCenterName: string;
+    sourceBudgetName: string;
+    sourceBudgetType: "CAPEX" | "OPEX";
+    amount: number;
+  }[];
+  targetCostCenterCode: string;
+  targetCostCenterName: string;
+  targetBudgetType: "CAPEX" | "OPEX";
+  targetBudgetName: string;
+  targetQuarter: "Q1" | "Q2" | "Q3" | "Q4";
+  totalAmount: number;
+  notes: string;
+  status: "PENDING_APPROVAL" | "APPROVED" | "REJECTED";
+  submittedByName: string;
+  decidedByName: string | null;
+  decisionNotes: string | null;
+  createdAt: string;
+}
+
 interface OverviewData {
   userRoles: string[];
   costCenters: CostCenter[];
   costCenterBatches: CostCenterBatch[];
   budgetImportBatches: BudgetBatch[];
+  budgetReallocations?: BudgetReallocationItem[];
   budgetAllocations: BudgetAllocation[];
   budgetPlans: BudgetPlan[];
   budgetLedgerHistories: LedgerRow[];
@@ -307,6 +335,20 @@ export function BudgetingConsole() {
   const [manualError, setManualError] = useState<string | null>(null);
   const [manualSubmitting, setManualSubmitting] = useState(false);
 
+  // Bagian C3: Realokasi / Transfer Anggaran (Zero-Sum: Total Perusahaan Tetap)
+  const [reallocModalOpen, setReallocModalOpen] = useState(false);
+  const [reallocYear, setReallocYear] = useState(new Date().getFullYear());
+  const [reallocSources, setReallocSources] = useState<
+    { key: string; sourceAllocationId: string; amount: string }[]
+  >([]);
+  const [reallocTargetCcId, setReallocTargetCcId] = useState("");
+  const [reallocTargetType, setReallocTargetType] = useState<"CAPEX" | "OPEX">("CAPEX");
+  const [reallocTargetName, setReallocTargetName] = useState("");
+  const [reallocTargetQuarter, setReallocTargetQuarter] = useState<"Q1" | "Q2" | "Q3" | "Q4">("Q1");
+  const [reallocNotes, setReallocNotes] = useState("");
+  const [reallocError, setReallocError] = useState<string | null>(null);
+  const [reallocSubmitting, setReallocSubmitting] = useState(false);
+
   const loadOverview = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
@@ -322,6 +364,7 @@ export function BudgetingConsole() {
         costCenters: json.costCenters ?? [],
         costCenterBatches: json.costCenterBatches ?? [],
         budgetImportBatches: json.budgetImportBatches ?? [],
+        budgetReallocations: json.budgetReallocations ?? [],
         budgetAllocations: json.budgetAllocations ?? [],
         budgetPlans: json.budgetPlans ?? [],
         budgetLedgerHistories: json.budgetLedgerHistories ?? [],
@@ -361,6 +404,7 @@ export function BudgetingConsole() {
         setImportCcModalOpen(false);
         setImpModalOpen(false);
         setManualModalOpen(false);
+        setReallocModalOpen(false);
         setBudgetDetailTarget(null);
       }
     };
@@ -798,6 +842,93 @@ export function BudgetingConsole() {
       setManualError("Gangguan jaringan saat mengirim input anggaran manual.");
     } finally {
       setManualSubmitting(false);
+    }
+  };
+
+  const openReallocModal = () => {
+    const yr = impYear;
+    const eligibleSrc = data.budgetAllocations.filter(
+      (a) => a.fiscalYear === yr && a.allocatedAmount - a.realizedAmount - a.heldAmount > 0,
+    );
+    setReallocYear(yr);
+    setReallocError(null);
+    setReallocSources([
+      {
+        key: makeKey(),
+        sourceAllocationId: eligibleSrc[0]?.id ?? "",
+        amount: "",
+      },
+    ]);
+    setReallocTargetCcId(usableCostCenters[0]?.id ?? "");
+    setReallocTargetType("CAPEX");
+    setReallocTargetName("");
+    setReallocTargetQuarter("Q1");
+    setReallocNotes("");
+    setReallocModalOpen(true);
+  };
+
+  const handleReallocSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setReallocError(null);
+    setNotice(null);
+    if (reallocSources.length === 0) {
+      setReallocError("Minimal pilih 1 pos anggaran sumber.");
+      return;
+    }
+    const payloadSources = [];
+    for (let i = 0; i < reallocSources.length; i++) {
+      const s = reallocSources[i];
+      const amt = Number(s.amount);
+      if (!s.sourceAllocationId) {
+        setReallocError(`Sumber #${i + 1}: Pilih pos anggaran sumber terlebih dahulu.`);
+        return;
+      }
+      if (!Number.isFinite(amt) || amt <= 0) {
+        setReallocError(`Sumber #${i + 1}: Nominal pemotongan wajib lebih dari 0.`);
+        return;
+      }
+      payloadSources.push({ sourceAllocationId: s.sourceAllocationId, amount: amt });
+    }
+    if (!reallocTargetCcId) {
+      setReallocError("Pilih Cost Center tujuan terlebih dahulu.");
+      return;
+    }
+    if (reallocTargetName.trim().length < 2) {
+      setReallocError("Nama Anggaran tujuan minimal 2 karakter.");
+      return;
+    }
+
+    setReallocSubmitting(true);
+    try {
+      const res = await fetch("/api/budgeting/reallocations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fiscalYear: reallocYear,
+          sources: payloadSources,
+          targetCostCenterId: reallocTargetCcId,
+          targetBudgetType: reallocTargetType,
+          targetBudgetName: reallocTargetName.trim(),
+          targetQuarter: reallocTargetQuarter,
+          notes: reallocNotes.trim(),
+        }),
+      });
+      const json = (await res.json()) as { ok: boolean; error?: string; message?: string };
+      if (!json.ok) {
+        setReallocError(json.error ?? "Gagal mengirim pengajuan realokasi anggaran.");
+        return;
+      }
+      setReallocModalOpen(false);
+      setTab("imports");
+      setNotice({
+        type: "ok",
+        text: json.message ?? "Pengajuan Realokasi Anggaran dikirim ke List Approval Finance Head.",
+      });
+      await loadOverview();
+    } catch {
+      setReallocError("Gangguan jaringan saat mengirim pengajuan realokasi.");
+    } finally {
+      setReallocSubmitting(false);
     }
   };
 
@@ -2157,6 +2288,20 @@ export function BudgetingConsole() {
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
+                          disabled={yearAllocs.length === 0 || activeCostCenterCount === 0}
+                          title={
+                            yearAllocs.length > 0
+                              ? "Pindahkan Sisa Tersedia dari Unit/CC lain ke Unit/CC baru (Total Perusahaan tetap)"
+                              : "Belum ada pos anggaran aktif yang bisa direalokasikan"
+                          }
+                          onClick={openReallocModal}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <ArrowsLeftRight size={14} weight="bold" aria-hidden="true" />
+                          <span>Realokasi Anggaran</span>
+                        </button>
+                        <button
+                          type="button"
                           disabled={activeCostCenterCount === 0}
                           title={
                             activeCostCenterCount > 0
@@ -2315,6 +2460,74 @@ export function BudgetingConsole() {
               </section>
             );
           })()}
+
+          {(data.budgetReallocations ?? []).length > 0 && (
+            <section className="rounded-[6px] border border-border bg-panel">
+              <div className="border-b border-border px-5 py-3.5">
+                <h2 className="text-sm font-semibold text-ink">
+                  Riwayat Realokasi / Transfer Anggaran (Total Perusahaan Tetap)
+                </h2>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[680px] border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                      <th className="px-4 py-2.5">Kode</th>
+                      <th className="px-4 py-2.5">Sumber Pemotongan</th>
+                      <th className="px-4 py-2.5">Tujuan Penerima</th>
+                      <th className="px-4 py-2.5 text-right">Nominal Transfer</th>
+                      <th className="px-4 py-2.5">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {(data.budgetReallocations ?? []).map((r) => (
+                      <tr key={r.id}>
+                        <td className="px-4 py-3 font-mono font-semibold text-brand whitespace-nowrap">
+                          {r.reallocationCode}
+                        </td>
+                        <td className="px-4 py-3 text-ink-secondary">
+                          {r.sources.map((s, idx) => (
+                            <div key={`${s.sourceAllocationId}-${idx}`}>
+                              <span className="font-mono font-semibold text-ink">{s.sourceCostCenterCode}</span>{" "}
+                              ({s.sourceBudgetName}):{" "}
+                              <span className="font-mono text-danger">-{formatIDR(s.amount)}</span>
+                            </div>
+                          ))}
+                        </td>
+                        <td className="px-4 py-3 text-ink">
+                          <span className="font-mono font-semibold text-brand">{r.targetCostCenterCode}</span>{" "}
+                          — {r.targetBudgetName} ({r.targetBudgetType} · {r.targetQuarter})
+                          {r.decisionNotes && r.status === "REJECTED" && (
+                            <p className="mt-0.5 text-danger">Alasan reject: {r.decisionNotes}</p>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono font-semibold text-ink tabular-nums-strict whitespace-nowrap">
+                          {formatIDR(r.totalAmount)}
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          <span
+                            className={
+                              r.status === "APPROVED"
+                                ? "inline-flex rounded-[4px] bg-success-bg px-2 py-0.5 text-xs font-semibold text-success"
+                                : r.status === "REJECTED"
+                                  ? "inline-flex rounded-[4px] bg-danger-bg px-2 py-0.5 text-xs font-semibold text-danger"
+                                  : "inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 text-xs font-semibold text-warning"
+                            }
+                          >
+                            {r.status === "APPROVED"
+                              ? "Disetujui"
+                              : r.status === "REJECTED"
+                                ? "Ditolak"
+                                : "Menunggu Approval"}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
 
           <section className="rounded-[6px] border border-border bg-panel">
             <div className="border-b border-border px-5 py-3.5">
@@ -3976,6 +4189,284 @@ export function BudgetingConsole() {
           </div>
         </div>
       )}
+
+      {/* MODAL REALOKASI / TRANSFER ANGGARAN (ZERO-SUM: TOTAL PERUSAHAAN TETAP) */}
+      {reallocModalOpen && (() => {
+        const eligibleSourceAllocs = data.budgetAllocations.filter(
+          (a) =>
+            a.fiscalYear === reallocYear &&
+            a.allocatedAmount - a.realizedAmount - a.heldAmount > 0,
+        );
+        const totalTransfer = reallocSources.reduce(
+          (sum, s) => sum + (Number.isFinite(Number(s.amount)) ? Math.max(0, Number(s.amount)) : 0),
+          0,
+        );
+
+        return (
+          <div
+            className="calpadia-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Realokasi Anggaran Antar Cost Center"
+          >
+            <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-[8px] border border-border bg-panel p-6 shadow-xl">
+              <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
+                <div>
+                  <h2 className="text-base font-semibold text-ink">
+                    Realokasi / Transfer Anggaran (Total Perusahaan Tetap)
+                  </h2>
+                  <p className="mt-0.5 text-xs text-ink-secondary">
+                    Pindahkan Sisa Tersedia dari satu atau beberapa pos anggaran sumber ke Unit / Cost Center tujuan tanpa mengubah Total Anggaran Perusahaan. Wajib approval Finance Head.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReallocModalOpen(false)}
+                  aria-label="Tutup modal realokasi anggaran"
+                  className="text-ink-muted hover:text-ink"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <form onSubmit={(e) => void handleReallocSubmit(e)} className="mt-4 space-y-4">
+                {reallocError && (
+                  <div className="rounded-[6px] border border-danger/40 bg-danger-bg px-3.5 py-2.5 text-xs text-danger">
+                    {reallocError}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                  <div className="w-40">
+                    <label htmlFor="realloc-year" className="field-label">
+                      Tahun Fiskal *
+                    </label>
+                    <input
+                      id="realloc-year"
+                      type="number"
+                      min={2020}
+                      max={2100}
+                      required
+                      value={reallocYear}
+                      onChange={(e) => setReallocYear(Number(e.target.value))}
+                      className="field-control-sm font-mono"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setReallocSources((prev) => [
+                        ...prev,
+                        {
+                          key: makeKey(),
+                          sourceAllocationId: eligibleSourceAllocs[0]?.id ?? "",
+                          amount: "",
+                        },
+                      ])
+                    }
+                    className="btn-secondary h-9 px-3 text-xs"
+                  >
+                    <Plus size={14} weight="bold" aria-hidden="true" />
+                    <span>Tambah Pos Sumber</span>
+                  </button>
+                </div>
+
+                {/* Daftar Pos Sumber Pemotongan */}
+                <div className="space-y-2.5">
+                  <p className="text-xs font-semibold text-ink">
+                    1. Sumber Pemotongan (hanya dari Sisa Tersedia)
+                  </p>
+                  {reallocSources.map((src, idx) => {
+                    const chosen = eligibleSourceAllocs.find((a) => a.id === src.sourceAllocationId);
+                    const chosenRem = chosen
+                      ? chosen.allocatedAmount - chosen.realizedAmount - chosen.heldAmount
+                      : 0;
+                    const amtNum = Number(src.amount || 0);
+                    const overSource = chosen && amtNum > chosenRem;
+
+                    return (
+                      <div
+                        key={src.key}
+                        className="rounded-[6px] border border-border bg-subtle/40 p-3 space-y-2"
+                      >
+                        <div className="flex items-center justify-between text-xs font-semibold text-ink-secondary">
+                          <span>Sumber #{idx + 1}</span>
+                          {reallocSources.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setReallocSources((prev) => prev.filter((r) => r.key !== src.key))
+                              }
+                              className="inline-flex items-center gap-1 text-danger hover:underline"
+                            >
+                              <Trash size={13} aria-hidden="true" />
+                              <span>Hapus</span>
+                            </button>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                          <div className="sm:col-span-8">
+                            <label className="field-label">Pos Anggaran Sumber *</label>
+                            <select
+                              value={src.sourceAllocationId}
+                              onChange={(e) =>
+                                setReallocSources((prev) =>
+                                  prev.map((r) =>
+                                    r.key === src.key
+                                      ? { ...r, sourceAllocationId: e.target.value }
+                                      : r,
+                                  ),
+                                )
+                              }
+                              className="field-control-sm"
+                              required
+                            >
+                              {eligibleSourceAllocs.length === 0 && (
+                                <option value="">Tidak ada pos dengan Sisa Tersedia</option>
+                              )}
+                              {eligibleSourceAllocs.map((a) => {
+                                const cc = ccMap.get(a.costCenterId);
+                                const rem = a.allocatedAmount - a.realizedAmount - a.heldAmount;
+                                return (
+                                  <option key={a.id} value={a.id}>
+                                    {cc?.code ?? "-"} · {a.budgetName} ({a.budgetType}) — Sisa {formatIDR(rem)}
+                                  </option>
+                                );
+                              })}
+                            </select>
+                          </div>
+                          <div className="sm:col-span-4">
+                            <label className="field-label">Nominal Diambil (Rp) *</label>
+                            <input
+                              type="number"
+                              min={1}
+                              required
+                              value={src.amount}
+                              onChange={(e) =>
+                                setReallocSources((prev) =>
+                                  prev.map((r) =>
+                                    r.key === src.key ? { ...r, amount: e.target.value } : r,
+                                  ),
+                                )
+                              }
+                              placeholder="Contoh: 250000000"
+                              className="field-control-sm font-mono"
+                            />
+                            {overSource && (
+                              <p className="mt-1 text-[11px] font-semibold text-danger">
+                                Melebihi Sisa Tersedia ({formatIDR(chosenRem)})
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Tujuan Penerima Realokasi */}
+                <div className="rounded-[6px] border border-brand/30 bg-brand-subtle/30 p-3.5 space-y-3">
+                  <p className="text-xs font-semibold text-brand">
+                    2. Cost Center &amp; Pos Anggaran Tujuan (Menerima {formatIDR(totalTransfer)})
+                  </p>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                    <div className="sm:col-span-6">
+                      <label className="field-label">Cost Center Tujuan *</label>
+                      <select
+                        value={reallocTargetCcId}
+                        onChange={(e) => setReallocTargetCcId(e.target.value)}
+                        className="field-control-sm"
+                        required
+                      >
+                        {usableCostCenters.map((cc) => (
+                          <option key={cc.id} value={cc.id}>
+                            {cc.code} — {cc.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="sm:col-span-3">
+                      <label className="field-label">Tipe Anggaran *</label>
+                      <select
+                        value={reallocTargetType}
+                        onChange={(e) => setReallocTargetType(e.target.value as "CAPEX" | "OPEX")}
+                        className="field-control-sm font-mono"
+                      >
+                        <option value="CAPEX">CapEx</option>
+                        <option value="OPEX">OpEx</option>
+                      </select>
+                    </div>
+                    <div className="sm:col-span-3">
+                      <label className="field-label">Kuartal *</label>
+                      <select
+                        value={reallocTargetQuarter}
+                        onChange={(e) =>
+                          setReallocTargetQuarter(e.target.value as "Q1" | "Q2" | "Q3" | "Q4")
+                        }
+                        className="field-control-sm font-mono"
+                      >
+                        <option value="Q1">Q1</option>
+                        <option value="Q2">Q2</option>
+                        <option value="Q3">Q3</option>
+                        <option value="Q4">Q4</option>
+                      </select>
+                    </div>
+                    <div className="sm:col-span-7">
+                      <label className="field-label">Nama Anggaran Tujuan *</label>
+                      <input
+                        type="text"
+                        required
+                        value={reallocTargetName}
+                        onChange={(e) => setReallocTargetName(e.target.value)}
+                        placeholder="Contoh: Operasional Unit Baru atau Ad-hoc CapEx"
+                        className="field-control-sm"
+                      />
+                    </div>
+                    <div className="sm:col-span-5">
+                      <label className="field-label">Alasan / Catatan Realokasi (Opsional)</label>
+                      <input
+                        type="text"
+                        value={reallocNotes}
+                        onChange={(e) => setReallocNotes(e.target.value)}
+                        placeholder="Contoh: Alokasi untuk pembentukan unit baru"
+                        className="field-control-sm"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+                  <div className="text-xs text-ink-secondary">
+                    Total Dipindahkan:{" "}
+                    <span className="font-mono text-sm font-semibold text-brand tabular-nums-strict">
+                      {formatIDR(totalTransfer)}
+                    </span>{" "}
+                    <span className="rounded-[4px] bg-success-bg px-1.5 py-0.5 text-[10px] font-semibold text-success">
+                      Total Perusahaan Tetap
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setReallocModalOpen(false)}
+                      className="btn-secondary h-9 px-4 text-xs"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={reallocSubmitting || totalTransfer <= 0}
+                      className="btn-primary h-9 px-4 text-xs disabled:opacity-50"
+                    >
+                      {reallocSubmitting ? "Mengirim..." : "Submit Realokasi ke Finance Head"}
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

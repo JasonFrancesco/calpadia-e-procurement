@@ -68,6 +68,7 @@ export async function GET() {
     costCenterBatches: data.costCenterBatches,
     costCenterChangeRequests: data.costCenterChangeRequests,
     budgetImportBatches: data.budgetImportBatches,
+    budgetReallocations: data.budgetReallocations ?? [],
     budgetAllocations: data.budgetAllocations,
     budgetPlans: data.budgetPlans,
     budgetLedgerHistories: data.budgetLedgerHistories.slice(0, 100),

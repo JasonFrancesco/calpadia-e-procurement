@@ -89,6 +89,7 @@ type ApprovalEntityType =
   | "COST_CENTER_BATCH"
   | "COST_CENTER_EDIT"
   | "BUDGET_IMPORT"
+  | "BUDGET_REALLOCATION"
   | "PR_INTERNAL"
   | "PR_MATRIX"
   | "HPS";
@@ -154,6 +155,22 @@ interface ApprovalItem {
     totalAnnualAmount?: number;
     totalAllocatedAmount?: number;
     items?: BudgetImportItemRow[];
+    reallocationCode?: string;
+    reallocationSources?: {
+      sourceCostCenterCode: string;
+      sourceCostCenterName: string;
+      sourceBudgetName: string;
+      sourceBudgetType: string;
+      amount: number;
+    }[];
+    reallocationTarget?: {
+      costCenterCode: string;
+      costCenterName: string;
+      budgetType: string;
+      budgetName: string;
+      quarter: string;
+      totalAmount: number;
+    };
     prNumber?: string;
     budgetType?: string;
     budgetPlanCode?: string;
@@ -191,6 +208,7 @@ const ENTITY_LABEL: Record<ApprovalEntityType, string> = {
   COST_CENTER_BATCH: "Batch Cost Center",
   COST_CENTER_EDIT: "Edit Cost Center",
   BUDGET_IMPORT: "Import Anggaran",
+  BUDGET_REALLOCATION: "Realokasi Anggaran",
   PR_INTERNAL: "PR Internal",
   PR_MATRIX: "PR Matrix",
   HPS: "Approval HPS",
@@ -416,6 +434,7 @@ export function ApprovalConsole() {
                 <>
                   <option value="COST_CENTER_BATCH">Batch Cost Center (Import / Form / Edit)</option>
                   <option value="BUDGET_IMPORT">Import Data Anggaran</option>
+                  <option value="BUDGET_REALLOCATION">Realokasi / Transfer Anggaran</option>
                   <option value="COST_CENTER_EDIT">Edit Master Cost Center (Legacy)</option>
                 </>
               )}
@@ -771,6 +790,73 @@ export function ApprovalConsole() {
                             </tr>
                           </tbody>
                         </table>
+                      </div>
+                    </div>
+                  )}
+
+                {activeSelected.entityType === "BUDGET_REALLOCATION" &&
+                  activeSelected.detail.reallocationTarget && (
+                    <div className="space-y-3">
+                      <div className="rounded-[6px] border border-brand/30 bg-brand-subtle/60 px-3.5 py-2.5 text-xs text-ink">
+                        <span className="font-semibold text-brand">Realokasi Zero-Sum:</span>{" "}
+                        Total Anggaran Perusahaan <strong>tetap</strong> (tidak bertambah/berkurang). Dana diambil dari Sisa Tersedia pos sumber dan dipindahkan ke Cost Center tujuan.
+                      </div>
+
+                      {activeSelected.detail.changeNotes && (
+                        <p className="text-xs text-ink-secondary">
+                          Catatan Tim Finance: <span className="text-ink">{activeSelected.detail.changeNotes}</span>
+                        </p>
+                      )}
+
+                      <div className="space-y-1.5">
+                        <p className="text-xs font-semibold text-ink">
+                          Sumber Pemotongan ({activeSelected.detail.reallocationSources?.length ?? 0} pos)
+                        </p>
+                        <div className="overflow-x-auto rounded-[6px] border border-border">
+                          <table className="w-full border-collapse text-left text-xs">
+                            <thead>
+                              <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                                <th className="px-3 py-2">Cost Center Sumber</th>
+                                <th className="px-3 py-2">Pos Anggaran</th>
+                                <th className="px-3 py-2">Tipe</th>
+                                <th className="px-3 py-2 text-right">Dipotong</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-border">
+                              {(activeSelected.detail.reallocationSources ?? []).map((src, idx) => (
+                                <tr key={`${src.sourceCostCenterCode}-${idx}`}>
+                                  <td className="px-3 py-2">
+                                    <span className="font-mono font-semibold text-brand">{src.sourceCostCenterCode}</span>{" "}
+                                    <span className="text-ink-secondary">{src.sourceCostCenterName}</span>
+                                  </td>
+                                  <td className="px-3 py-2 text-ink">{src.sourceBudgetName}</td>
+                                  <td className="px-3 py-2 font-mono text-ink-secondary">{src.sourceBudgetType}</td>
+                                  <td className="px-3 py-2 text-right font-mono font-semibold text-danger whitespace-nowrap">
+                                    -{formatIDR(src.amount)}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+
+                      <div className="rounded-[6px] border border-success/40 bg-success-bg/60 p-3 text-xs">
+                        <p className="font-semibold text-success">Tujuan Penerima Realokasi</p>
+                        <p className="mt-1 text-ink">
+                          <span className="font-mono font-semibold text-brand">
+                            {activeSelected.detail.reallocationTarget.costCenterCode}
+                          </span>{" "}
+                          — {activeSelected.detail.reallocationTarget.costCenterName}
+                        </p>
+                        <p className="mt-0.5 text-ink-secondary">
+                          Pos: <strong className="text-ink">{activeSelected.detail.reallocationTarget.budgetName}</strong> ·{" "}
+                          <span className="font-mono font-semibold">{activeSelected.detail.reallocationTarget.budgetType}</span> ·{" "}
+                          {activeSelected.detail.reallocationTarget.quarter} {activeSelected.detail.fiscalYear} →{" "}
+                          <strong className="font-mono text-success">
+                            +{formatIDR(activeSelected.detail.reallocationTarget.totalAmount)}
+                          </strong>
+                        </p>
                       </div>
                     </div>
                   )}

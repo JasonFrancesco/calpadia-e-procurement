@@ -344,6 +344,39 @@ export interface BudgetPlanRecord {
   updatedAt: string;
 }
 
+export interface BudgetReallocationSourceItem {
+  sourceAllocationId: string;
+  sourceCostCenterId: string;
+  sourceCostCenterCode: string;
+  sourceCostCenterName: string;
+  sourceBudgetName: string;
+  sourceBudgetType: "CAPEX" | "OPEX";
+  amount: number;
+}
+
+export interface BudgetReallocationRecord {
+  id: string;
+  reallocationCode: string;
+  fiscalYear: number;
+  sources: BudgetReallocationSourceItem[];
+  targetCostCenterId: string;
+  targetCostCenterCode: string;
+  targetCostCenterName: string;
+  targetBudgetType: "CAPEX" | "OPEX";
+  targetBudgetName: string;
+  targetQuarter: "Q1" | "Q2" | "Q3" | "Q4";
+  totalAmount: number;
+  notes: string;
+  status: "PENDING_APPROVAL" | "APPROVED" | "REJECTED";
+  submittedBy: string;
+  submittedByName: string;
+  decidedBy: string | null;
+  decidedByName: string | null;
+  decisionNotes: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+}
+
 export interface BudgetLedgerHistoryRecord {
   id: string;
   budgetAllocationId: string;
@@ -355,7 +388,9 @@ export interface BudgetLedgerHistoryRecord {
     | "HOLD"
     | "UPGRADE_HOLD"
     | "RELEASE_CANCEL"
-    | "RELEASE_REJECT";
+    | "RELEASE_REJECT"
+    | "REALLOCATE_OUT"
+    | "REALLOCATE_IN";
   amountDelta: number;
   balanceAfter: number;
   notes: string;
@@ -626,6 +661,7 @@ export interface EprocStoreData {
   costCenterBatches: CostCenterBatchRecord[];
   costCenterChangeRequests: CostCenterChangeRequestRecord[];
   budgetImportBatches: BudgetImportBatchRecord[];
+  budgetReallocations: BudgetReallocationRecord[];
   budgetAllocations: BudgetAllocationRecord[];
   budgetPlans: BudgetPlanRecord[];
   budgetLedgerHistories: BudgetLedgerHistoryRecord[];
@@ -823,6 +859,7 @@ async function createInitialStore(): Promise<EprocStoreData> {
     costCenterBatches: [],
     costCenterChangeRequests: [],
     budgetImportBatches: [],
+    budgetReallocations: [],
     budgetAllocations: [],
     budgetPlans: [],
     budgetLedgerHistories: [],
@@ -1047,6 +1084,7 @@ async function normalizeLoadedStore(
         };
       }),
     })),
+    budgetReallocations: parsed.budgetReallocations ?? [],
     budgetAllocations: (parsed.budgetAllocations ?? []).map((a) => {
       const legacy = a as Partial<BudgetAllocationRecord>;
       return {

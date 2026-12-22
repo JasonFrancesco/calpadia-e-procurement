@@ -151,6 +151,38 @@ export async function GET() {
         },
       });
     }
+
+    for (const realloc of data.budgetReallocations ?? []) {
+      items.push({
+        queueKey: `BUDGET_REALLOCATION:${realloc.id}`,
+        id: realloc.id,
+        entityType: "BUDGET_REALLOCATION",
+        referenceNo: realloc.reallocationCode,
+        title: `Realokasi Anggaran → ${realloc.targetCostCenterCode} (${realloc.targetBudgetName})`,
+        submittedByName: realloc.submittedByName,
+        nominal: realloc.totalAmount,
+        status: realloc.status,
+        stageLabel: "Approval Realokasi Anggaran (Total Perusahaan Tetap)",
+        createdAt: realloc.createdAt,
+        decidedAt: realloc.decidedAt,
+        decidedByName: realloc.decidedByName,
+        decisionNotes: realloc.decisionNotes,
+        detail: {
+          fiscalYear: realloc.fiscalYear,
+          reallocationCode: realloc.reallocationCode,
+          reallocationSources: realloc.sources,
+          reallocationTarget: {
+            costCenterCode: realloc.targetCostCenterCode,
+            costCenterName: realloc.targetCostCenterName,
+            budgetType: realloc.targetBudgetType,
+            budgetName: realloc.targetBudgetName,
+            quarter: realloc.targetQuarter,
+            totalAmount: realloc.totalAmount,
+          },
+          changeNotes: realloc.notes,
+        },
+      });
+    }
   }
 
   if (canGeneralApprove) {

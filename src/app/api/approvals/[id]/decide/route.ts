@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   applyCostCenterEditCascade,
   buildCostCenterPath,
+  computeRemainingBudget,
   hasActiveBudgetHoldInSubtree,
 } from "@/lib/domain/budgeting-rules";
 import { buildHpsTemplateWithoutPrices } from "@/lib/domain/pr-hps-rules";
@@ -16,6 +17,7 @@ const decideSchema = z.object({
     "COST_CENTER_BATCH",
     "COST_CENTER_EDIT",
     "BUDGET_IMPORT",
+    "BUDGET_REALLOCATION",
     "PR_INTERNAL",
     "PR_MATRIX",
     "HPS",
@@ -50,7 +52,8 @@ export async function POST(
   if (
     (entityType === "COST_CENTER_BATCH" ||
       entityType === "COST_CENTER_EDIT" ||
-      entityType === "BUDGET_IMPORT") &&
+      entityType === "BUDGET_IMPORT" ||
+      entityType === "BUDGET_REALLOCATION") &&
     !hasAnyRole(session, ["FINANCE_HEAD", "SUPER_ADMIN"])
   ) {
     return NextResponse.json(
@@ -526,6 +529,190 @@ export async function POST(
       });
 
       return { status: 200 as const, body: { ok: true, message: "Import data anggaran ditolak." } };
+    }
+
+    // -------------------------------------------------------------------------
+    // 2B. BUDGET_REALLOCATION (Realokasi / Transfer Anggaran · Total Perusahaan Tetap)
+    // -------------------------------------------------------------------------
+    if (entityType === "BUDGET_REALLOCATION") {
+      if (decision === "REVISION") {
+        return {
+          status: 400 as const,
+          body: { ok: false, error: "Approval Realokasi Anggaran hanya mendukung Approve atau Reject." },
+        };
+      }
+      const realloc = (data.budgetReallocations ?? []).find((r) => r.id === id);
+      if (!realloc) {
+        return { status: 404 as const, body: { ok: false, error: "Pengajuan realokasi anggaran tidak ditemukan." } };
+      }
+      if (realloc.status !== "PENDING_APPROVAL") {
+        return { status: 409 as const, body: { ok: false, error: "Pengajuan realokasi anggaran ini sudah diputuskan." } };
+      }
+
+      const submitter = data.users.find((u) => u.id === realloc.submittedBy);
+
+      if (decision === "APPROVED") {
+        // Re-validasi ketersediaan Sisa Tersedia di setiap pos sumber saat approval
+        for (const src of realloc.sources) {
+          const srcAlloc = data.budgetAllocations.find((a) => a.id === src.sourceAllocationId);
+          if (!srcAlloc) {
+            return {
+              status: 400 as const,
+              body: {
+                ok: false,
+                error: `Pos sumber "${src.sourceBudgetName}" (${src.sourceCostCenterCode}) sudah tidak ditemukan.`,
+              },
+            };
+          }
+          const rem = computeRemainingBudget(srcAlloc);
+          if (src.amount > rem) {
+            return {
+              status: 400 as const,
+              body: {
+                ok: false,
+                error: `Gagal Approve: Sisa Tersedia pada pos sumber "${src.sourceBudgetName}" (${src.sourceCostCenterCode}) sekarang hanya ${formatIDR(rem)}, kurang dari nominal realokasi ${formatIDR(src.amount)}.`,
+              },
+            };
+          }
+        }
+
+        // 1) Kurangi alokasi di setiap pos sumber (REALLOCATE_OUT)
+        for (const src of realloc.sources) {
+          const srcAlloc = data.budgetAllocations.find((a) => a.id === src.sourceAllocationId)!;
+          srcAlloc.allocatedAmount = Math.max(0, srcAlloc.allocatedAmount - src.amount);
+          srcAlloc.annualAmount = Math.max(0, srcAlloc.annualAmount - src.amount);
+          srcAlloc.updatedAt = now;
+          const balanceAfter = computeRemainingBudget(srcAlloc);
+          data.budgetLedgerHistories.unshift({
+            id: crypto.randomUUID(),
+            budgetAllocationId: srcAlloc.id,
+            budgetPlanId: null,
+            costCenterCode: src.sourceCostCenterCode,
+            budgetType: srcAlloc.budgetType,
+            movementType: "REALLOCATE_OUT",
+            amountDelta: -src.amount,
+            balanceAfter,
+            notes: `Realokasi Keluar [${realloc.reallocationCode}] → ${realloc.targetCostCenterCode} (${realloc.targetBudgetName})`,
+            actorUsername: session.username,
+            createdAt: now,
+          });
+        }
+
+        // 2) Tambah atau buat pos anggaran di Cost Center tujuan (REALLOCATE_IN)
+        const targetNorm = realloc.targetBudgetName.trim().toLowerCase();
+        let targetAlloc = data.budgetAllocations.find(
+          (a) =>
+            a.costCenterId === realloc.targetCostCenterId &&
+            a.fiscalYear === realloc.fiscalYear &&
+            a.budgetType === realloc.targetBudgetType &&
+            a.budgetName.trim().toLowerCase() === targetNorm,
+        );
+        if (!targetAlloc) {
+          targetAlloc = {
+            id: crypto.randomUUID(),
+            costCenterId: realloc.targetCostCenterId,
+            fiscalYear: realloc.fiscalYear,
+            budgetName: realloc.targetBudgetName,
+            budgetType: realloc.targetBudgetType,
+            implementationQuarter: realloc.targetQuarter,
+            annualAmount: realloc.totalAmount,
+            allocatedAmount: realloc.totalAmount,
+            realizedAmount: 0,
+            heldAmount: 0,
+            updatedAt: now,
+          };
+          data.budgetAllocations.push(targetAlloc);
+        } else {
+          targetAlloc.annualAmount += realloc.totalAmount;
+          targetAlloc.allocatedAmount += realloc.totalAmount;
+          targetAlloc.updatedAt = now;
+        }
+
+        const targetBalanceAfter = computeRemainingBudget(targetAlloc);
+        data.budgetLedgerHistories.unshift({
+          id: crypto.randomUUID(),
+          budgetAllocationId: targetAlloc.id,
+          budgetPlanId: null,
+          costCenterCode: realloc.targetCostCenterCode,
+          budgetType: realloc.targetBudgetType,
+          movementType: "REALLOCATE_IN",
+          amountDelta: realloc.totalAmount,
+          balanceAfter: targetBalanceAfter,
+          notes: `Realokasi Masuk [${realloc.reallocationCode}] dari ${realloc.sources.length} pos sumber (Total Perusahaan tetap)`,
+          actorUsername: session.username,
+          createdAt: now,
+        });
+
+        realloc.status = "APPROVED";
+        realloc.decidedBy = session.id;
+        realloc.decidedByName = session.fullName;
+        realloc.decisionNotes = notes || "Disetujui Finance Head";
+        realloc.decidedAt = now;
+
+        if (submitter) {
+          queueEmailOutbox(data, {
+            to: submitter.email,
+            subject: `[E-Procurement Calpadia] Realokasi Anggaran ${realloc.reallocationCode} Disetujui`,
+            bodyText: `Realokasi anggaran ${realloc.reallocationCode} sebesar ${formatIDR(realloc.totalAmount)} ke ${realloc.targetCostCenterCode} (${realloc.targetBudgetName}) telah disetujui oleh ${session.fullName}. Total Anggaran Perusahaan tetap.`,
+            actionUrl: "/budgeting",
+          });
+        }
+
+        appendAuditLog(data, {
+          actorUserId: session.id,
+          actorUsername: session.username,
+          actorRole: session.roles.join(","),
+          ipAddress,
+          module: "APPROVAL",
+          action: "APPROVE_BUDGET_REALLOCATION",
+          entityType: "BUDGET_REALLOCATION",
+          entityId: realloc.id,
+          newValues: {
+            reallocationCode: realloc.reallocationCode,
+            totalAmount: realloc.totalAmount,
+            targetCostCenterCode: realloc.targetCostCenterCode,
+          },
+          notes: `Menyetujui realokasi anggaran ${realloc.reallocationCode} sebesar ${formatIDR(realloc.totalAmount)} ke ${realloc.targetCostCenterCode}.`,
+        });
+
+        return {
+          status: 200 as const,
+          body: {
+            ok: true,
+            message: `Realokasi ${realloc.reallocationCode} (${formatIDR(realloc.totalAmount)}) berhasil disetujui. Total Anggaran Perusahaan tetap.`,
+          },
+        };
+      }
+
+      realloc.status = "REJECTED";
+      realloc.decidedBy = session.id;
+      realloc.decidedByName = session.fullName;
+      realloc.decisionNotes = notes;
+      realloc.decidedAt = now;
+
+      if (submitter) {
+        queueEmailOutbox(data, {
+          to: submitter.email,
+          subject: `[E-Procurement Calpadia] Realokasi Anggaran ${realloc.reallocationCode} Ditolak`,
+          bodyText: `Pengajuan realokasi anggaran ${realloc.reallocationCode} ditolak oleh ${session.fullName}. Alasan: ${notes}`,
+          actionUrl: "/budgeting",
+        });
+      }
+
+      appendAuditLog(data, {
+        actorUserId: session.id,
+        actorUsername: session.username,
+        actorRole: session.roles.join(","),
+        ipAddress,
+        module: "APPROVAL",
+        action: "REJECT_BUDGET_REALLOCATION",
+        entityType: "BUDGET_REALLOCATION",
+        entityId: realloc.id,
+        newValues: { status: "REJECTED", notes },
+        notes: `Menolak realokasi anggaran ${realloc.reallocationCode}: ${notes}`,
+      });
+
+      return { status: 200 as const, body: { ok: true, message: `Realokasi ${realloc.reallocationCode} ditolak.` } };
     }
 
     // Helper pelepasan Budget Hold jika PR ditolak permanen
