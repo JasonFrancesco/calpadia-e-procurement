@@ -126,9 +126,16 @@ export async function generateBudgetTemplateBuffer(
       errorTitle: "Kuartal Tidak Valid",
       error: "Pilih Q1, Q2, Q3, atau Q4.",
     };
-    if (r > prefilledEndRow) {
+    const vlookupFormula = `IF(A${r}="","",IFERROR(VLOOKUP(A${r},Master_Cost_Center!$A$2:$B$${lastRefRow},2,FALSE),""))`;
+    if (r <= prefilledEndRow) {
+      const prefilledCc = activeCostCenters[r - 2];
       ws.getCell(`B${r}`).value = {
-        formula: `IF(A${r}="","",IFERROR(VLOOKUP(A${r},Master_Cost_Center!$A$2:$B$${lastRefRow},2,FALSE),""))`,
+        formula: vlookupFormula,
+        result: prefilledCc?.name ?? "",
+      };
+    } else {
+      ws.getCell(`B${r}`).value = {
+        formula: vlookupFormula,
       };
     }
   }

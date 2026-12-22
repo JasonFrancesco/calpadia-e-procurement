@@ -46,7 +46,10 @@ describe("Milestone 2 Business Rules (FR-04 Budgeting & FR-05 Katalog)", () => {
       "Nominal",
     ]);
     expect(bgWs?.getRow(2).getCell(1).value).toBe("CC-01");
-    expect(bgWs?.getRow(2).getCell(2).value).toBe("IT");
+    expect(bgWs?.getRow(2).getCell(2).value).toEqual({
+      formula: 'IF(A2="","",IFERROR(VLOOKUP(A2,Master_Cost_Center!$A$2:$B$3,2,FALSE),""))',
+      result: "IT",
+    });
     expect(bgWs?.getRow(3).getCell(1).value).toBe("CC-01-INF");
     // Verifikasi dropdown Excel dari Master_Cost_Center & Kuartal Implementasi
     expect(bgWb.getWorksheet("Master_Cost_Center")).toBeDefined();
