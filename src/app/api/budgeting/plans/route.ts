@@ -6,6 +6,7 @@ import {
   evaluateBudgetUsageWithAdhoc,
   hasPendingDeactivationForCostCenter,
   isAdhocBudgetName,
+  normalizeKeySegment,
 } from "@/lib/domain/budgeting-rules";
 import { formatIDR } from "@/lib/format";
 import { getCurrentSession, hasAnyRole } from "@/lib/session";
@@ -85,19 +86,38 @@ export async function POST(request: Request) {
       };
     }
 
+    // Cari Unit induk teratas dari CC terpilih agar Sub-unit & Sub sub-unit dapat memakai Ad-hoc milik Unit-nya
+    const rootUnitCc =
+      cc.levelType === "UNIT"
+        ? cc
+        : data.costCenters.find(
+            (u) =>
+              u.levelType === "UNIT" &&
+              u.approvalStatus === "ACTIVE" &&
+              normalizeKeySegment(u.unitName) === normalizeKeySegment(cc.unitName),
+          );
+
     const ccAllocs = data.budgetAllocations.filter(
       (a) =>
         a.costCenterId === cc.id &&
         a.fiscalYear === resolvedYear &&
-        (a.budgetType === input.budgetType || a.budgetType === "ADHOC"),
+        a.budgetType === input.budgetType,
     );
 
-    const regularAllocs = ccAllocs.filter(
-      (a) => a.budgetType === input.budgetType && !isAdhocBudgetName(a.budgetName),
-    );
-    const adhocAllocs = ccAllocs.filter(
-      (a) => a.budgetType === "ADHOC" || isAdhocBudgetName(a.budgetName),
-    );
+    const unitAdhocAllocs = rootUnitCc
+      ? data.budgetAllocations.filter(
+          (a) =>
+            a.costCenterId === rootUnitCc.id &&
+            a.fiscalYear === resolvedYear &&
+            a.budgetType === "ADHOC",
+        )
+      : [];
+
+    const regularAllocs = ccAllocs.filter((a) => !isAdhocBudgetName(a.budgetName));
+    const adhocAllocs = [
+      ...unitAdhocAllocs,
+      ...ccAllocs.filter((a) => isAdhocBudgetName(a.budgetName)),
+    ];
     const adhocAlloc = adhocAllocs.sort(
       (a, b) => computeRemainingBudget(b) - computeRemainingBudget(a),
     )[0];

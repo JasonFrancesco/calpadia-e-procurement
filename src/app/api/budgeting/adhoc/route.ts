@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
+  computeRemainingBudget,
   isAdhocAllocation,
   isCostCenterUsableForBudget,
 } from "@/lib/domain/budgeting-rules";
@@ -62,7 +63,18 @@ export async function POST(request: Request) {
       };
     }
 
-    // Aturan: 1 Cost Center hanya memiliki 1 Ad-hoc per Tahun Fiskal
+    // Aturan 1: Ad-hoc hanya boleh dibuat di level UNIT
+    if (cc.levelType !== "UNIT") {
+      return {
+        status: 400 as const,
+        body: {
+          ok: false,
+          error: `Anggaran Ad-hoc hanya dapat dibuat pada Cost Center level Unit (${cc.code} adalah level ${cc.levelType === "SUB_UNIT" ? "Sub-unit" : "Sub sub-unit"}). Dana Ad-hoc Unit nantinya dapat dipakai bersama oleh seluruh Sub-unit & Sub sub-unit di bawahnya.`,
+        },
+      };
+    }
+
+    // Aturan 2: 1 Unit hanya memiliki 1 Ad-hoc per Tahun Fiskal
     const existingAdhoc = data.budgetAllocations.find(
       (a) => a.costCenterId === cc.id && a.fiscalYear === fiscalYear && isAdhocAllocation(a),
     );
@@ -71,7 +83,7 @@ export async function POST(request: Request) {
         status: 409 as const,
         body: {
           ok: false,
-          error: `Cost Center ${cc.code} (${cc.name}) sudah memiliki anggaran Ad-hoc untuk tahun ${fiscalYear}. Setiap Cost Center hanya boleh memiliki 1 Ad-hoc.`,
+          error: `Unit ${cc.code} (${cc.name}) sudah memiliki anggaran Ad-hoc untuk tahun ${fiscalYear}. Setiap Unit hanya boleh memiliki 1 Ad-hoc.`,
         },
       };
     }
@@ -87,7 +99,36 @@ export async function POST(request: Request) {
         status: 409 as const,
         body: {
           ok: false,
-          error: `Cost Center ${cc.code} (${cc.name}) sudah memiliki pengajuan anggaran Ad-hoc tahun ${fiscalYear} yang sedang menunggu approval Finance Head.`,
+          error: `Unit ${cc.code} (${cc.name}) sudah memiliki pengajuan anggaran Ad-hoc tahun ${fiscalYear} yang sedang menunggu approval Finance Head.`,
+        },
+      };
+    }
+
+    // Aturan 3: Budget Checking — Nominal Ad-hoc tidak boleh melebihi Sisa Pagu Sendiri Unit
+    const unitOwnRegularRemaining = data.budgetAllocations
+      .filter(
+        (a) =>
+          a.costCenterId === cc.id &&
+          a.fiscalYear === fiscalYear &&
+          !isAdhocAllocation(a),
+      )
+      .reduce((sum, a) => sum + Math.max(0, computeRemainingBudget(a)), 0);
+
+    if (unitOwnRegularRemaining <= 0) {
+      return {
+        status: 400 as const,
+        body: {
+          ok: false,
+          error: `Budget Checking gagal: Unit ${cc.code} (${cc.name}) belum memiliki Sisa Pagu Sendiri pada tahun ${fiscalYear}. Silakan alokasikan/realokasikan pagu ke level Unit terlebih dahulu.`,
+        },
+      };
+    }
+    if (amount > unitOwnRegularRemaining) {
+      return {
+        status: 400 as const,
+        body: {
+          ok: false,
+          error: `Budget Checking gagal: Nominal Ad-hoc (${formatIDR(amount)}) melebihi Sisa Pagu Sendiri Unit ${cc.code} (${formatIDR(unitOwnRegularRemaining)}). Total pagu Unit tidak boleh terlampaui.`,
         },
       };
     }

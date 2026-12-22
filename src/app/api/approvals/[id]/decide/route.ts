@@ -417,6 +417,26 @@ export async function POST(
         };
 
         for (const item of batch.items) {
+          if (item.budgetType === "ADHOC") {
+            const unitRegRem = data.budgetAllocations
+              .filter(
+                (a) =>
+                  a.costCenterId === item.costCenterId &&
+                  a.fiscalYear === batch.fiscalYear &&
+                  a.budgetType !== "ADHOC",
+              )
+              .reduce((sum, a) => sum + Math.max(0, computeRemainingBudget(a)), 0);
+            if (item.allocatedBudget > unitRegRem) {
+              return {
+                status: 400 as const,
+                body: {
+                  ok: false,
+                  error: `Gagal Approve Ad-hoc: Sisa Pagu Sendiri Unit ${item.costCenterCode} sekarang hanya ${formatIDR(unitRegRem)}, kurang dari nominal Ad-hoc ${formatIDR(item.allocatedBudget)}.`,
+                },
+              };
+            }
+            continue;
+          }
           const existingAlloc = data.budgetAllocations.find((a) => matchAlloc(a, item));
           if (
             existingAlloc &&
@@ -426,7 +446,7 @@ export async function POST(
               status: 400 as const,
               body: {
                 ok: false,
-                error: `Alokasi baru untuk ${item.costCenterCode} - ${item.budgetType === "ADHOC" ? "Ad-hoc" : (item.budgetName ?? item.itemName)} lebih kecil dari dana yang sudah terpakai/di-hold.`,
+                error: `Alokasi baru untuk ${item.costCenterCode} - ${item.budgetName ?? item.itemName} lebih kecil dari dana yang sudah terpakai/di-hold.`,
               },
             };
           }
@@ -434,6 +454,44 @@ export async function POST(
 
         for (const item of batch.items) {
           const isAdhocItem = item.budgetType === "ADHOC";
+
+          // Jika Ad-hoc Unit: potong dari Sisa Pagu Sendiri Unit (Zero-Sum, Total Pagu Unit tetap)
+          if (isAdhocItem) {
+            const unitRegularAllocs = data.budgetAllocations
+              .filter(
+                (a) =>
+                  a.costCenterId === item.costCenterId &&
+                  a.fiscalYear === batch.fiscalYear &&
+                  a.budgetType !== "ADHOC",
+              )
+              .map((a) => ({ alloc: a, rem: computeRemainingBudget(a) }))
+              .filter((x) => x.rem > 0)
+              .sort((a, b) => b.rem - a.rem);
+
+            let remainingToCarve = item.allocatedBudget;
+            for (const { alloc: srcAlloc, rem } of unitRegularAllocs) {
+              if (remainingToCarve <= 0) break;
+              const cut = Math.min(rem, remainingToCarve);
+              srcAlloc.allocatedAmount = Math.max(0, srcAlloc.allocatedAmount - cut);
+              srcAlloc.annualAmount = Math.max(0, srcAlloc.annualAmount - cut);
+              srcAlloc.updatedAt = now;
+              data.budgetLedgerHistories.unshift({
+                id: crypto.randomUUID(),
+                budgetAllocationId: srcAlloc.id,
+                budgetPlanId: null,
+                costCenterCode: item.costCenterCode,
+                budgetType: srcAlloc.budgetType,
+                movementType: "REALLOCATE_OUT",
+                amountDelta: -cut,
+                balanceAfter: computeRemainingBudget(srcAlloc),
+                notes: `Penyisihan Pagu Unit ke Anggaran Ad-hoc [${batch.fiscalYear}] (Total Pagu Unit tetap)`,
+                actorUsername: session.username,
+                createdAt: now,
+              });
+              remainingToCarve -= cut;
+            }
+          }
+
           const bName = isAdhocItem ? "" : (item.budgetName ?? item.itemName ?? `Anggaran ${item.budgetType}`);
           const bQuarter = isAdhocItem ? null : (item.implementationQuarter ?? "Q1");
           let alloc = data.budgetAllocations.find((a) => matchAlloc(a, item));
@@ -469,7 +527,7 @@ export async function POST(
             amountDelta: item.allocatedBudget,
             balanceAfter: remaining,
             notes: isAdhocItem
-              ? `Aktivasi Anggaran Ad-hoc [${batch.fiscalYear}] (${batch.fileName})`
+              ? `Aktivasi Anggaran Ad-hoc Unit [${batch.fiscalYear}] (Total Pagu Unit tetap, dapat dipakai anak-anaknya)`
               : `Aktivasi Anggaran [${bName} · ${bQuarter} ${batch.fiscalYear}] (${batch.fileName})`,
             actorUsername: session.username,
             createdAt: now,

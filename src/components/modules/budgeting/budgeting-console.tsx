@@ -591,16 +591,32 @@ export function BudgetingConsole() {
   const usableSet = new Set(data.meta.usableCostCenterIds);
   const usableCostCenters = data.costCenters.filter((c) => usableSet.has(c.id));
 
-  // Ringkasan saldo per CapEx & OpEx untuk CC terpilih (pisahkan Pos Reguler Excel vs Kantong Ad-hoc)
+  // Ringkasan saldo per CapEx & OpEx untuk CC terpilih (pisahkan Pos Reguler Excel vs Kantong Ad-hoc Unit Induk)
+  const selectedCcObj = ccMap.get(selectedCcId);
+  const selectedRootUnitCc = selectedCcObj
+    ? selectedCcObj.levelType === "UNIT"
+      ? selectedCcObj
+      : data.costCenters.find(
+          (u) =>
+            u.levelType === "UNIT" &&
+            u.approvalStatus === "ACTIVE" &&
+            u.unitName.trim().toLowerCase() === selectedCcObj.unitName.trim().toLowerCase(),
+        )
+    : undefined;
   const opexAllocs = data.budgetAllocations.filter(
     (a) => a.costCenterId === selectedCcId && a.fiscalYear === selectedYear && a.budgetType === "OPEX",
   );
   const capexAllocs = data.budgetAllocations.filter(
     (a) => a.costCenterId === selectedCcId && a.fiscalYear === selectedYear && a.budgetType === "CAPEX",
   );
-  const universalAdhocAllocs = data.budgetAllocations.filter(
-    (a) => a.costCenterId === selectedCcId && a.fiscalYear === selectedYear && a.budgetType === "ADHOC",
-  );
+  const universalAdhocAllocs = selectedRootUnitCc
+    ? data.budgetAllocations.filter(
+        (a) =>
+          a.costCenterId === selectedRootUnitCc.id &&
+          a.fiscalYear === selectedYear &&
+          a.budgetType === "ADHOC",
+      )
+    : [];
   const opexRegularAllocs = opexAllocs.filter((a) => !isAdhocBudgetName(a.budgetName));
   const opexAdhocAllocs = [
     ...universalAdhocAllocs,
@@ -982,9 +998,19 @@ export function BudgetingConsole() {
         .filter((a) => a.fiscalYear === yr && isAdhocAllocation(a))
         .map((a) => a.costCenterId),
     );
-    const availableCcs = usableCostCenters.filter((c) => !ccWithAdhoc.has(c.id));
+    const unitRegRem = new Map<string, number>();
+    for (const a of data.budgetAllocations) {
+      if (a.fiscalYear !== yr || isAdhocAllocation(a)) continue;
+      const rem = a.allocatedAmount - a.realizedAmount - a.heldAmount;
+      if (rem > 0) {
+        unitRegRem.set(a.costCenterId, (unitRegRem.get(a.costCenterId) ?? 0) + rem);
+      }
+    }
+    const availableUnits = usableCostCenters.filter(
+      (c) => c.levelType === "UNIT" && !ccWithAdhoc.has(c.id) && (unitRegRem.get(c.id) ?? 0) > 0,
+    );
     setAdhocYear(yr);
-    setAdhocCcId(availableCcs[0]?.id ?? "");
+    setAdhocCcId(availableUnits[0]?.id ?? "");
     setAdhocAmount("");
     setAdhocError(null);
     setAdhocModalOpen(true);
@@ -4426,7 +4452,7 @@ export function BudgetingConsole() {
         </div>
       )}
 
-      {/* MODAL INPUT ANGGARAN AD-HOC (1 Cost Center = 1 Ad-hoc, tanpa Tipe, Kuartal & Nama Anggaran) */}
+      {/* MODAL INPUT ANGGARAN AD-HOC (Level Unit, 1 Unit = 1 Ad-hoc, Budget Checking <= Sisa Pagu Unit, Zero-Sum) */}
       {adhocModalOpen && (() => {
         const ccWithActiveAdhoc = new Set(
           data.budgetAllocations
@@ -4438,29 +4464,45 @@ export function BudgetingConsole() {
             .filter((b) => b.status === "PENDING_APPROVAL" && b.fiscalYear === adhocYear)
             .flatMap((b) => (b.items ?? []).filter((it) => isAdhocAllocation(it)).map((it) => it.costCenterId)),
         );
-        const eligibleAdhocCcs = usableCostCenters.filter(
-          (c) => !ccWithActiveAdhoc.has(c.id) && !ccWithPendingAdhoc.has(c.id),
+        const unitRegularRemByCc = new Map<string, number>();
+        for (const a of data.budgetAllocations) {
+          if (a.fiscalYear !== adhocYear || isAdhocAllocation(a)) continue;
+          const rem = a.allocatedAmount - a.realizedAmount - a.heldAmount;
+          if (rem > 0) {
+            unitRegularRemByCc.set(a.costCenterId, (unitRegularRemByCc.get(a.costCenterId) ?? 0) + rem);
+          }
+        }
+        const eligibleAdhocUnits = usableCostCenters.filter(
+          (c) =>
+            c.levelType === "UNIT" &&
+            !ccWithActiveAdhoc.has(c.id) &&
+            !ccWithPendingAdhoc.has(c.id) &&
+            (unitRegularRemByCc.get(c.id) ?? 0) > 0,
         );
-        const adhocCcOptions: SearchableCcOption[] = eligibleAdhocCcs.map((cc) => ({
+        const adhocCcOptions: SearchableCcOption[] = eligibleAdhocUnits.map((cc) => ({
           id: cc.id,
           code: cc.code,
           name: cc.name,
           levelType: cc.levelType,
+          sublabel: `Sisa Pagu Unit ${formatIDR(unitRegularRemByCc.get(cc.id) ?? 0)}`,
         }));
+        const chosenUnitRem = adhocCcId ? (unitRegularRemByCc.get(adhocCcId) ?? 0) : 0;
+        const adhocAmtNum = Number(adhocAmount || 0);
+        const isOverUnitPagu = adhocAmtNum > 0 && adhocAmtNum > chosenUnitRem;
 
         return (
           <div
             className="calpadia-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
             role="dialog"
             aria-modal="true"
-            aria-label="Tambah Anggaran Ad-hoc"
+            aria-label="Tambah Anggaran Ad-hoc Unit"
           >
             <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-[8px] border border-border bg-panel p-6 shadow-xl">
               <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
                 <div>
-                  <h2 className="text-base font-semibold text-ink">Anggaran Ad-hoc</h2>
+                  <h2 className="text-base font-semibold text-ink">Anggaran Ad-hoc (Level Unit)</h2>
                   <p className="mt-0.5 text-xs text-ink-secondary">
-                    Setiap Cost Center hanya dapat memiliki 1 anggaran Ad-hoc per tahun fiskal (tanpa tipe anggaran, kuartal, maupun nama anggaran). Wajib approval Finance Head.
+                    Disisihkan dari Sisa Pagu Sendiri Unit (maks. 1 Ad-hoc per Unit, Total Pagu Unit tetap) dan dapat dipakai bersama oleh seluruh Sub-unit &amp; Sub sub-unit di bawahnya. Wajib approval Finance Head.
                   </p>
                 </div>
                 <button
@@ -4497,13 +4539,13 @@ export function BudgetingConsole() {
                 </div>
 
                 <div>
-                  <label className="field-label">Cost Center *</label>
+                  <label className="field-label">Unit (Level Unit dengan Sisa Pagu &gt; 0) *</label>
                   <SearchableCostCenterSelect
                     value={adhocCcId}
                     options={adhocCcOptions}
                     onChange={(nextId) => setAdhocCcId(nextId)}
-                    placeholder="Pilih Cost Center yang belum memiliki Ad-hoc..."
-                    emptyMessage={`Semua Cost Center aktif sudah memiliki (atau sedang mengajukan) Ad-hoc untuk tahun ${adhocYear}.`}
+                    placeholder="Pilih Unit yang memiliki Sisa Pagu..."
+                    emptyMessage={`Tidak ada Unit (belum punya Ad-hoc) dengan Sisa Pagu Sendiri > 0 pada tahun ${adhocYear}.`}
                   />
                 </div>
 
@@ -4515,12 +4557,29 @@ export function BudgetingConsole() {
                     id="adhoc-amount"
                     type="number"
                     min={1}
+                    max={chosenUnitRem > 0 ? chosenUnitRem : undefined}
                     required
                     value={adhocAmount}
                     onChange={(e) => setAdhocAmount(e.target.value)}
-                    placeholder="Contoh: 200000000"
+                    placeholder="Contoh: 500000000"
                     className="field-control-sm font-mono"
                   />
+                  {isOverUnitPagu && (
+                    <p className="mt-1 text-xs font-semibold text-danger">
+                      Melebihi Sisa Pagu Sendiri Unit ({formatIDR(chosenUnitRem)}). Dana Ad-hoc tidak boleh melebihi pagu Unit.
+                    </p>
+                  )}
+                  {adhocCcId && adhocAmtNum > 0 && !isOverUnitPagu && (
+                    <div className="mt-2 rounded-[6px] border border-border bg-subtle/60 px-3 py-2 text-[11px] text-ink-secondary">
+                      Pagu Reguler Unit: <span className="font-mono font-semibold text-ink">{formatIDR(chosenUnitRem)}</span>{" "}
+                      → <span className="font-mono font-semibold text-ink">{formatIDR(chosenUnitRem - adhocAmtNum)}</span> ·{" "}
+                      Ad-hoc Unit (untuk Unit &amp; anak-anaknya):{" "}
+                      <span className="font-mono font-semibold text-warning">{formatIDR(adhocAmtNum)}</span>{" "}
+                      <span className="rounded-[4px] bg-success-bg px-1.5 py-0.5 text-[10px] font-semibold text-success">
+                        Total Unit Tetap
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
@@ -4533,7 +4592,7 @@ export function BudgetingConsole() {
                   </button>
                   <button
                     type="submit"
-                    disabled={adhocSubmitting || !adhocCcId || Number(adhocAmount) <= 0}
+                    disabled={adhocSubmitting || !adhocCcId || adhocAmtNum <= 0 || isOverUnitPagu}
                     className="btn-primary h-9 px-4 text-xs disabled:opacity-50"
                   >
                     {adhocSubmitting ? "Mengirim..." : "Submit Ad-hoc ke Finance Head"}
