@@ -15,14 +15,19 @@ import {
   type BudgetReallocationSourceItem,
 } from "@/lib/store";
 
-const sourceSchema = z.object({
-  sourceAllocationId: z.string().min(1, "Pos anggaran sumber wajib dipilih."),
-  amount: z.coerce.number().positive("Nominal pemotongan sumber harus lebih dari 0."),
-});
+const sourceSchema = z
+  .object({
+    sourceCostCenterId: z.string().min(1).optional(),
+    sourceAllocationId: z.string().min(1).optional(),
+    amount: z.coerce.number().positive("Nominal pemotongan sumber harus lebih dari 0."),
+  })
+  .refine((v) => Boolean(v.sourceCostCenterId || v.sourceAllocationId), {
+    message: "Cost Center sumber wajib dipilih.",
+  });
 
 const createReallocationSchema = z.object({
   fiscalYear: z.coerce.number().int().min(2020).max(2100),
-  sources: z.array(sourceSchema).min(1, "Minimal 1 pos anggaran sumber wajib dipilih.").max(50),
+  sources: z.array(sourceSchema).min(1, "Minimal 1 Cost Center sumber wajib dipilih.").max(50),
   targetCostCenterId: z.string().min(1, "Cost Center tujuan wajib dipilih."),
   targetBudgetType: z.enum(["CAPEX", "OPEX"]),
   targetBudgetName: z.string().trim().min(2, "Nama Anggaran tujuan minimal 2 karakter.").max(160),
@@ -72,31 +77,103 @@ export async function POST(request: Request) {
       };
     }
 
-    const seenSourceIds = new Set<string>();
+    const seenSourceCcIds = new Set<string>();
+    const seenSourceAllocIds = new Set<string>();
     const resolvedSources: BudgetReallocationSourceItem[] = [];
 
     for (let i = 0; i < input.sources.length; i++) {
       const s = input.sources[i];
-      if (seenSourceIds.has(s.sourceAllocationId)) {
+
+      if (s.sourceCostCenterId) {
+        if (seenSourceCcIds.has(s.sourceCostCenterId)) {
+          return {
+            status: 400 as const,
+            body: {
+              ok: false,
+              error: `Sumber #${i + 1}: Cost Center sumber yang sama tidak boleh dipilih lebih dari sekali.`,
+            },
+          };
+        }
+        seenSourceCcIds.add(s.sourceCostCenterId);
+
+        const srcCc = data.costCenters.find((c) => c.id === s.sourceCostCenterId);
+        if (!srcCc) {
+          return {
+            status: 404 as const,
+            body: {
+              ok: false,
+              error: `Sumber #${i + 1}: Cost Center sumber tidak ditemukan.`,
+            },
+          };
+        }
+
+        const ccAllocsWithRemaining = data.budgetAllocations
+          .filter((a) => a.costCenterId === srcCc.id && a.fiscalYear === input.fiscalYear)
+          .map((a) => ({ alloc: a, remaining: computeRemainingBudget(a) }))
+          .filter((item) => item.remaining > 0)
+          .sort((a, b) => b.remaining - a.remaining);
+
+        const totalCcRemaining = ccAllocsWithRemaining.reduce((sum, item) => sum + item.remaining, 0);
+        if (totalCcRemaining <= 0) {
+          return {
+            status: 400 as const,
+            body: {
+              ok: false,
+              error: `Sumber #${i + 1} (${srcCc.code} — ${srcCc.name}): Tidak memiliki Sisa Tersedia pada tahun ${input.fiscalYear}.`,
+            },
+          };
+        }
+        if (s.amount > totalCcRemaining) {
+          return {
+            status: 400 as const,
+            body: {
+              ok: false,
+              error: `Sumber #${i + 1} (${srcCc.code} — ${srcCc.name}): Nominal pemotongan (${formatIDR(s.amount)}) melebihi Sisa Tersedia Cost Center (${formatIDR(totalCcRemaining)}). Dana yang sedang di-hold atau terealisasi tidak dapat dipindahkan.`,
+            },
+          };
+        }
+
+        // Distribusikan pemotongan otomatis ke alokasi yang tersedia di Cost Center sumber
+        let remainingToCut = s.amount;
+        for (const { alloc, remaining } of ccAllocsWithRemaining) {
+          if (remainingToCut <= 0) break;
+          const cut = Math.min(remaining, remainingToCut);
+          resolvedSources.push({
+            sourceAllocationId: alloc.id,
+            sourceCostCenterId: srcCc.id,
+            sourceCostCenterCode: srcCc.code,
+            sourceCostCenterName: srcCc.name,
+            sourceBudgetName: alloc.budgetName,
+            sourceBudgetType: alloc.budgetType,
+            amount: cut,
+          });
+          remainingToCut -= cut;
+        }
+        continue;
+      }
+
+      // Fallback backward-compatible jika sourceAllocationId dikirim
+      const allocId = s.sourceAllocationId!;
+      if (seenSourceAllocIds.has(allocId)) {
         return {
           status: 400 as const,
           body: {
             ok: false,
-            error: `Sumber #${i + 1}: Pos anggaran yang sama tidak boleh dipilih lebih dari sekali.`,
+            error: `Sumber #${i + 1}: Sumber anggaran yang sama tidak boleh dipilih lebih dari sekali.`,
           },
         };
       }
-      seenSourceIds.add(s.sourceAllocationId);
+      seenSourceAllocIds.add(allocId);
 
       const alloc = data.budgetAllocations.find(
-        (a) => a.id === s.sourceAllocationId && a.fiscalYear === input.fiscalYear,
+        (a) => a.id === allocId && a.fiscalYear === input.fiscalYear,
       );
       if (!alloc) {
         return {
           status: 404 as const,
           body: {
             ok: false,
-            error: `Sumber #${i + 1}: Pos anggaran sumber untuk tahun ${input.fiscalYear} tidak ditemukan.`,
+            error: `Sumber #${i + 1}: Anggaran sumber untuk tahun ${input.fiscalYear} tidak ditemukan.`,
           },
         };
       }

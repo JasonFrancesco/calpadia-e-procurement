@@ -339,7 +339,7 @@ export function BudgetingConsole() {
   const [reallocModalOpen, setReallocModalOpen] = useState(false);
   const [reallocYear, setReallocYear] = useState(new Date().getFullYear());
   const [reallocSources, setReallocSources] = useState<
-    { key: string; sourceAllocationId: string; amount: string }[]
+    { key: string; sourceCostCenterId: string; amount: string }[]
   >([]);
   const [reallocTargetCcId, setReallocTargetCcId] = useState("");
   const [reallocTargetType, setReallocTargetType] = useState<"CAPEX" | "OPEX">("CAPEX");
@@ -832,7 +832,7 @@ export function BudgetingConsole() {
         return;
       }
       setManualModalOpen(false);
-      setTab("imports");
+      setTab("cost-centers");
       setNotice({
         type: "ok",
         text: json.message ?? "Input anggaran manual dikirim ke List Approval Finance Head.",
@@ -847,15 +847,21 @@ export function BudgetingConsole() {
 
   const openReallocModal = () => {
     const yr = impYear;
-    const eligibleSrc = data.budgetAllocations.filter(
-      (a) => a.fiscalYear === yr && a.allocatedAmount - a.realizedAmount - a.heldAmount > 0,
-    );
+    const remByCc = new Map<string, number>();
+    for (const a of data.budgetAllocations) {
+      if (a.fiscalYear !== yr) continue;
+      const rem = a.allocatedAmount - a.realizedAmount - a.heldAmount;
+      if (rem > 0) {
+        remByCc.set(a.costCenterId, (remByCc.get(a.costCenterId) ?? 0) + rem);
+      }
+    }
+    const eligibleSourceCcs = data.costCenters.filter((c) => (remByCc.get(c.id) ?? 0) > 0);
     setReallocYear(yr);
     setReallocError(null);
     setReallocSources([
       {
         key: makeKey(),
-        sourceAllocationId: eligibleSrc[0]?.id ?? "",
+        sourceCostCenterId: eligibleSourceCcs[0]?.id ?? "",
         amount: "",
       },
     ]);
@@ -872,22 +878,22 @@ export function BudgetingConsole() {
     setReallocError(null);
     setNotice(null);
     if (reallocSources.length === 0) {
-      setReallocError("Minimal pilih 1 pos anggaran sumber.");
+      setReallocError("Minimal pilih 1 Cost Center sumber.");
       return;
     }
     const payloadSources = [];
     for (let i = 0; i < reallocSources.length; i++) {
       const s = reallocSources[i];
       const amt = Number(s.amount);
-      if (!s.sourceAllocationId) {
-        setReallocError(`Sumber #${i + 1}: Pilih pos anggaran sumber terlebih dahulu.`);
+      if (!s.sourceCostCenterId) {
+        setReallocError(`Sumber #${i + 1}: Pilih Cost Center sumber terlebih dahulu.`);
         return;
       }
       if (!Number.isFinite(amt) || amt <= 0) {
         setReallocError(`Sumber #${i + 1}: Nominal pemotongan wajib lebih dari 0.`);
         return;
       }
-      payloadSources.push({ sourceAllocationId: s.sourceAllocationId, amount: amt });
+      payloadSources.push({ sourceCostCenterId: s.sourceCostCenterId, amount: amt });
     }
     if (!reallocTargetCcId) {
       setReallocError("Pilih Cost Center tujuan terlebih dahulu.");
@@ -919,7 +925,7 @@ export function BudgetingConsole() {
         return;
       }
       setReallocModalOpen(false);
-      setTab("imports");
+      setTab("cost-centers");
       setNotice({
         type: "ok",
         text: json.message ?? "Pengajuan Realokasi Anggaran dikirim ke List Approval Finance Head.",
@@ -967,7 +973,7 @@ export function BudgetingConsole() {
       setImpPreview(null);
       setImpFile(null);
       setImpModalOpen(false);
-      setTab("imports");
+      setTab("cost-centers");
       setNotice({
         type: "ok",
         text: json.message ?? "Import anggaran dikirim untuk approval Finance Head.",
@@ -993,7 +999,6 @@ export function BudgetingConsole() {
     ...(canViewFinanceTabs && !isRequestor
       ? [
           { id: "cost-centers" as const, label: `Master Cost Center (${data.costCenters.length})` },
-          { id: "imports" as const, label: "Import Data Anggaran" },
           ...(canViewHoldTab
             ? [{ id: "holds" as const, label: `Daftar Budget Hold (${data.budgetPlans.length})` }]
             : []),
@@ -1005,7 +1010,6 @@ export function BudgetingConsole() {
                   id: "cost-centers" as const,
                   label: `Master Cost Center (${data.costCenters.length})`,
                 },
-                { id: "imports" as const, label: "Import Data Anggaran" },
               ]
             : []),
           ...(isRequestor
@@ -2152,94 +2156,12 @@ export function BudgetingConsole() {
         </section>
       )}
 
-      {/* TAB 3: MASTER COST CENTER (BAGIAN A, A2, B) */}
+      {/* TAB MASTER COST CENTER & DATA ANGGARAN (BAGIAN A, A2, B, C, C2, C3) */}
       {activeTab === "cost-centers" && (
         <div className="space-y-6">
           {companyRollupSection}
 
-          {/* Riwayat Batch Pengajuan Cost Center */}
-          {data.costCenterBatches.length > 0 && (
-            <section className="rounded-[6px] border border-border bg-panel">
-              <div className="border-b border-border px-5 py-3.5">
-                <h2 className="text-sm font-semibold text-ink">
-                  Riwayat Batch Pengajuan Cost Center (Approval Finance Head)
-                </h2>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[640px] border-collapse text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
-                      <th className="px-4 py-2.5">Batch</th>
-                      <th className="px-4 py-2.5">Jenis Pengajuan</th>
-                      <th className="px-4 py-2.5">Ringkasan</th>
-                      <th className="px-4 py-2.5">Status</th>
-                      {isSuperAdmin && <th className="px-4 py-2.5 text-right">Aksi</th>}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {data.costCenterBatches.map((b) => (
-                      <tr key={b.id}>
-                        <td className="px-4 py-2.5 font-mono font-semibold text-brand whitespace-nowrap">
-                          {b.batchCode}
-                        </td>
-                        <td className="px-4 py-2.5 text-ink">
-                          {b.batchType === "IMPORT_NEW"
-                            ? `Import CSV/Excel (${b.sourceFileName ?? "-"})`
-                            : b.batchType === "FORM_NEW"
-                              ? "Tambah CC via Form"
-                              : "Edit CC & Turunan"}
-                        </td>
-                        <td className="px-4 py-2.5 text-ink-secondary">
-                          {b.editProposal
-                            ? `${b.editProposal.previousFullName} → ${b.editProposal.proposedFullName} (${b.editProposal.proposedIsActive ? "Aktif" : "Nonaktif"})${b.createdCostCenterIds.length > 0 ? ` + ${b.createdCostCenterIds.length} CC baru` : ""}`
-                            : `${b.createdCostCenterIds.length} Cost Center baru`}
-                          {b.decisionNotes && b.status === "REJECTED" && (
-                            <p className="mt-0.5 text-danger">Alasan reject: {b.decisionNotes}</p>
-                          )}
-                        </td>
-                        <td className="px-4 py-2.5 whitespace-nowrap">
-                          <span
-                            className={
-                              b.status === "APPROVED"
-                                ? "inline-flex rounded-[4px] bg-success-bg px-2 py-0.5 font-semibold text-success"
-                                : b.status === "REJECTED"
-                                  ? "inline-flex rounded-[4px] bg-danger-bg px-2 py-0.5 font-semibold text-danger"
-                                  : "inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 font-semibold text-warning"
-                            }
-                          >
-                            {b.status === "PENDING_APPROVAL"
-                              ? "Menunggu Approval"
-                              : b.status === "APPROVED"
-                                ? "Aktif (Disetujui)"
-                                : "Rejected"}
-                          </span>
-                        </td>
-                        {isSuperAdmin && (
-                          <td className="px-4 py-2.5 text-right whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void handleAdminDelete("COST_CENTER_BATCH", b.id, `Batch ${b.batchCode}`)
-                              }
-                              className="text-xs font-semibold text-danger hover:underline"
-                            >
-                              Hapus
-                            </button>
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          )}
-        </div>
-      )}
-
-      {/* TAB 4: IMPORT DATA ANGGARAN (Tabel Data Anggaran berdasarkan Cost Center mengikuti kolom Template Excel + Detail) */}
-      {activeTab === "imports" && (
-        <div className="space-y-6">
+          {/* DATA ANGGARAN PER COST CENTER (Dipindahkan dari tab Import Data Anggaran ke Master Cost Center) */}
           {(() => {
             const availableYears = Array.from(
               new Set([impYear, new Date().getFullYear(), ...data.budgetAllocations.map((a) => a.fiscalYear)]),
@@ -2601,6 +2523,84 @@ export function BudgetingConsole() {
               </table>
             </div>
           </section>
+
+          {/* Riwayat Batch Pengajuan Cost Center */}
+          {data.costCenterBatches.length > 0 && (
+            <section className="rounded-[6px] border border-border bg-panel">
+              <div className="border-b border-border px-5 py-3.5">
+                <h2 className="text-sm font-semibold text-ink">
+                  Riwayat Batch Pengajuan Cost Center (Approval Finance Head)
+                </h2>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                      <th className="px-4 py-2.5">Batch</th>
+                      <th className="px-4 py-2.5">Jenis Pengajuan</th>
+                      <th className="px-4 py-2.5">Ringkasan</th>
+                      <th className="px-4 py-2.5">Status</th>
+                      {isSuperAdmin && <th className="px-4 py-2.5 text-right">Aksi</th>}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {data.costCenterBatches.map((b) => (
+                      <tr key={b.id}>
+                        <td className="px-4 py-2.5 font-mono font-semibold text-brand whitespace-nowrap">
+                          {b.batchCode}
+                        </td>
+                        <td className="px-4 py-2.5 text-ink">
+                          {b.batchType === "IMPORT_NEW"
+                            ? `Import CSV/Excel (${b.sourceFileName ?? "-"})`
+                            : b.batchType === "FORM_NEW"
+                              ? "Tambah CC via Form"
+                              : "Edit CC & Turunan"}
+                        </td>
+                        <td className="px-4 py-2.5 text-ink-secondary">
+                          {b.editProposal
+                            ? `${b.editProposal.previousFullName} → ${b.editProposal.proposedFullName} (${b.editProposal.proposedIsActive ? "Aktif" : "Nonaktif"})${b.createdCostCenterIds.length > 0 ? ` + ${b.createdCostCenterIds.length} CC baru` : ""}`
+                            : `${b.createdCostCenterIds.length} Cost Center baru`}
+                          {b.decisionNotes && b.status === "REJECTED" && (
+                            <p className="mt-0.5 text-danger">Alasan reject: {b.decisionNotes}</p>
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5 whitespace-nowrap">
+                          <span
+                            className={
+                              b.status === "APPROVED"
+                                ? "inline-flex rounded-[4px] bg-success-bg px-2 py-0.5 font-semibold text-success"
+                                : b.status === "REJECTED"
+                                  ? "inline-flex rounded-[4px] bg-danger-bg px-2 py-0.5 font-semibold text-danger"
+                                  : "inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 font-semibold text-warning"
+                            }
+                          >
+                            {b.status === "PENDING_APPROVAL"
+                              ? "Menunggu Approval"
+                              : b.status === "APPROVED"
+                                ? "Aktif (Disetujui)"
+                                : "Rejected"}
+                          </span>
+                        </td>
+                        {isSuperAdmin && (
+                          <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleAdminDelete("COST_CENTER_BATCH", b.id, `Batch ${b.batchCode}`)
+                              }
+                              className="text-xs font-semibold text-danger hover:underline"
+                            >
+                              Hapus
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
         </div>
       )}
 
@@ -4192,11 +4192,20 @@ export function BudgetingConsole() {
 
       {/* MODAL REALOKASI / TRANSFER ANGGARAN (ZERO-SUM: TOTAL PERUSAHAAN TETAP) */}
       {reallocModalOpen && (() => {
-        const eligibleSourceAllocs = data.budgetAllocations.filter(
-          (a) =>
-            a.fiscalYear === reallocYear &&
-            a.allocatedAmount - a.realizedAmount - a.heldAmount > 0,
-        );
+        const remByCc = new Map<string, number>();
+        for (const a of data.budgetAllocations) {
+          if (a.fiscalYear !== reallocYear) continue;
+          const rem = a.allocatedAmount - a.realizedAmount - a.heldAmount;
+          if (rem > 0) {
+            remByCc.set(a.costCenterId, (remByCc.get(a.costCenterId) ?? 0) + rem);
+          }
+        }
+        const eligibleSourceCcs = data.costCenters
+          .filter((c) => (remByCc.get(c.id) ?? 0) > 0)
+          .map((c) => ({
+            cc: c,
+            remaining: remByCc.get(c.id) ?? 0,
+          }));
         const totalTransfer = reallocSources.reduce(
           (sum, s) => sum + (Number.isFinite(Number(s.amount)) ? Math.max(0, Number(s.amount)) : 0),
           0,
@@ -4216,7 +4225,7 @@ export function BudgetingConsole() {
                     Realokasi / Transfer Anggaran (Total Perusahaan Tetap)
                   </h2>
                   <p className="mt-0.5 text-xs text-ink-secondary">
-                    Pindahkan Sisa Tersedia dari satu atau beberapa pos anggaran sumber ke Unit / Cost Center tujuan tanpa mengubah Total Anggaran Perusahaan. Wajib approval Finance Head.
+                    Pindahkan Sisa Tersedia dari satu atau beberapa Cost Center sumber ke Unit / Cost Center tujuan tanpa mengubah Total Anggaran Perusahaan. Wajib approval Finance Head.
                   </p>
                 </div>
                 <button
@@ -4259,7 +4268,7 @@ export function BudgetingConsole() {
                         ...prev,
                         {
                           key: makeKey(),
-                          sourceAllocationId: eligibleSourceAllocs[0]?.id ?? "",
+                          sourceCostCenterId: eligibleSourceCcs[0]?.cc.id ?? "",
                           amount: "",
                         },
                       ])
@@ -4267,20 +4276,18 @@ export function BudgetingConsole() {
                     className="btn-secondary h-9 px-3 text-xs"
                   >
                     <Plus size={14} weight="bold" aria-hidden="true" />
-                    <span>Tambah Pos Sumber</span>
+                    <span>Tambah Cost Center Sumber</span>
                   </button>
                 </div>
 
-                {/* Daftar Pos Sumber Pemotongan */}
+                {/* Daftar Cost Center Sumber Pemotongan */}
                 <div className="space-y-2.5">
                   <p className="text-xs font-semibold text-ink">
-                    1. Sumber Pemotongan (hanya dari Sisa Tersedia)
+                    1. Sumber Pemotongan (hanya dari Sisa Tersedia Cost Center)
                   </p>
                   {reallocSources.map((src, idx) => {
-                    const chosen = eligibleSourceAllocs.find((a) => a.id === src.sourceAllocationId);
-                    const chosenRem = chosen
-                      ? chosen.allocatedAmount - chosen.realizedAmount - chosen.heldAmount
-                      : 0;
+                    const chosen = eligibleSourceCcs.find((item) => item.cc.id === src.sourceCostCenterId);
+                    const chosenRem = chosen?.remaining ?? 0;
                     const amtNum = Number(src.amount || 0);
                     const overSource = chosen && amtNum > chosenRem;
 
@@ -4306,14 +4313,14 @@ export function BudgetingConsole() {
                         </div>
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
                           <div className="sm:col-span-8">
-                            <label className="field-label">Pos Anggaran Sumber *</label>
+                            <label className="field-label">Cost Center Sumber *</label>
                             <select
-                              value={src.sourceAllocationId}
+                              value={src.sourceCostCenterId}
                               onChange={(e) =>
                                 setReallocSources((prev) =>
                                   prev.map((r) =>
                                     r.key === src.key
-                                      ? { ...r, sourceAllocationId: e.target.value }
+                                      ? { ...r, sourceCostCenterId: e.target.value }
                                       : r,
                                   ),
                                 )
@@ -4321,18 +4328,14 @@ export function BudgetingConsole() {
                               className="field-control-sm"
                               required
                             >
-                              {eligibleSourceAllocs.length === 0 && (
-                                <option value="">Tidak ada pos dengan Sisa Tersedia</option>
+                              {eligibleSourceCcs.length === 0 && (
+                                <option value="">Tidak ada Cost Center dengan Sisa Tersedia</option>
                               )}
-                              {eligibleSourceAllocs.map((a) => {
-                                const cc = ccMap.get(a.costCenterId);
-                                const rem = a.allocatedAmount - a.realizedAmount - a.heldAmount;
-                                return (
-                                  <option key={a.id} value={a.id}>
-                                    {cc?.code ?? "-"} · {a.budgetName} ({a.budgetType}) — Sisa {formatIDR(rem)}
-                                  </option>
-                                );
-                              })}
+                              {eligibleSourceCcs.map(({ cc, remaining }) => (
+                                <option key={cc.id} value={cc.id}>
+                                  {cc.code} — {cc.name} (Sisa {formatIDR(remaining)})
+                                </option>
+                              ))}
                             </select>
                           </div>
                           <div className="sm:col-span-4">
