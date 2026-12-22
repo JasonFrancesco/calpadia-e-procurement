@@ -538,15 +538,15 @@ export async function POST(
       if (decision === "REVISION") {
         return {
           status: 400 as const,
-          body: { ok: false, error: "Approval Realokasi Anggaran hanya mendukung Approve atau Reject." },
+          body: { ok: false, error: "Approval Realokasi Pagu hanya mendukung Approve atau Reject." },
         };
       }
       const realloc = (data.budgetReallocations ?? []).find((r) => r.id === id);
       if (!realloc) {
-        return { status: 404 as const, body: { ok: false, error: "Pengajuan realokasi anggaran tidak ditemukan." } };
+        return { status: 404 as const, body: { ok: false, error: "Pengajuan realokasi pagu tidak ditemukan." } };
       }
       if (realloc.status !== "PENDING_APPROVAL") {
-        return { status: 409 as const, body: { ok: false, error: "Pengajuan realokasi anggaran ini sudah diputuskan." } };
+        return { status: 409 as const, body: { ok: false, error: "Pengajuan realokasi pagu ini sudah diputuskan." } };
       }
 
       const submitter = data.users.find((u) => u.id === realloc.submittedBy);
@@ -652,8 +652,8 @@ export async function POST(
         if (submitter) {
           queueEmailOutbox(data, {
             to: submitter.email,
-            subject: `[E-Procurement Calpadia] Realokasi Anggaran ${realloc.reallocationCode} Disetujui`,
-            bodyText: `Realokasi anggaran ${realloc.reallocationCode} sebesar ${formatIDR(realloc.totalAmount)} ke ${realloc.targetCostCenterCode} (${realloc.targetBudgetName}) telah disetujui oleh ${session.fullName}. Total Anggaran Perusahaan tetap.`,
+            subject: `[E-Procurement Calpadia] Realokasi Pagu ${realloc.reallocationCode} Disetujui`,
+            bodyText: `Realokasi pagu ${realloc.reallocationCode} sebesar ${formatIDR(realloc.totalAmount)} ke ${realloc.targetCostCenterCode} (${realloc.targetBudgetName}) telah disetujui oleh ${session.fullName}. Total Anggaran Perusahaan tetap.`,
             actionUrl: "/budgeting",
           });
         }
@@ -672,14 +672,14 @@ export async function POST(
             totalAmount: realloc.totalAmount,
             targetCostCenterCode: realloc.targetCostCenterCode,
           },
-          notes: `Menyetujui realokasi anggaran ${realloc.reallocationCode} sebesar ${formatIDR(realloc.totalAmount)} ke ${realloc.targetCostCenterCode}.`,
+          notes: `Menyetujui realokasi pagu ${realloc.reallocationCode} sebesar ${formatIDR(realloc.totalAmount)} ke ${realloc.targetCostCenterCode}.`,
         });
 
         return {
           status: 200 as const,
           body: {
             ok: true,
-            message: `Realokasi ${realloc.reallocationCode} (${formatIDR(realloc.totalAmount)}) berhasil disetujui. Total Anggaran Perusahaan tetap.`,
+            message: `Realokasi Pagu ${realloc.reallocationCode} (${formatIDR(realloc.totalAmount)}) berhasil disetujui. Total Anggaran Perusahaan tetap.`,
           },
         };
       }
@@ -693,8 +693,8 @@ export async function POST(
       if (submitter) {
         queueEmailOutbox(data, {
           to: submitter.email,
-          subject: `[E-Procurement Calpadia] Realokasi Anggaran ${realloc.reallocationCode} Ditolak`,
-          bodyText: `Pengajuan realokasi anggaran ${realloc.reallocationCode} ditolak oleh ${session.fullName}. Alasan: ${notes}`,
+          subject: `[E-Procurement Calpadia] Realokasi Pagu ${realloc.reallocationCode} Ditolak`,
+          bodyText: `Pengajuan realokasi pagu ${realloc.reallocationCode} ditolak oleh ${session.fullName}. Alasan: ${notes}`,
           actionUrl: "/budgeting",
         });
       }
@@ -709,10 +709,10 @@ export async function POST(
         entityType: "BUDGET_REALLOCATION",
         entityId: realloc.id,
         newValues: { status: "REJECTED", notes },
-        notes: `Menolak realokasi anggaran ${realloc.reallocationCode}: ${notes}`,
+        notes: `Menolak realokasi pagu ${realloc.reallocationCode}: ${notes}`,
       });
 
-      return { status: 200 as const, body: { ok: true, message: `Realokasi ${realloc.reallocationCode} ditolak.` } };
+      return { status: 200 as const, body: { ok: true, message: `Realokasi Pagu ${realloc.reallocationCode} ditolak.` } };
     }
 
     // Helper pelepasan Budget Hold jika PR ditolak permanen

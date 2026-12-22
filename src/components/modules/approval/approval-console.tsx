@@ -208,7 +208,7 @@ const ENTITY_LABEL: Record<ApprovalEntityType, string> = {
   COST_CENTER_BATCH: "Batch Cost Center",
   COST_CENTER_EDIT: "Edit Cost Center",
   BUDGET_IMPORT: "Import Anggaran",
-  BUDGET_REALLOCATION: "Realokasi Anggaran",
+  BUDGET_REALLOCATION: "Realokasi Pagu",
   PR_INTERNAL: "PR Internal",
   PR_MATRIX: "PR Matrix",
   HPS: "Approval HPS",
@@ -434,7 +434,7 @@ export function ApprovalConsole() {
                 <>
                   <option value="COST_CENTER_BATCH">Batch Cost Center (Import / Form / Edit)</option>
                   <option value="BUDGET_IMPORT">Import Data Anggaran</option>
-                  <option value="BUDGET_REALLOCATION">Realokasi / Transfer Anggaran</option>
+                  <option value="BUDGET_REALLOCATION">Realokasi Pagu</option>
                   <option value="COST_CENTER_EDIT">Edit Master Cost Center (Legacy)</option>
                 </>
               )}

@@ -1034,14 +1034,14 @@ export function BudgetingConsole() {
       });
       const json = (await res.json()) as { ok: boolean; error?: string; message?: string };
       if (!json.ok) {
-        setReallocError(json.error ?? "Gagal mengirim pengajuan realokasi anggaran.");
+        setReallocError(json.error ?? "Gagal mengirim pengajuan realokasi pagu.");
         return;
       }
       setReallocModalOpen(false);
       setTab("cost-centers");
       setNotice({
         type: "ok",
-        text: json.message ?? "Pengajuan Realokasi Anggaran dikirim ke List Approval Finance Head.",
+        text: json.message ?? "Pengajuan Realokasi Pagu dikirim ke List Approval Finance Head.",
       });
       await loadOverview();
     } catch {
@@ -1272,7 +1272,7 @@ export function BudgetingConsole() {
                   className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <ArrowsLeftRight size={14} weight="bold" aria-hidden="true" />
-                  <span>Realokasi Anggaran</span>
+                  <span>Realokasi Pagu</span>
                 </button>
                 <button
                   type="button"
@@ -2298,7 +2298,7 @@ export function BudgetingConsole() {
             <section className="rounded-[6px] border border-border bg-panel">
               <div className="border-b border-border px-5 py-3.5">
                 <h2 className="text-sm font-semibold text-ink">
-                  Riwayat Realokasi / Transfer Anggaran (Total Perusahaan Tetap)
+                  Riwayat Realokasi Pagu (Total Perusahaan Tetap)
                 </h2>
               </div>
               <div className="overflow-x-auto">
@@ -4391,13 +4391,13 @@ export function BudgetingConsole() {
             className="calpadia-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
             role="dialog"
             aria-modal="true"
-            aria-label="Realokasi Anggaran Antar Cost Center"
+            aria-label="Realokasi Pagu Antar Cost Center"
           >
             <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-[8px] border border-border bg-panel p-6 shadow-xl">
               <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
                 <div>
                   <h2 className="text-base font-semibold text-ink">
-                    Realokasi / Transfer Anggaran (Total Perusahaan Tetap)
+                    Realokasi Pagu (Total Perusahaan Tetap)
                   </h2>
                   <p className="mt-0.5 text-xs text-ink-secondary">
                     Tentukan Cost Center tujuan terlebih dahulu, lalu pilih satu atau beberapa Cost Center sumber yang memiliki anggaran sendiri (Sisa Tersedia &gt; 0) sesuai lingkup level tanpa mengubah Total Anggaran Perusahaan. Wajib approval Finance Head.
@@ -4406,7 +4406,7 @@ export function BudgetingConsole() {
                 <button
                   type="button"
                   onClick={() => setReallocModalOpen(false)}
-                  aria-label="Tutup modal realokasi anggaran"
+                  aria-label="Tutup modal realokasi pagu"
                   className="text-ink-muted hover:text-ink"
                 >
                   <X size={18} />

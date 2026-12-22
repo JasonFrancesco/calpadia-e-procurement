@@ -50,7 +50,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ok: false,
-        error: parsed.error.issues[0]?.message ?? "Isian pengajuan realokasi anggaran belum valid.",
+        error: parsed.error.issues[0]?.message ?? "Isian pengajuan realokasi pagu belum valid.",
       },
       { status: 400 },
     );
@@ -265,8 +265,8 @@ export async function POST(request: Request) {
     for (const fh of financeHeads) {
       queueEmailOutbox(data, {
         to: fh.email,
-        subject: `[E-Procurement Calpadia] Menunggu Approval Realokasi Anggaran ${reallocationCode}`,
-        bodyText: `${session.fullName} mengajukan realokasi anggaran ${reallocationCode} sebesar ${formatIDR(totalAmount)} dari ${resolvedSources.length} sumber ke ${targetCc.code} (${resolvedTargetBudgetName} · ${input.targetBudgetType} ${input.targetQuarter}). Total Anggaran Perusahaan tetap. Silakan review di List Approval.`,
+        subject: `[E-Procurement Calpadia] Menunggu Approval Realokasi Pagu ${reallocationCode}`,
+        bodyText: `${session.fullName} mengajukan realokasi pagu ${reallocationCode} sebesar ${formatIDR(totalAmount)} dari ${resolvedSources.length} sumber ke ${targetCc.code} (${resolvedTargetBudgetName} · ${input.targetBudgetType} ${input.targetQuarter}). Total Anggaran Perusahaan tetap. Silakan review di List Approval.`,
         actionUrl: "/approvals",
         meta: { entityType: "BUDGET_REALLOCATION", reallocationId: record.id },
       });
@@ -288,7 +288,7 @@ export async function POST(request: Request) {
         targetCostCenterCode: targetCc.code,
         targetBudgetName: resolvedTargetBudgetName,
       },
-      notes: `Mengajukan realokasi anggaran ${reallocationCode} sebesar ${formatIDR(totalAmount)} ke ${targetCc.code} (${resolvedTargetBudgetName}) — Total Perusahaan tetap.`,
+      notes: `Mengajukan realokasi pagu ${reallocationCode} sebesar ${formatIDR(totalAmount)} ke ${targetCc.code} (${resolvedTargetBudgetName}) — Total Perusahaan tetap.`,
     });
 
     return {
@@ -296,7 +296,7 @@ export async function POST(request: Request) {
       body: {
         ok: true,
         data: record,
-        message: `Pengajuan Realokasi ${reallocationCode} (${formatIDR(totalAmount)} · Total Perusahaan tetap) berhasil dikirim ke List Approval Finance Head.`,
+        message: `Pengajuan Realokasi Pagu ${reallocationCode} (${formatIDR(totalAmount)} · Total Perusahaan tetap) berhasil dikirim ke List Approval Finance Head.`,
       },
     };
   });
