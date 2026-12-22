@@ -403,30 +403,56 @@ export function computeRemainingBudget(alloc: {
   return alloc.allocatedAmount - alloc.realizedAmount - alloc.heldAmount;
 }
 
-const COST_CENTER_LEVEL_DEPTH: Record<CostCenterLevelType, number> = {
-  UNIT: 1,
-  SUB_UNIT: 2,
-  SUB_SUB_UNIT: 3,
-};
-
 /**
  * Aturan sumber realokasi anggaran:
  * 1. Bukan Cost Center tujuan itu sendiri.
- * 2. Wajib berada dalam 1 Unit yang sama (unitName sama).
- * 3. Level sumber harus setingkat ATAU 1 tingkat di atas Cost Center tujuan
- *    (mis. Sub sub-unit -> Sub sub-unit / Sub-unit; Sub-unit -> Sub-unit / Unit).
+ * 2. Anggaran sendiri wajib ada / memiliki Sisa Tersedia > 0 (divalidasi terpisah terhadap alokasi CC sumber).
+ * 3. Aturan level & lingkup:
+ *    - Tujuan = UNIT: boleh dari UNIT lain (setingkat, boleh beda lintas) ATAU SUB_UNIT 1 tingkat di bawahnya (1 lingkup).
+ *    - Tujuan = SUB_UNIT: boleh dari UNIT 1 tingkat di atasnya (induknya, 1 lingkup) ATAU SUB_SUB_UNIT 1 tingkat di bawahnya (anak langsungnya, 1 lingkup).
+ *    - Tujuan = SUB_SUB_UNIT: boleh dari SUB_SUB_UNIT lain yang selevel dalam 1 lingkup (induk SUB_UNIT sama) ATAU SUB_UNIT 1 tingkat di atasnya (induknya, 1 lingkup).
  */
 export function isEligibleReallocationSource(
-  sourceCc: Pick<CostCenterRecord, "id" | "levelType" | "unitName">,
-  targetCc: Pick<CostCenterRecord, "id" | "levelType" | "unitName">,
+  sourceCc: Pick<CostCenterRecord, "id" | "levelType" | "unitName" | "parentCostCenterId">,
+  targetCc: Pick<CostCenterRecord, "id" | "levelType" | "unitName" | "parentCostCenterId">,
 ): boolean {
   if (sourceCc.id === targetCc.id) return false;
-  if (normalizeKeySegment(sourceCc.unitName) !== normalizeKeySegment(targetCc.unitName)) {
+
+  if (targetCc.levelType === "UNIT") {
+    if (sourceCc.levelType === "UNIT") return true;
+    if (sourceCc.levelType === "SUB_UNIT") {
+      return (
+        sourceCc.parentCostCenterId === targetCc.id ||
+        normalizeKeySegment(sourceCc.unitName) === normalizeKeySegment(targetCc.unitName)
+      );
+    }
     return false;
   }
-  const srcDepth = COST_CENTER_LEVEL_DEPTH[sourceCc.levelType];
-  const tgtDepth = COST_CENTER_LEVEL_DEPTH[targetCc.levelType];
-  return srcDepth === tgtDepth || srcDepth === tgtDepth - 1;
+
+  if (targetCc.levelType === "SUB_UNIT") {
+    if (sourceCc.levelType === "UNIT") {
+      return (
+        sourceCc.id === targetCc.parentCostCenterId ||
+        normalizeKeySegment(sourceCc.unitName) === normalizeKeySegment(targetCc.unitName)
+      );
+    }
+    if (sourceCc.levelType === "SUB_SUB_UNIT") {
+      return sourceCc.parentCostCenterId === targetCc.id;
+    }
+    return false;
+  }
+
+  // targetCc.levelType === "SUB_SUB_UNIT"
+  if (sourceCc.levelType === "SUB_SUB_UNIT") {
+    return (
+      targetCc.parentCostCenterId !== null &&
+      sourceCc.parentCostCenterId === targetCc.parentCostCenterId
+    );
+  }
+  if (sourceCc.levelType === "SUB_UNIT") {
+    return sourceCc.id === targetCc.parentCostCenterId;
+  }
+  return false;
 }
 
 export function getCostCenterDisplayStatus(

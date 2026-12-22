@@ -966,8 +966,7 @@ export function BudgetingConsole() {
         remByCc.set(a.costCenterId, (remByCc.get(a.costCenterId) ?? 0) + rem);
       }
     }
-    const defaultTarget =
-      usableCostCenters.find((c) => c.levelType !== "UNIT") ?? usableCostCenters[0];
+    const defaultTarget = usableCostCenters[0];
     const eligibleSameUnitCcs = defaultTarget
       ? data.costCenters.filter(
           (c) =>
@@ -4378,6 +4377,15 @@ export function BudgetingConsole() {
           0,
         );
 
+        const sourceRuleLabel =
+          targetLevelType === "UNIT"
+            ? "Unit lain (setingkat) atau Sub-unit di bawahnya (1 lingkup)"
+            : targetLevelType === "SUB_UNIT"
+              ? "Unit induknya (1 tingkat di atas) atau Sub sub-unit di bawahnya (1 lingkup)"
+              : targetLevelType === "SUB_SUB_UNIT"
+                ? "Sub sub-unit selevel (1 lingkup) atau Sub-unit induknya (1 tingkat di atas)"
+                : "Cost Center sumber";
+
         return (
           <div
             className="calpadia-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
@@ -4392,7 +4400,7 @@ export function BudgetingConsole() {
                     Realokasi / Transfer Anggaran (Total Perusahaan Tetap)
                   </h2>
                   <p className="mt-0.5 text-xs text-ink-secondary">
-                    Tentukan Cost Center tujuan terlebih dahulu, lalu pilih satu atau beberapa Cost Center sumber (setingkat atau 1 tingkat di atasnya, dalam 1 Unit yang sama, dengan Sisa Tersedia &gt; 0) tanpa mengubah Total Anggaran Perusahaan. Wajib approval Finance Head.
+                    Tentukan Cost Center tujuan terlebih dahulu, lalu pilih satu atau beberapa Cost Center sumber yang memiliki anggaran sendiri (Sisa Tersedia &gt; 0) sesuai lingkup level tanpa mengubah Total Anggaran Perusahaan. Wajib approval Finance Head.
                   </p>
                 </div>
                 <button
@@ -4490,11 +4498,11 @@ export function BudgetingConsole() {
                   </div>
                 </div>
 
-                {/* 2. Daftar Cost Center Sumber Pemotongan (Setingkat / 1 Tingkat di Atasnya, 1 Unit yang Sama) */}
+                {/* 2. Daftar Cost Center Sumber Pemotongan */}
                 <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs font-semibold text-ink">
-                      2. Sumber Pemotongan — Setingkat / 1 Tingkat di Atasnya (Unit {selectedTargetCc?.unitName ?? "-"}, Sisa Tersedia &gt; 0)
+                      2. Sumber Pemotongan — {sourceRuleLabel} (Anggaran Sendiri &gt; 0)
                     </p>
                     <button
                       type="button"
@@ -4543,7 +4551,7 @@ export function BudgetingConsole() {
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
                           <div className="sm:col-span-8">
                             <label className="field-label">
-                              Cost Center Sumber (Unit {selectedTargetCc?.unitName ?? "-"}) *
+                              Cost Center Sumber *
                             </label>
                             <SearchableCostCenterSelect
                               value={src.sourceCostCenterId}
@@ -4555,8 +4563,8 @@ export function BudgetingConsole() {
                                   ),
                                 )
                               }
-                              placeholder="Pilih Cost Center sumber (setingkat / 1 tingkat di atasnya)..."
-                              emptyMessage={`Tidak ada Cost Center sumber (setingkat / 1 tingkat di atasnya) di Unit ${selectedTargetCc?.unitName ?? "-"} yang memiliki Sisa Tersedia > 0.`}
+                              placeholder="Pilih Cost Center sumber..."
+                              emptyMessage={`Tidak ada Cost Center sumber (${sourceRuleLabel}) yang memiliki anggaran sendiri (Sisa Tersedia > 0).`}
                             />
                           </div>
                           <div className="sm:col-span-4">

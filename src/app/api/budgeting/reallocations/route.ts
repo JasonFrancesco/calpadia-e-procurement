@@ -5,7 +5,6 @@ import {
   computeRemainingBudget,
   isCostCenterUsableForBudget,
   isEligibleReallocationSource,
-  normalizeKeySegment,
 } from "@/lib/domain/budgeting-rules";
 import { formatIDR } from "@/lib/format";
 import { getCurrentSession, hasAnyRole } from "@/lib/session";
@@ -117,23 +116,18 @@ export async function POST(request: Request) {
             },
           };
         }
-        if (normalizeKeySegment(srcCc.unitName) !== normalizeKeySegment(targetCc.unitName)) {
-          return {
-            status: 400 as const,
-            body: {
-              ok: false,
-              error: `Sumber #${i + 1} (${srcCc.code} — ${srcCc.name}): Realokasi harus dalam 1 Unit yang sama (Tujuan di Unit "${targetCc.unitName}", Sumber di Unit "${srcCc.unitName}").`,
-            },
-          };
-        }
         if (!isEligibleReallocationSource(srcCc, targetCc)) {
-          const levelLabel = (lvl: string) =>
-            lvl === "UNIT" ? "Unit" : lvl === "SUB_UNIT" ? "Sub-unit" : "Sub sub-unit";
+          const ruleHint =
+            targetCc.levelType === "UNIT"
+              ? "Untuk tujuan Unit, sumber hanya boleh dari Unit lain (setingkat) atau Sub-unit di bawah Unit tersebut."
+              : targetCc.levelType === "SUB_UNIT"
+                ? "Untuk tujuan Sub-unit, sumber hanya boleh dari Unit induknya (1 tingkat di atas) atau Sub sub-unit di bawahnya (1 tingkat di bawah)."
+                : "Untuk tujuan Sub sub-unit, sumber hanya boleh dari Sub sub-unit lain dalam 1 lingkup atau Sub-unit induknya (1 tingkat di atas).";
           return {
             status: 400 as const,
             body: {
               ok: false,
-              error: `Sumber #${i + 1} (${srcCc.code}): Cost Center sumber harus setingkat atau 1 tingkat di atas Cost Center tujuan (Tujuan: ${levelLabel(targetCc.levelType)}, Sumber: ${levelLabel(srcCc.levelType)}).`,
+              error: `Sumber #${i + 1} (${srcCc.code} — ${srcCc.name}): Tidak memenuhi aturan lingkup realokasi. ${ruleHint}`,
             },
           };
         }
