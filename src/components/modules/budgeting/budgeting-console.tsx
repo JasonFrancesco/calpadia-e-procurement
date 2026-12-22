@@ -968,57 +968,19 @@ export function BudgetingConsole() {
 
   const companyRollupSection = (
     <section className="surface-card overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-subtle/50 px-5 py-4">
-        <div>
-          <h2 className="text-base font-semibold text-ink">
-            {showMasterActions
-              ? `Master Cost Center & Ringkasan Anggaran (Tahun ${rollupYear})`
-              : `Ringkasan Anggaran Perusahaan & Per Unit (Tahun ${rollupYear})`}
-          </h2>
-          <p className="text-xs text-ink-secondary">
-            Total anggaran tiap Unit otomatis dihitung dari anggaran sendiri ditambah seluruh Sub-unit &amp; Sub sub-unit di bawahnya.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-4">
-          {showMasterActions && (
-            <div className="flex flex-wrap items-center gap-2">
-              {expandableMasterIds.length > 0 && (
-                <button
-                  type="button"
-                  onClick={toggleAllMasterFolders}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
-                >
-                  {allMasterExpanded ? (
-                    <CaretDown size={13} weight="bold" aria-hidden="true" />
-                  ) : (
-                    <CaretRight size={13} weight="bold" aria-hidden="true" />
-                  )}
-                  <span>{allMasterExpanded ? "Tutup Semua" : "Buka Semua"}</span>
-                </button>
-              )}
-              {isFinanceTeam && (
-                <>
-                  <button
-                    type="button"
-                    onClick={openImportCostCenterModal}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-brand bg-brand-subtle px-3 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg"
-                  >
-                    <UploadSimple size={14} weight="bold" aria-hidden="true" />
-                    <span>Import Cost Center</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={openAddCostCenterModal}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-brand px-3 text-xs font-semibold text-brand-fg hover:bg-brand-hover"
-                  >
-                    <Plus size={14} weight="bold" aria-hidden="true" />
-                    <span>Tambah Cost Center</span>
-                  </button>
-                </>
-              )}
-            </div>
-          )}
-          <div className="text-right">
+      <div className="space-y-3 border-b border-border bg-subtle/50 px-5 py-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h2 className="text-base font-semibold text-ink">
+              {showMasterActions
+                ? `Master Cost Center & Ringkasan Anggaran (Tahun ${rollupYear})`
+                : `Ringkasan Anggaran Perusahaan & Per Unit (Tahun ${rollupYear})`}
+            </h2>
+            <p className="text-xs text-ink-secondary">
+              Total anggaran tiap Unit otomatis dihitung dari anggaran sendiri ditambah seluruh Sub-unit &amp; Sub sub-unit di bawahnya.
+            </p>
+          </div>
+          <div className="ml-auto shrink-0 text-right">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
               Total Anggaran Perusahaan ({companyRollup.unitCount} Unit)
             </p>
@@ -1027,6 +989,44 @@ export function BudgetingConsole() {
             </p>
           </div>
         </div>
+        {showMasterActions && (
+          <div className="flex flex-wrap items-center gap-2">
+            {expandableMasterIds.length > 0 && (
+              <button
+                type="button"
+                onClick={toggleAllMasterFolders}
+                className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
+              >
+                {allMasterExpanded ? (
+                  <CaretDown size={13} weight="bold" aria-hidden="true" />
+                ) : (
+                  <CaretRight size={13} weight="bold" aria-hidden="true" />
+                )}
+                <span>{allMasterExpanded ? "Tutup Semua" : "Buka Semua"}</span>
+              </button>
+            )}
+            {isFinanceTeam && (
+              <>
+                <button
+                  type="button"
+                  onClick={openImportCostCenterModal}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-brand bg-brand-subtle px-3 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg"
+                >
+                  <UploadSimple size={14} weight="bold" aria-hidden="true" />
+                  <span>Import Cost Center</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={openAddCostCenterModal}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-brand px-3 text-xs font-semibold text-brand-fg hover:bg-brand-hover"
+                >
+                  <Plus size={14} weight="bold" aria-hidden="true" />
+                  <span>Tambah Cost Center</span>
+                </button>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="calpadia-stagger grid grid-cols-2 gap-3 border-b border-border bg-panel px-5 py-3.5 text-xs sm:grid-cols-4">
