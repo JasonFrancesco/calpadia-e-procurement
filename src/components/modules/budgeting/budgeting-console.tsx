@@ -832,7 +832,7 @@ export function BudgetingConsole() {
         return;
       }
       setManualModalOpen(false);
-      setTab("cost-centers");
+      setTab("imports");
       setNotice({
         type: "ok",
         text: json.message ?? "Input anggaran manual dikirim ke List Approval Finance Head.",
@@ -973,7 +973,7 @@ export function BudgetingConsole() {
       setImpPreview(null);
       setImpFile(null);
       setImpModalOpen(false);
-      setTab("cost-centers");
+      setTab("imports");
       setNotice({
         type: "ok",
         text: json.message ?? "Import anggaran dikirim untuk approval Finance Head.",
@@ -999,6 +999,7 @@ export function BudgetingConsole() {
     ...(canViewFinanceTabs && !isRequestor
       ? [
           { id: "cost-centers" as const, label: `Master Cost Center (${data.costCenters.length})` },
+          { id: "imports" as const, label: "Import Data Anggaran" },
           ...(canViewHoldTab
             ? [{ id: "holds" as const, label: `Daftar Budget Hold (${data.budgetPlans.length})` }]
             : []),
@@ -1010,6 +1011,7 @@ export function BudgetingConsole() {
                   id: "cost-centers" as const,
                   label: `Master Cost Center (${data.costCenters.length})`,
                 },
+                { id: "imports" as const, label: "Import Data Anggaran" },
               ]
             : []),
           ...(isRequestor
@@ -1142,6 +1144,23 @@ export function BudgetingConsole() {
             )}
             {isFinanceTeam && (
               <>
+                <button
+                  type="button"
+                  disabled={
+                    data.budgetAllocations.filter((a) => a.fiscalYear === rollupYear).length === 0 ||
+                    activeCostCenterCount === 0
+                  }
+                  title={
+                    data.budgetAllocations.filter((a) => a.fiscalYear === rollupYear).length > 0
+                      ? "Pindahkan Sisa Tersedia dari Cost Center sumber ke Cost Center tujuan (Total Perusahaan tetap)"
+                      : "Belum ada anggaran aktif yang bisa direalokasikan"
+                  }
+                  onClick={openReallocModal}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <ArrowsLeftRight size={14} weight="bold" aria-hidden="true" />
+                  <span>Realokasi Anggaran</span>
+                </button>
                 <button
                   type="button"
                   onClick={openImportCostCenterModal}
@@ -2156,12 +2175,163 @@ export function BudgetingConsole() {
         </section>
       )}
 
-      {/* TAB MASTER COST CENTER & DATA ANGGARAN (BAGIAN A, A2, B, C, C2, C3) */}
+      {/* TAB 3: MASTER COST CENTER & REALOKASI ANGGARAN (BAGIAN A, A2, B, C3) */}
       {activeTab === "cost-centers" && (
         <div className="space-y-6">
           {companyRollupSection}
 
-          {/* DATA ANGGARAN PER COST CENTER (Dipindahkan dari tab Import Data Anggaran ke Master Cost Center) */}
+          {/* Riwayat Realokasi / Transfer Anggaran */}
+          {(data.budgetReallocations ?? []).length > 0 && (
+            <section className="rounded-[6px] border border-border bg-panel">
+              <div className="border-b border-border px-5 py-3.5">
+                <h2 className="text-sm font-semibold text-ink">
+                  Riwayat Realokasi / Transfer Anggaran (Total Perusahaan Tetap)
+                </h2>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[680px] border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                      <th className="px-4 py-2.5">Kode</th>
+                      <th className="px-4 py-2.5">Cost Center Sumber</th>
+                      <th className="px-4 py-2.5">Tujuan Penerima</th>
+                      <th className="px-4 py-2.5 text-right">Nominal Transfer</th>
+                      <th className="px-4 py-2.5">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {(data.budgetReallocations ?? []).map((r) => (
+                      <tr key={r.id}>
+                        <td className="px-4 py-3 font-mono font-semibold text-brand whitespace-nowrap">
+                          {r.reallocationCode}
+                        </td>
+                        <td className="px-4 py-3 text-ink-secondary">
+                          {r.sources.map((s, idx) => (
+                            <div key={`${s.sourceAllocationId}-${idx}`}>
+                              <span className="font-mono font-semibold text-ink">{s.sourceCostCenterCode}</span>{" "}
+                              ({s.sourceCostCenterName}):{" "}
+                              <span className="font-mono text-danger">-{formatIDR(s.amount)}</span>
+                            </div>
+                          ))}
+                        </td>
+                        <td className="px-4 py-3 text-ink">
+                          <span className="font-mono font-semibold text-brand">{r.targetCostCenterCode}</span>{" "}
+                          — {r.targetBudgetName} ({r.targetBudgetType} · {r.targetQuarter})
+                          {r.decisionNotes && r.status === "REJECTED" && (
+                            <p className="mt-0.5 text-danger">Alasan reject: {r.decisionNotes}</p>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono font-semibold text-ink tabular-nums-strict whitespace-nowrap">
+                          {formatIDR(r.totalAmount)}
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          <span
+                            className={
+                              r.status === "APPROVED"
+                                ? "inline-flex rounded-[4px] bg-success-bg px-2 py-0.5 text-xs font-semibold text-success"
+                                : r.status === "REJECTED"
+                                  ? "inline-flex rounded-[4px] bg-danger-bg px-2 py-0.5 text-xs font-semibold text-danger"
+                                  : "inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 text-xs font-semibold text-warning"
+                            }
+                          >
+                            {r.status === "APPROVED"
+                              ? "Disetujui"
+                              : r.status === "REJECTED"
+                                ? "Ditolak"
+                                : "Menunggu Approval"}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          {/* Riwayat Batch Pengajuan Cost Center */}
+          {data.costCenterBatches.length > 0 && (
+            <section className="rounded-[6px] border border-border bg-panel">
+              <div className="border-b border-border px-5 py-3.5">
+                <h2 className="text-sm font-semibold text-ink">
+                  Riwayat Batch Pengajuan Cost Center (Approval Finance Head)
+                </h2>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                      <th className="px-4 py-2.5">Batch</th>
+                      <th className="px-4 py-2.5">Jenis Pengajuan</th>
+                      <th className="px-4 py-2.5">Ringkasan</th>
+                      <th className="px-4 py-2.5">Status</th>
+                      {isSuperAdmin && <th className="px-4 py-2.5 text-right">Aksi</th>}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {data.costCenterBatches.map((b) => (
+                      <tr key={b.id}>
+                        <td className="px-4 py-2.5 font-mono font-semibold text-brand whitespace-nowrap">
+                          {b.batchCode}
+                        </td>
+                        <td className="px-4 py-2.5 text-ink">
+                          {b.batchType === "IMPORT_NEW"
+                            ? `Import CSV/Excel (${b.sourceFileName ?? "-"})`
+                            : b.batchType === "FORM_NEW"
+                              ? "Tambah CC via Form"
+                              : "Edit CC & Turunan"}
+                        </td>
+                        <td className="px-4 py-2.5 text-ink-secondary">
+                          {b.editProposal
+                            ? `${b.editProposal.previousFullName} → ${b.editProposal.proposedFullName} (${b.editProposal.proposedIsActive ? "Aktif" : "Nonaktif"})${b.createdCostCenterIds.length > 0 ? ` + ${b.createdCostCenterIds.length} CC baru` : ""}`
+                            : `${b.createdCostCenterIds.length} Cost Center baru`}
+                          {b.decisionNotes && b.status === "REJECTED" && (
+                            <p className="mt-0.5 text-danger">Alasan reject: {b.decisionNotes}</p>
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5 whitespace-nowrap">
+                          <span
+                            className={
+                              b.status === "APPROVED"
+                                ? "inline-flex rounded-[4px] bg-success-bg px-2 py-0.5 font-semibold text-success"
+                                : b.status === "REJECTED"
+                                  ? "inline-flex rounded-[4px] bg-danger-bg px-2 py-0.5 font-semibold text-danger"
+                                  : "inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 font-semibold text-warning"
+                            }
+                          >
+                            {b.status === "PENDING_APPROVAL"
+                              ? "Menunggu Approval"
+                              : b.status === "APPROVED"
+                                ? "Aktif (Disetujui)"
+                                : "Rejected"}
+                          </span>
+                        </td>
+                        {isSuperAdmin && (
+                          <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleAdminDelete("COST_CENTER_BATCH", b.id, `Batch ${b.batchCode}`)
+                              }
+                              className="text-xs font-semibold text-danger hover:underline"
+                            >
+                              Hapus
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+
+      {/* TAB 4: IMPORT DATA ANGGARAN (Tabel Data Anggaran berdasarkan Cost Center mengikuti kolom Template Excel + Detail) */}
+      {activeTab === "imports" && (
+        <div className="space-y-6">
           {(() => {
             const availableYears = Array.from(
               new Set([impYear, new Date().getFullYear(), ...data.budgetAllocations.map((a) => a.fiscalYear)]),
@@ -2208,20 +2378,6 @@ export function BudgetingConsole() {
                     </div>
                     {isFinanceTeam && (
                       <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={yearAllocs.length === 0 || activeCostCenterCount === 0}
-                          title={
-                            yearAllocs.length > 0
-                              ? "Pindahkan Sisa Tersedia dari Unit/CC lain ke Unit/CC baru (Total Perusahaan tetap)"
-                              : "Belum ada pos anggaran aktif yang bisa direalokasikan"
-                          }
-                          onClick={openReallocModal}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          <ArrowsLeftRight size={14} weight="bold" aria-hidden="true" />
-                          <span>Realokasi Anggaran</span>
-                        </button>
                         <button
                           type="button"
                           disabled={activeCostCenterCount === 0}
@@ -2383,74 +2539,6 @@ export function BudgetingConsole() {
             );
           })()}
 
-          {(data.budgetReallocations ?? []).length > 0 && (
-            <section className="rounded-[6px] border border-border bg-panel">
-              <div className="border-b border-border px-5 py-3.5">
-                <h2 className="text-sm font-semibold text-ink">
-                  Riwayat Realokasi / Transfer Anggaran (Total Perusahaan Tetap)
-                </h2>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[680px] border-collapse text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
-                      <th className="px-4 py-2.5">Kode</th>
-                      <th className="px-4 py-2.5">Sumber Pemotongan</th>
-                      <th className="px-4 py-2.5">Tujuan Penerima</th>
-                      <th className="px-4 py-2.5 text-right">Nominal Transfer</th>
-                      <th className="px-4 py-2.5">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {(data.budgetReallocations ?? []).map((r) => (
-                      <tr key={r.id}>
-                        <td className="px-4 py-3 font-mono font-semibold text-brand whitespace-nowrap">
-                          {r.reallocationCode}
-                        </td>
-                        <td className="px-4 py-3 text-ink-secondary">
-                          {r.sources.map((s, idx) => (
-                            <div key={`${s.sourceAllocationId}-${idx}`}>
-                              <span className="font-mono font-semibold text-ink">{s.sourceCostCenterCode}</span>{" "}
-                              ({s.sourceBudgetName}):{" "}
-                              <span className="font-mono text-danger">-{formatIDR(s.amount)}</span>
-                            </div>
-                          ))}
-                        </td>
-                        <td className="px-4 py-3 text-ink">
-                          <span className="font-mono font-semibold text-brand">{r.targetCostCenterCode}</span>{" "}
-                          — {r.targetBudgetName} ({r.targetBudgetType} · {r.targetQuarter})
-                          {r.decisionNotes && r.status === "REJECTED" && (
-                            <p className="mt-0.5 text-danger">Alasan reject: {r.decisionNotes}</p>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono font-semibold text-ink tabular-nums-strict whitespace-nowrap">
-                          {formatIDR(r.totalAmount)}
-                        </td>
-                        <td className="px-4 py-3 whitespace-nowrap">
-                          <span
-                            className={
-                              r.status === "APPROVED"
-                                ? "inline-flex rounded-[4px] bg-success-bg px-2 py-0.5 text-xs font-semibold text-success"
-                                : r.status === "REJECTED"
-                                  ? "inline-flex rounded-[4px] bg-danger-bg px-2 py-0.5 text-xs font-semibold text-danger"
-                                  : "inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 text-xs font-semibold text-warning"
-                            }
-                          >
-                            {r.status === "APPROVED"
-                              ? "Disetujui"
-                              : r.status === "REJECTED"
-                                ? "Ditolak"
-                                : "Menunggu Approval"}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          )}
-
           <section className="rounded-[6px] border border-border bg-panel">
             <div className="border-b border-border px-5 py-3.5">
               <h2 className="text-sm font-semibold text-ink">Riwayat Batch Import Anggaran</h2>
@@ -2523,84 +2611,6 @@ export function BudgetingConsole() {
               </table>
             </div>
           </section>
-
-          {/* Riwayat Batch Pengajuan Cost Center */}
-          {data.costCenterBatches.length > 0 && (
-            <section className="rounded-[6px] border border-border bg-panel">
-              <div className="border-b border-border px-5 py-3.5">
-                <h2 className="text-sm font-semibold text-ink">
-                  Riwayat Batch Pengajuan Cost Center (Approval Finance Head)
-                </h2>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[640px] border-collapse text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
-                      <th className="px-4 py-2.5">Batch</th>
-                      <th className="px-4 py-2.5">Jenis Pengajuan</th>
-                      <th className="px-4 py-2.5">Ringkasan</th>
-                      <th className="px-4 py-2.5">Status</th>
-                      {isSuperAdmin && <th className="px-4 py-2.5 text-right">Aksi</th>}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {data.costCenterBatches.map((b) => (
-                      <tr key={b.id}>
-                        <td className="px-4 py-2.5 font-mono font-semibold text-brand whitespace-nowrap">
-                          {b.batchCode}
-                        </td>
-                        <td className="px-4 py-2.5 text-ink">
-                          {b.batchType === "IMPORT_NEW"
-                            ? `Import CSV/Excel (${b.sourceFileName ?? "-"})`
-                            : b.batchType === "FORM_NEW"
-                              ? "Tambah CC via Form"
-                              : "Edit CC & Turunan"}
-                        </td>
-                        <td className="px-4 py-2.5 text-ink-secondary">
-                          {b.editProposal
-                            ? `${b.editProposal.previousFullName} → ${b.editProposal.proposedFullName} (${b.editProposal.proposedIsActive ? "Aktif" : "Nonaktif"})${b.createdCostCenterIds.length > 0 ? ` + ${b.createdCostCenterIds.length} CC baru` : ""}`
-                            : `${b.createdCostCenterIds.length} Cost Center baru`}
-                          {b.decisionNotes && b.status === "REJECTED" && (
-                            <p className="mt-0.5 text-danger">Alasan reject: {b.decisionNotes}</p>
-                          )}
-                        </td>
-                        <td className="px-4 py-2.5 whitespace-nowrap">
-                          <span
-                            className={
-                              b.status === "APPROVED"
-                                ? "inline-flex rounded-[4px] bg-success-bg px-2 py-0.5 font-semibold text-success"
-                                : b.status === "REJECTED"
-                                  ? "inline-flex rounded-[4px] bg-danger-bg px-2 py-0.5 font-semibold text-danger"
-                                  : "inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 font-semibold text-warning"
-                            }
-                          >
-                            {b.status === "PENDING_APPROVAL"
-                              ? "Menunggu Approval"
-                              : b.status === "APPROVED"
-                                ? "Aktif (Disetujui)"
-                                : "Rejected"}
-                          </span>
-                        </td>
-                        {isSuperAdmin && (
-                          <td className="px-4 py-2.5 text-right whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void handleAdminDelete("COST_CENTER_BATCH", b.id, `Batch ${b.batchCode}`)
-                              }
-                              className="text-xs font-semibold text-danger hover:underline"
-                            >
-                              Hapus
-                            </button>
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          )}
         </div>
       )}
 

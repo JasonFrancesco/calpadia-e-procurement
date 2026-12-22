@@ -134,7 +134,7 @@
         <mxCell id="62" parent="53" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="END (lanjut ke Bagian Approval)" vertex="1">
           <mxGeometry height="66" width="260" x="45" y="953" as="geometry" />
         </mxCell>
-        <mxCell id="72" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#E8E8E8;strokeColor=#000000;fontStyle=1;fontSize=12;fontColor=#000000;align=left;spacingLeft=10;" value="BAGIAN C | IMPORT DATA ANGGARAN TERPUSAT (Tim Finance, tab Master Cost Center, 1x untuk seluruh CC Aktif, perlu approval Finance Head)" vertex="1">
+        <mxCell id="72" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#E8E8E8;strokeColor=#000000;fontStyle=1;fontSize=12;fontColor=#000000;align=left;spacingLeft=10;" value="BAGIAN C | IMPORT DATA ANGGARAN TERPUSAT (Tim Finance, tab Import Data Anggaran, 1x untuk seluruh CC Aktif, perlu approval Finance Head)" vertex="1">
           <mxGeometry height="28" width="1480" x="40" y="3329" as="geometry" />
         </mxCell>
         <mxCell id="73" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="User (Requestor)" vertex="1">
@@ -152,7 +152,7 @@
         <mxCell id="77" parent="75" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="START: Tim Finance sudah login" vertex="1">
           <mxGeometry height="66" width="240" x="10" y="52" as="geometry" />
         </mxCell>
-        <mxCell id="78" parent="75" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="19. Buka menu Repository Budgeting (tab Master Cost Center), klik “Import Data Anggaran” pada panel Data Anggaran per Cost Center → sistem menampilkan modal import &amp; link unduh template (Excel/CSV) yang sudah auto-generate Kode CC &amp; Nama Unit seluruh CC berstatus “Aktif”" vertex="1">
+        <mxCell id="78" parent="75" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="19. Buka menu Repository Budgeting (tab Import Data Anggaran), klik “Import Data Anggaran” → sistem menampilkan modal import &amp; link unduh template (Excel/CSV) yang sudah auto-generate Kode CC &amp; Nama Unit seluruh CC berstatus “Aktif”" vertex="1">
           <mxGeometry height="146" width="220" x="20" y="154" as="geometry" />
         </mxCell>
         <mxCell id="79" parent="75" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="20. Pilih Tahun Anggaran dan file template yang sudah diisi (kolom: Kode CC, Nama Unit, Tipe Anggaran CapEx/OpEx, Nama Anggaran, Kuartal Q1–Q4, Nominal), lalu klik “Upload / Preview”" vertex="1">
@@ -176,7 +176,7 @@
         <mxCell id="85" parent="76" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="END (lanjut ke Bagian Approval)" vertex="1">
           <mxGeometry height="66" width="260" x="45" y="986" as="geometry" />
         </mxCell>
-        <mxCell id="95" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#E8E8E8;strokeColor=#000000;fontStyle=1;fontSize=12;fontColor=#000000;align=left;spacingLeft=10;" value="BAGIAN C2 | INPUT ANGGARAN MANUAL VIA FORM (Tim Finance, tab Master Cost Center, perlu approval Finance Head)" vertex="1">
+        <mxCell id="95" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#E8E8E8;strokeColor=#000000;fontStyle=1;fontSize=12;fontColor=#000000;align=left;spacingLeft=10;" value="BAGIAN C2 | INPUT ANGGARAN MANUAL VIA FORM (Tim Finance, tab Import Data Anggaran, perlu approval Finance Head)" vertex="1">
           <mxGeometry height="28" width="1480" x="40" y="4452" as="geometry" />
         </mxCell>
         <mxCell id="96" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="User (Requestor)" vertex="1">
@@ -194,7 +194,7 @@
         <mxCell id="100" parent="98" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="START: Tim Finance sudah login" vertex="1">
           <mxGeometry height="66" width="240" x="10" y="52" as="geometry" />
         </mxCell>
-        <mxCell id="101" parent="98" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="25. Buka menu Repository Budgeting (tab Master Cost Center), klik “Input Anggaran Manual” → sistem menampilkan form multi-baris (Tahun Anggaran, Cost Center Aktif, Tipe CapEx/OpEx, Nama Anggaran, Kuartal Q1–Q4, Nominal)" vertex="1">
+        <mxCell id="101" parent="98" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="25. Buka menu Repository Budgeting (tab Import Data Anggaran), klik “Input Anggaran Manual” → sistem menampilkan form multi-baris (Tahun Anggaran, Cost Center Aktif, Tipe CapEx/OpEx, Nama Anggaran, Kuartal Q1–Q4, Nominal)" vertex="1">
           <mxGeometry height="128" width="220" x="20" y="154" as="geometry" />
         </mxCell>
         <mxCell id="102" parent="98" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="26. Pilih Tahun Anggaran, isi 1 atau beberapa baris pos anggaran (klik “+ Tambah Baris” bila perlu), lalu klik “Submit untuk Approval”" vertex="1">
