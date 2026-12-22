@@ -555,7 +555,7 @@ export function computeBudgetRollupSummary(params: {
       if (a.budgetType === "CAPEX") {
         ownCapexAlloc += a.allocatedAmount;
         ownCapexRem += rem;
-      } else {
+      } else if (a.budgetType === "OPEX") {
         ownOpexAlloc += a.allocatedAmount;
         ownOpexRem += rem;
       }
@@ -636,6 +636,13 @@ export function computeBudgetRollupSummary(params: {
 export function isAdhocBudgetName(budgetName?: string | null): boolean {
   if (!budgetName) return false;
   return /\bad[\s-]*hoc\b/i.test(budgetName.trim());
+}
+
+export function isAdhocAllocation(alloc: {
+  budgetType?: string | null;
+  budgetName?: string | null;
+}): boolean {
+  return alloc.budgetType === "ADHOC" || isAdhocBudgetName(alloc.budgetName);
 }
 
 export interface AdhocUsageEvaluation {

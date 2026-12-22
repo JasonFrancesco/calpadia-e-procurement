@@ -398,6 +398,13 @@ export async function POST(
           a: (typeof data.budgetAllocations)[number],
           item: (typeof batch.items)[number],
         ) => {
+          if (item.budgetType === "ADHOC") {
+            return (
+              a.costCenterId === item.costCenterId &&
+              a.fiscalYear === batch.fiscalYear &&
+              a.budgetType === "ADHOC"
+            );
+          }
           const bName = (item.budgetName ?? item.itemName ?? `Anggaran ${item.budgetType}`).toLowerCase();
           const bQuarter = item.implementationQuarter ?? "Q1";
           return (
@@ -419,15 +426,16 @@ export async function POST(
               status: 400 as const,
               body: {
                 ok: false,
-                error: `Alokasi baru untuk ${item.costCenterCode} - ${item.budgetName ?? item.itemName} (${item.budgetType} ${item.implementationQuarter ?? "Q1"}) lebih kecil dari dana yang sudah terpakai/di-hold.`,
+                error: `Alokasi baru untuk ${item.costCenterCode} - ${item.budgetType === "ADHOC" ? "Ad-hoc" : (item.budgetName ?? item.itemName)} lebih kecil dari dana yang sudah terpakai/di-hold.`,
               },
             };
           }
         }
 
         for (const item of batch.items) {
-          const bName = item.budgetName ?? item.itemName ?? `Anggaran ${item.budgetType}`;
-          const bQuarter = item.implementationQuarter ?? "Q1";
+          const isAdhocItem = item.budgetType === "ADHOC";
+          const bName = isAdhocItem ? "" : (item.budgetName ?? item.itemName ?? `Anggaran ${item.budgetType}`);
+          const bQuarter = isAdhocItem ? null : (item.implementationQuarter ?? "Q1");
           let alloc = data.budgetAllocations.find((a) => matchAlloc(a, item));
           if (alloc) {
             alloc.annualAmount = item.annualBudget;
@@ -460,7 +468,9 @@ export async function POST(
             movementType: "ALLOCATE",
             amountDelta: item.allocatedBudget,
             balanceAfter: remaining,
-            notes: `Aktivasi Anggaran [${bName} · ${bQuarter} ${batch.fiscalYear}] (${batch.fileName})`,
+            notes: isAdhocItem
+              ? `Aktivasi Anggaran Ad-hoc [${batch.fiscalYear}] (${batch.fileName})`
+              : `Aktivasi Anggaran [${bName} · ${bQuarter} ${batch.fiscalYear}] (${batch.fileName})`,
             actorUsername: session.username,
             createdAt: now,
           });

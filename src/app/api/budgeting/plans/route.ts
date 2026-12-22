@@ -89,11 +89,15 @@ export async function POST(request: Request) {
       (a) =>
         a.costCenterId === cc.id &&
         a.fiscalYear === resolvedYear &&
-        a.budgetType === input.budgetType,
+        (a.budgetType === input.budgetType || a.budgetType === "ADHOC"),
     );
 
-    const regularAllocs = ccAllocs.filter((a) => !isAdhocBudgetName(a.budgetName));
-    const adhocAllocs = ccAllocs.filter((a) => isAdhocBudgetName(a.budgetName));
+    const regularAllocs = ccAllocs.filter(
+      (a) => a.budgetType === input.budgetType && !isAdhocBudgetName(a.budgetName),
+    );
+    const adhocAllocs = ccAllocs.filter(
+      (a) => a.budgetType === "ADHOC" || isAdhocBudgetName(a.budgetName),
+    );
     const adhocAlloc = adhocAllocs.sort(
       (a, b) => computeRemainingBudget(b) - computeRemainingBudget(a),
     )[0];

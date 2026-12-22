@@ -22,6 +22,7 @@ import { AnimatedIDR } from "@/components/ui/animated-number";
 import {
   computeBudgetRollupSummary,
   evaluateBudgetUsageWithAdhoc,
+  isAdhocAllocation,
   isAdhocBudgetName,
   isEligibleReallocationSource,
   type BudgetRollupNode,
@@ -74,8 +75,8 @@ interface BudgetAllocation {
   costCenterId: string;
   fiscalYear: number;
   budgetName: string;
-  budgetType: "CAPEX" | "OPEX";
-  implementationQuarter: "Q1" | "Q2" | "Q3" | "Q4";
+  budgetType: "CAPEX" | "OPEX" | "ADHOC";
+  implementationQuarter: "Q1" | "Q2" | "Q3" | "Q4" | null;
   annualAmount: number;
   allocatedAmount: number;
   realizedAmount: number;
@@ -113,8 +114,8 @@ interface BudgetBatch {
     costCenterCode: string;
     costCenterName: string;
     budgetName?: string;
-    budgetType: "CAPEX" | "OPEX";
-    implementationQuarter?: "Q1" | "Q2" | "Q3" | "Q4";
+    budgetType: "CAPEX" | "OPEX" | "ADHOC";
+    implementationQuarter?: "Q1" | "Q2" | "Q3" | "Q4" | null;
     itemName?: string;
     annualBudget: number;
     allocatedBudget: number;
@@ -426,7 +427,7 @@ export function BudgetingConsole() {
   const [impRowErrors, setImpRowErrors] = useState<ImportRowError[]>([]);
   const [impFormError, setImpFormError] = useState<string | null>(null);
   const [impSubmitting, setImpSubmitting] = useState(false);
-  const [impTypeFilter, setImpTypeFilter] = useState<"ALL" | "CAPEX" | "OPEX">("ALL");
+  const [impTypeFilter, setImpTypeFilter] = useState<"ALL" | "CAPEX" | "OPEX" | "ADHOC">("ALL");
   const [budgetDetailTarget, setBudgetDetailTarget] = useState<BudgetAllocation | null>(null);
   const [resettingDemo, setResettingDemo] = useState(false);
 
@@ -445,6 +446,14 @@ export function BudgetingConsole() {
   >([]);
   const [manualError, setManualError] = useState<string | null>(null);
   const [manualSubmitting, setManualSubmitting] = useState(false);
+
+  // Bagian C4: Anggaran Ad-hoc (1 Cost Center = 1 Ad-hoc, tanpa Tipe Anggaran, Kuartal & Nama Anggaran)
+  const [adhocModalOpen, setAdhocModalOpen] = useState(false);
+  const [adhocYear, setAdhocYear] = useState(new Date().getFullYear());
+  const [adhocCcId, setAdhocCcId] = useState("");
+  const [adhocAmount, setAdhocAmount] = useState("");
+  const [adhocError, setAdhocError] = useState<string | null>(null);
+  const [adhocSubmitting, setAdhocSubmitting] = useState(false);
 
   // Bagian C3: Realokasi / Transfer Anggaran (Zero-Sum: Total Perusahaan Tetap)
   const [reallocModalOpen, setReallocModalOpen] = useState(false);
@@ -515,6 +524,7 @@ export function BudgetingConsole() {
         setImportCcModalOpen(false);
         setImpModalOpen(false);
         setManualModalOpen(false);
+        setAdhocModalOpen(false);
         setReallocModalOpen(false);
         setBudgetDetailTarget(null);
       }
@@ -588,10 +598,19 @@ export function BudgetingConsole() {
   const capexAllocs = data.budgetAllocations.filter(
     (a) => a.costCenterId === selectedCcId && a.fiscalYear === selectedYear && a.budgetType === "CAPEX",
   );
+  const universalAdhocAllocs = data.budgetAllocations.filter(
+    (a) => a.costCenterId === selectedCcId && a.fiscalYear === selectedYear && a.budgetType === "ADHOC",
+  );
   const opexRegularAllocs = opexAllocs.filter((a) => !isAdhocBudgetName(a.budgetName));
-  const opexAdhocAllocs = opexAllocs.filter((a) => isAdhocBudgetName(a.budgetName));
+  const opexAdhocAllocs = [
+    ...universalAdhocAllocs,
+    ...opexAllocs.filter((a) => isAdhocBudgetName(a.budgetName)),
+  ];
   const capexRegularAllocs = capexAllocs.filter((a) => !isAdhocBudgetName(a.budgetName));
-  const capexAdhocAllocs = capexAllocs.filter((a) => isAdhocBudgetName(a.budgetName));
+  const capexAdhocAllocs = [
+    ...universalAdhocAllocs,
+    ...capexAllocs.filter((a) => isAdhocBudgetName(a.budgetName)),
+  ];
 
   const sumRem = (list: BudgetAllocation[]) =>
     list.reduce((s, a) => s + (a.allocatedAmount - a.realizedAmount - a.heldAmount), 0);
@@ -953,6 +972,64 @@ export function BudgetingConsole() {
       setManualError("Gangguan jaringan saat mengirim input anggaran manual.");
     } finally {
       setManualSubmitting(false);
+    }
+  };
+
+  const openAdhocModal = () => {
+    const yr = impYear;
+    const ccWithAdhoc = new Set(
+      data.budgetAllocations
+        .filter((a) => a.fiscalYear === yr && isAdhocAllocation(a))
+        .map((a) => a.costCenterId),
+    );
+    const availableCcs = usableCostCenters.filter((c) => !ccWithAdhoc.has(c.id));
+    setAdhocYear(yr);
+    setAdhocCcId(availableCcs[0]?.id ?? "");
+    setAdhocAmount("");
+    setAdhocError(null);
+    setAdhocModalOpen(true);
+  };
+
+  const handleAdhocSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setAdhocError(null);
+    setNotice(null);
+    if (!adhocCcId) {
+      setAdhocError("Pilih Cost Center terlebih dahulu.");
+      return;
+    }
+    const amt = Number(adhocAmount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      setAdhocError("Nominal Anggaran Ad-hoc wajib lebih dari 0.");
+      return;
+    }
+    setAdhocSubmitting(true);
+    try {
+      const res = await fetch("/api/budgeting/adhoc", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fiscalYear: adhocYear,
+          costCenterId: adhocCcId,
+          amount: amt,
+        }),
+      });
+      const json = (await res.json()) as { ok: boolean; error?: string; message?: string };
+      if (!json.ok) {
+        setAdhocError(json.error ?? "Gagal mengirim pengajuan Anggaran Ad-hoc.");
+        return;
+      }
+      setAdhocModalOpen(false);
+      setTab("imports");
+      setNotice({
+        type: "ok",
+        text: json.message ?? "Pengajuan Anggaran Ad-hoc dikirim ke List Approval Finance Head.",
+      });
+      await loadOverview();
+    } catch {
+      setAdhocError("Gangguan jaringan saat mengirim pengajuan Anggaran Ad-hoc.");
+    } finally {
+      setAdhocSubmitting(false);
     }
   };
 
@@ -2472,10 +2549,13 @@ export function BudgetingConsole() {
             const yearAllocs = data.budgetAllocations.filter((a) => a.fiscalYear === impYear);
             const capexCount = yearAllocs.filter((a) => a.budgetType === "CAPEX").length;
             const opexCount = yearAllocs.filter((a) => a.budgetType === "OPEX").length;
+            const adhocCount = yearAllocs.filter((a) => isAdhocAllocation(a)).length;
             const filteredAllocs =
               impTypeFilter === "ALL"
                 ? yearAllocs
-                : yearAllocs.filter((a) => a.budgetType === impTypeFilter);
+                : impTypeFilter === "ADHOC"
+                  ? yearAllocs.filter((a) => isAdhocAllocation(a))
+                  : yearAllocs.filter((a) => a.budgetType === impTypeFilter);
 
             return (
               <section className="surface-card overflow-hidden">
@@ -2504,6 +2584,20 @@ export function BudgetingConsole() {
                         >
                           <UploadSimple size={14} weight="bold" aria-hidden="true" />
                           <span>Import Data Anggaran</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={activeCostCenterCount === 0}
+                          title={
+                            activeCostCenterCount > 0
+                              ? "Tambah Anggaran Ad-hoc (1 Cost Center = 1 Ad-hoc)"
+                              : "Minimal harus ada 1 Cost Center berstatus Aktif"
+                          }
+                          onClick={openAdhocModal}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-warning/50 bg-warning-bg px-3 text-xs font-semibold text-warning hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <Plus size={14} weight="bold" aria-hidden="true" />
+                          <span>Anggaran Ad-hoc</span>
                         </button>
                         <button
                           type="button"
@@ -2571,6 +2665,17 @@ export function BudgetingConsole() {
                     >
                       OpEx ({opexCount})
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setImpTypeFilter("ADHOC")}
+                      className={`h-7 rounded-[5px] border px-2.5 font-semibold ${
+                        impTypeFilter === "ADHOC"
+                          ? "border-warning bg-warning-bg text-warning"
+                          : "border-border bg-panel text-ink-secondary hover:bg-subtle"
+                      }`}
+                    >
+                      Ad-hoc ({adhocCount})
+                    </button>
                   </div>
                 </div>
                 <div className="overflow-x-auto">
@@ -2598,8 +2703,10 @@ export function BudgetingConsole() {
                           const cc = ccMap.get(alloc.costCenterId);
                           const remaining =
                             alloc.allocatedAmount - alloc.realizedAmount - alloc.heldAmount;
-                          const namaAnggaranSummary =
-                            alloc.budgetName || `Anggaran ${alloc.budgetType} ${alloc.fiscalYear}`;
+                          const isPureAdhoc = alloc.budgetType === "ADHOC";
+                          const namaAnggaranSummary = isPureAdhoc
+                            ? "—"
+                            : alloc.budgetName || `Anggaran ${alloc.budgetType} ${alloc.fiscalYear}`;
 
                           return (
                             <tr key={alloc.id} className="hover:bg-subtle/40">
@@ -2610,15 +2717,21 @@ export function BudgetingConsole() {
                                 {cc?.name ?? "-"}
                               </td>
                               <td className="px-4 py-2.5 whitespace-nowrap">
-                                <span className="inline-flex rounded-[4px] bg-brand-subtle px-2 py-0.5 font-mono font-semibold text-brand">
-                                  {alloc.budgetType}
-                                </span>
+                                {isPureAdhoc ? (
+                                  <span className="inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 font-mono font-semibold text-warning">
+                                    AD-HOC
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex rounded-[4px] bg-brand-subtle px-2 py-0.5 font-mono font-semibold text-brand">
+                                    {alloc.budgetType}
+                                  </span>
+                                )}
                               </td>
                               <td className="px-4 py-2.5 text-ink max-w-[240px] truncate" title={namaAnggaranSummary}>
                                 {namaAnggaranSummary}
                               </td>
                               <td className="px-4 py-2.5 font-mono font-semibold text-ink-secondary whitespace-nowrap">
-                                {alloc.implementationQuarter ?? "Q1"}
+                                {isPureAdhoc ? "—" : (alloc.implementationQuarter ?? "Q1")}
                               </td>
                               <td className="px-4 py-2.5 text-right whitespace-nowrap">
                                 <p
@@ -4312,6 +4425,125 @@ export function BudgetingConsole() {
           </div>
         </div>
       )}
+
+      {/* MODAL INPUT ANGGARAN AD-HOC (1 Cost Center = 1 Ad-hoc, tanpa Tipe, Kuartal & Nama Anggaran) */}
+      {adhocModalOpen && (() => {
+        const ccWithActiveAdhoc = new Set(
+          data.budgetAllocations
+            .filter((a) => a.fiscalYear === adhocYear && isAdhocAllocation(a))
+            .map((a) => a.costCenterId),
+        );
+        const ccWithPendingAdhoc = new Set(
+          data.budgetImportBatches
+            .filter((b) => b.status === "PENDING_APPROVAL" && b.fiscalYear === adhocYear)
+            .flatMap((b) => (b.items ?? []).filter((it) => isAdhocAllocation(it)).map((it) => it.costCenterId)),
+        );
+        const eligibleAdhocCcs = usableCostCenters.filter(
+          (c) => !ccWithActiveAdhoc.has(c.id) && !ccWithPendingAdhoc.has(c.id),
+        );
+        const adhocCcOptions: SearchableCcOption[] = eligibleAdhocCcs.map((cc) => ({
+          id: cc.id,
+          code: cc.code,
+          name: cc.name,
+          levelType: cc.levelType,
+        }));
+
+        return (
+          <div
+            className="calpadia-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Tambah Anggaran Ad-hoc"
+          >
+            <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-[8px] border border-border bg-panel p-6 shadow-xl">
+              <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
+                <div>
+                  <h2 className="text-base font-semibold text-ink">Anggaran Ad-hoc</h2>
+                  <p className="mt-0.5 text-xs text-ink-secondary">
+                    Setiap Cost Center hanya dapat memiliki 1 anggaran Ad-hoc per tahun fiskal (tanpa tipe anggaran, kuartal, maupun nama anggaran). Wajib approval Finance Head.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAdhocModalOpen(false)}
+                  aria-label="Tutup modal anggaran Ad-hoc"
+                  className="text-ink-muted hover:text-ink"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <form onSubmit={(e) => void handleAdhocSubmit(e)} className="mt-4 space-y-4">
+                {adhocError && (
+                  <div className="rounded-[6px] border border-danger/40 bg-danger-bg px-3.5 py-2.5 text-xs text-danger">
+                    {adhocError}
+                  </div>
+                )}
+
+                <div className="w-40">
+                  <label htmlFor="adhoc-year" className="field-label">
+                    Tahun Fiskal *
+                  </label>
+                  <input
+                    id="adhoc-year"
+                    type="number"
+                    min={2020}
+                    max={2100}
+                    required
+                    value={adhocYear}
+                    onChange={(e) => setAdhocYear(Number(e.target.value))}
+                    className="field-control-sm font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="field-label">Cost Center *</label>
+                  <SearchableCostCenterSelect
+                    value={adhocCcId}
+                    options={adhocCcOptions}
+                    onChange={(nextId) => setAdhocCcId(nextId)}
+                    placeholder="Pilih Cost Center yang belum memiliki Ad-hoc..."
+                    emptyMessage={`Semua Cost Center aktif sudah memiliki (atau sedang mengajukan) Ad-hoc untuk tahun ${adhocYear}.`}
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="adhoc-amount" className="field-label">
+                    Nominal Ad-hoc (Rp) *
+                  </label>
+                  <input
+                    id="adhoc-amount"
+                    type="number"
+                    min={1}
+                    required
+                    value={adhocAmount}
+                    onChange={(e) => setAdhocAmount(e.target.value)}
+                    placeholder="Contoh: 200000000"
+                    className="field-control-sm font-mono"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
+                  <button
+                    type="button"
+                    onClick={() => setAdhocModalOpen(false)}
+                    className="btn-secondary h-9 px-4 text-xs"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={adhocSubmitting || !adhocCcId || Number(adhocAmount) <= 0}
+                    className="btn-primary h-9 px-4 text-xs disabled:opacity-50"
+                  >
+                    {adhocSubmitting ? "Mengirim..." : "Submit Ad-hoc ke Finance Head"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* MODAL REALOKASI / TRANSFER ANGGARAN (ZERO-SUM: TOTAL PERUSAHAAN TETAP) */}
       {reallocModalOpen && (() => {

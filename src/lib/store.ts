@@ -274,8 +274,8 @@ export interface BudgetImportItemRecord {
   costCenterCode: string;
   costCenterName: string;
   budgetName: string;
-  budgetType: "CAPEX" | "OPEX";
-  implementationQuarter: "Q1" | "Q2" | "Q3" | "Q4";
+  budgetType: "CAPEX" | "OPEX" | "ADHOC";
+  implementationQuarter: "Q1" | "Q2" | "Q3" | "Q4" | null;
   itemName?: string;
   annualBudget: number;
   allocatedBudget: number;
@@ -304,8 +304,8 @@ export interface BudgetAllocationRecord {
   costCenterId: string;
   fiscalYear: number;
   budgetName: string;
-  budgetType: "CAPEX" | "OPEX";
-  implementationQuarter: "Q1" | "Q2" | "Q3" | "Q4";
+  budgetType: "CAPEX" | "OPEX" | "ADHOC";
+  implementationQuarter: "Q1" | "Q2" | "Q3" | "Q4" | null;
   annualAmount: number;
   allocatedAmount: number;
   realizedAmount: number;
@@ -350,7 +350,7 @@ export interface BudgetReallocationSourceItem {
   sourceCostCenterCode: string;
   sourceCostCenterName: string;
   sourceBudgetName: string;
-  sourceBudgetType: "CAPEX" | "OPEX";
+  sourceBudgetType: "CAPEX" | "OPEX" | "ADHOC";
   amount: number;
 }
 
@@ -382,7 +382,7 @@ export interface BudgetLedgerHistoryRecord {
   budgetAllocationId: string;
   budgetPlanId: string | null;
   costCenterCode: string;
-  budgetType: "CAPEX" | "OPEX";
+  budgetType: "CAPEX" | "OPEX" | "ADHOC";
   movementType:
     | "ALLOCATE"
     | "HOLD"
