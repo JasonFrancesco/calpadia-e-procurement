@@ -210,11 +210,121 @@ interface DraftSubUnit {
 
 type BudgetingTab = "monitoring" | "holds" | "cost-centers" | "imports";
 
-const LEVEL_BADGE: Record<CostCenterLevelType, string> = {
+  const LEVEL_BADGE: Record<CostCenterLevelType, string> = {
   UNIT: "Unit",
   SUB_UNIT: "Sub-unit",
   SUB_SUB_UNIT: "Sub sub-unit",
 };
+
+interface SearchableCcOption {
+  id: string;
+  code: string;
+  name: string;
+  levelType: CostCenterLevelType;
+  sublabel?: string;
+}
+
+function SearchableCostCenterSelect({
+  value,
+  options,
+  onChange,
+  placeholder = "Pilih Cost Center...",
+  emptyMessage = "Tidak ada Cost Center yang sesuai.",
+}: {
+  value: string;
+  options: SearchableCcOption[];
+  onChange: (id: string) => void;
+  placeholder?: string;
+  emptyMessage?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+
+  const selected = options.find((o) => o.id === value);
+  const q = query.trim().toLowerCase();
+  const filtered = q
+    ? options.filter(
+        (o) =>
+          o.code.toLowerCase().includes(q) ||
+          o.name.toLowerCase().includes(q) ||
+          (o.sublabel ?? "").toLowerCase().includes(q),
+      )
+    : options;
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        className="field-control-sm flex w-full items-center justify-between gap-2 text-left"
+      >
+        <span className="truncate">
+          {selected ? (
+            <>
+              <span className="font-mono font-semibold">{selected.code}</span> — {selected.name}
+              {selected.sublabel ? (
+                <span className="ml-1 text-ink-secondary">({selected.sublabel})</span>
+              ) : null}
+            </>
+          ) : (
+            <span className="text-ink-muted">{placeholder}</span>
+          )}
+        </span>
+        <CaretDown size={13} className="shrink-0 text-ink-secondary" aria-hidden="true" />
+      </button>
+
+      {open && (
+        <div className="absolute left-0 right-0 z-30 mt-1 overflow-hidden rounded-[6px] border border-border-strong bg-panel shadow-lg">
+          <div className="border-b border-border bg-subtle/60 p-2">
+            <input
+              type="text"
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Cari kode atau nama Cost Center..."
+              className="h-8 w-full rounded-[5px] border border-border-strong bg-panel px-2.5 text-xs text-ink focus:border-brand focus:outline-none"
+            />
+          </div>
+          <div className="max-h-52 overflow-y-auto divide-y divide-border/50">
+            {filtered.length === 0 ? (
+              <div className="px-3 py-3 text-center text-xs text-ink-muted">{emptyMessage}</div>
+            ) : (
+              filtered.map((opt) => {
+                const isSelected = opt.id === value;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      onChange(opt.id);
+                      setOpen(false);
+                      setQuery("");
+                    }}
+                    className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-subtle ${
+                      isSelected ? "bg-brand-subtle/60 font-semibold text-brand" : "text-ink"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate">
+                        <span className="font-mono font-semibold">{opt.code}</span> — {opt.name}
+                      </p>
+                      {opt.sublabel && (
+                        <p className="text-[11px] font-mono text-ink-secondary">{opt.sublabel}</p>
+                      )}
+                    </div>
+                    <span className="shrink-0 rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-semibold text-ink-secondary">
+                      {LEVEL_BADGE[opt.levelType]}
+                    </span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function makeKey(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -855,17 +965,25 @@ export function BudgetingConsole() {
         remByCc.set(a.costCenterId, (remByCc.get(a.costCenterId) ?? 0) + rem);
       }
     }
-    const eligibleSourceCcs = data.costCenters.filter((c) => (remByCc.get(c.id) ?? 0) > 0);
+    const defaultTarget = usableCostCenters[0];
+    const eligibleSameLevelCcs = defaultTarget
+      ? data.costCenters.filter(
+          (c) =>
+            c.id !== defaultTarget.id &&
+            c.levelType === defaultTarget.levelType &&
+            (remByCc.get(c.id) ?? 0) > 0,
+        )
+      : [];
     setReallocYear(yr);
     setReallocError(null);
+    setReallocTargetCcId(defaultTarget?.id ?? "");
     setReallocSources([
       {
         key: makeKey(),
-        sourceCostCenterId: eligibleSourceCcs[0]?.id ?? "",
+        sourceCostCenterId: eligibleSameLevelCcs[0]?.id ?? "",
         amount: "",
       },
     ]);
-    setReallocTargetCcId(usableCostCenters[0]?.id ?? "");
     setReallocTargetType("CAPEX");
     setReallocTargetName("");
     setReallocTargetQuarter("Q1");
@@ -4210,12 +4328,56 @@ export function BudgetingConsole() {
             remByCc.set(a.costCenterId, (remByCc.get(a.costCenterId) ?? 0) + rem);
           }
         }
+        const selectedTargetCc = usableCostCenters.find((c) => c.id === reallocTargetCcId) ?? null;
+        const targetLevelType = selectedTargetCc?.levelType ?? null;
+        const targetLevelLabel = targetLevelType ? LEVEL_BADGE[targetLevelType] : "-";
+
         const eligibleSourceCcs = data.costCenters
-          .filter((c) => (remByCc.get(c.id) ?? 0) > 0)
+          .filter(
+            (c) =>
+              (remByCc.get(c.id) ?? 0) > 0 &&
+              (!selectedTargetCc || (c.id !== selectedTargetCc.id && c.levelType === selectedTargetCc.levelType)),
+          )
           .map((c) => ({
             cc: c,
             remaining: remByCc.get(c.id) ?? 0,
           }));
+
+        const targetOptions: SearchableCcOption[] = usableCostCenters.map((cc) => ({
+          id: cc.id,
+          code: cc.code,
+          name: cc.name,
+          levelType: cc.levelType,
+        }));
+
+        const sourceOptions: SearchableCcOption[] = eligibleSourceCcs.map(({ cc, remaining }) => ({
+          id: cc.id,
+          code: cc.code,
+          name: cc.name,
+          levelType: cc.levelType,
+          sublabel: `Sisa ${formatIDR(remaining)}`,
+        }));
+
+        const handleTargetCcChange = (nextTargetId: string) => {
+          setReallocTargetCcId(nextTargetId);
+          const nextTarget = usableCostCenters.find((c) => c.id === nextTargetId);
+          if (!nextTarget) return;
+          const validSameLevel = data.costCenters.filter(
+            (c) =>
+              c.id !== nextTarget.id &&
+              c.levelType === nextTarget.levelType &&
+              (remByCc.get(c.id) ?? 0) > 0,
+          );
+          const validIdSet = new Set(validSameLevel.map((c) => c.id));
+          setReallocSources((prev) =>
+            prev.map((row) =>
+              validIdSet.has(row.sourceCostCenterId)
+                ? row
+                : { ...row, sourceCostCenterId: validSameLevel[0]?.id ?? "" },
+            ),
+          );
+        };
+
         const totalTransfer = reallocSources.reduce(
           (sum, s) => sum + (Number.isFinite(Number(s.amount)) ? Math.max(0, Number(s.amount)) : 0),
           0,
@@ -4235,7 +4397,7 @@ export function BudgetingConsole() {
                     Realokasi / Transfer Anggaran (Total Perusahaan Tetap)
                   </h2>
                   <p className="mt-0.5 text-xs text-ink-secondary">
-                    Pindahkan Sisa Tersedia dari satu atau beberapa Cost Center sumber ke Unit / Cost Center tujuan tanpa mengubah Total Anggaran Perusahaan. Wajib approval Finance Head.
+                    Tentukan Cost Center tujuan terlebih dahulu, lalu pilih satu atau beberapa Cost Center sumber yang setingkat tanpa mengubah Total Anggaran Perusahaan. Wajib approval Finance Head.
                   </p>
                 </div>
                 <button
@@ -4255,148 +4417,44 @@ export function BudgetingConsole() {
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-end justify-between gap-3">
-                  <div className="w-40">
-                    <label htmlFor="realloc-year" className="field-label">
-                      Tahun Fiskal *
-                    </label>
-                    <input
-                      id="realloc-year"
-                      type="number"
-                      min={2020}
-                      max={2100}
-                      required
-                      value={reallocYear}
-                      onChange={(e) => setReallocYear(Number(e.target.value))}
-                      className="field-control-sm font-mono"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setReallocSources((prev) => [
-                        ...prev,
-                        {
-                          key: makeKey(),
-                          sourceCostCenterId: eligibleSourceCcs[0]?.cc.id ?? "",
-                          amount: "",
-                        },
-                      ])
-                    }
-                    className="btn-secondary h-9 px-3 text-xs"
-                  >
-                    <Plus size={14} weight="bold" aria-hidden="true" />
-                    <span>Tambah Cost Center Sumber</span>
-                  </button>
+                <div className="w-40">
+                  <label htmlFor="realloc-year" className="field-label">
+                    Tahun Fiskal *
+                  </label>
+                  <input
+                    id="realloc-year"
+                    type="number"
+                    min={2020}
+                    max={2100}
+                    required
+                    value={reallocYear}
+                    onChange={(e) => setReallocYear(Number(e.target.value))}
+                    className="field-control-sm font-mono"
+                  />
                 </div>
 
-                {/* Daftar Cost Center Sumber Pemotongan */}
-                <div className="space-y-2.5">
-                  <p className="text-xs font-semibold text-ink">
-                    1. Sumber Pemotongan (hanya dari Sisa Tersedia Cost Center)
-                  </p>
-                  {reallocSources.map((src, idx) => {
-                    const chosen = eligibleSourceCcs.find((item) => item.cc.id === src.sourceCostCenterId);
-                    const chosenRem = chosen?.remaining ?? 0;
-                    const amtNum = Number(src.amount || 0);
-                    const overSource = chosen && amtNum > chosenRem;
-
-                    return (
-                      <div
-                        key={src.key}
-                        className="rounded-[6px] border border-border bg-subtle/40 p-3 space-y-2"
-                      >
-                        <div className="flex items-center justify-between text-xs font-semibold text-ink-secondary">
-                          <span>Sumber #{idx + 1}</span>
-                          {reallocSources.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setReallocSources((prev) => prev.filter((r) => r.key !== src.key))
-                              }
-                              className="inline-flex items-center gap-1 text-danger hover:underline"
-                            >
-                              <Trash size={13} aria-hidden="true" />
-                              <span>Hapus</span>
-                            </button>
-                          )}
-                        </div>
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                          <div className="sm:col-span-8">
-                            <label className="field-label">Cost Center Sumber *</label>
-                            <select
-                              value={src.sourceCostCenterId}
-                              onChange={(e) =>
-                                setReallocSources((prev) =>
-                                  prev.map((r) =>
-                                    r.key === src.key
-                                      ? { ...r, sourceCostCenterId: e.target.value }
-                                      : r,
-                                  ),
-                                )
-                              }
-                              className="field-control-sm"
-                              required
-                            >
-                              {eligibleSourceCcs.length === 0 && (
-                                <option value="">Tidak ada Cost Center dengan Sisa Tersedia</option>
-                              )}
-                              {eligibleSourceCcs.map(({ cc, remaining }) => (
-                                <option key={cc.id} value={cc.id}>
-                                  {cc.code} — {cc.name} (Sisa {formatIDR(remaining)})
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          <div className="sm:col-span-4">
-                            <label className="field-label">Nominal Diambil (Rp) *</label>
-                            <input
-                              type="number"
-                              min={1}
-                              required
-                              value={src.amount}
-                              onChange={(e) =>
-                                setReallocSources((prev) =>
-                                  prev.map((r) =>
-                                    r.key === src.key ? { ...r, amount: e.target.value } : r,
-                                  ),
-                                )
-                              }
-                              placeholder="Contoh: 250000000"
-                              className="field-control-sm font-mono"
-                            />
-                            {overSource && (
-                              <p className="mt-1 text-[11px] font-semibold text-danger">
-                                Melebihi Sisa Tersedia ({formatIDR(chosenRem)})
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Tujuan Penerima Realokasi */}
+                {/* 1. Tujuan Penerima Realokasi */}
                 <div className="rounded-[6px] border border-brand/30 bg-brand-subtle/30 p-3.5 space-y-3">
-                  <p className="text-xs font-semibold text-brand">
-                    2. Cost Center &amp; Pos Anggaran Tujuan (Menerima {formatIDR(totalTransfer)})
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-brand">
+                      1. Cost Center &amp; Pos Anggaran Tujuan (Menerima {formatIDR(totalTransfer)})
+                    </p>
+                    {selectedTargetCc && (
+                      <span className="rounded-[4px] bg-brand-subtle px-2 py-0.5 text-[11px] font-semibold text-brand">
+                        Level: {targetLevelLabel}
+                      </span>
+                    )}
+                  </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
                     <div className="sm:col-span-6">
                       <label className="field-label">Cost Center Tujuan *</label>
-                      <select
+                      <SearchableCostCenterSelect
                         value={reallocTargetCcId}
-                        onChange={(e) => setReallocTargetCcId(e.target.value)}
-                        className="field-control-sm"
-                        required
-                      >
-                        {usableCostCenters.map((cc) => (
-                          <option key={cc.id} value={cc.id}>
-                            {cc.code} — {cc.name}
-                          </option>
-                        ))}
-                      </select>
+                        options={targetOptions}
+                        onChange={handleTargetCcChange}
+                        placeholder="Pilih Cost Center tujuan..."
+                        emptyMessage="Cost Center tujuan tidak ditemukan."
+                      />
                     </div>
                     <div className="sm:col-span-3">
                       <label className="field-label">Tipe Anggaran *</label>
@@ -4446,6 +4504,104 @@ export function BudgetingConsole() {
                       />
                     </div>
                   </div>
+                </div>
+
+                {/* 2. Daftar Cost Center Sumber Pemotongan (Setingkat dengan Tujuan) */}
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-ink">
+                      2. Sumber Pemotongan — Cost Center Setingkat ({targetLevelLabel}, hanya dari Sisa Tersedia)
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setReallocSources((prev) => [
+                          ...prev,
+                          {
+                            key: makeKey(),
+                            sourceCostCenterId: eligibleSourceCcs[0]?.cc.id ?? "",
+                            amount: "",
+                          },
+                        ])
+                      }
+                      className="btn-secondary h-8 px-3 text-xs"
+                    >
+                      <Plus size={14} weight="bold" aria-hidden="true" />
+                      <span>Tambah Cost Center Sumber</span>
+                    </button>
+                  </div>
+                  {reallocSources.map((src, idx) => {
+                    const chosen = eligibleSourceCcs.find((item) => item.cc.id === src.sourceCostCenterId);
+                    const chosenRem = chosen?.remaining ?? 0;
+                    const amtNum = Number(src.amount || 0);
+                    const overSource = chosen && amtNum > chosenRem;
+
+                    return (
+                      <div
+                        key={src.key}
+                        className="rounded-[6px] border border-border bg-subtle/40 p-3 space-y-2"
+                      >
+                        <div className="flex items-center justify-between text-xs font-semibold text-ink-secondary">
+                          <span>Sumber #{idx + 1}</span>
+                          {reallocSources.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setReallocSources((prev) => prev.filter((r) => r.key !== src.key))
+                              }
+                              className="inline-flex items-center gap-1 text-danger hover:underline"
+                            >
+                              <Trash size={13} aria-hidden="true" />
+                              <span>Hapus</span>
+                            </button>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                          <div className="sm:col-span-8">
+                            <label className="field-label">
+                              Cost Center Sumber ({targetLevelLabel}) *
+                            </label>
+                            <SearchableCostCenterSelect
+                              value={src.sourceCostCenterId}
+                              options={sourceOptions}
+                              onChange={(nextId) =>
+                                setReallocSources((prev) =>
+                                  prev.map((r) =>
+                                    r.key === src.key ? { ...r, sourceCostCenterId: nextId } : r,
+                                  ),
+                                )
+                              }
+                              placeholder={`Pilih Cost Center sumber (${targetLevelLabel})...`}
+                              emptyMessage={`Tidak ada Cost Center level ${targetLevelLabel} lain dengan Sisa Tersedia.`}
+                            />
+                          </div>
+                          <div className="sm:col-span-4">
+                            <label className="field-label">Nominal Diambil (Rp) *</label>
+                            <input
+                              type="number"
+                              min={1}
+                              required
+                              value={src.amount}
+                              onChange={(e) =>
+                                setReallocSources((prev) =>
+                                  prev.map((r) =>
+                                    r.key === src.key ? { ...r, amount: e.target.value } : r,
+                                  ),
+                                )
+                              }
+                              placeholder="Contoh: 250000000"
+                              className="field-control-sm font-mono"
+                            />
+                            {overSource && (
+                              <p className="mt-1 text-[11px] font-semibold text-danger">
+                                Melebihi Sisa Tersedia ({formatIDR(chosenRem)})
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
