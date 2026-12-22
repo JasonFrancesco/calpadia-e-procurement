@@ -30,7 +30,7 @@ const createReallocationSchema = z.object({
   sources: z.array(sourceSchema).min(1, "Minimal 1 Cost Center sumber wajib dipilih.").max(50),
   targetCostCenterId: z.string().min(1, "Cost Center tujuan wajib dipilih."),
   targetBudgetType: z.enum(["CAPEX", "OPEX"]),
-  targetBudgetName: z.string().trim().min(2, "Nama Anggaran tujuan minimal 2 karakter.").max(160),
+  targetBudgetName: z.string().trim().max(160).optional().default(""),
   targetQuarter: z.enum(["Q1", "Q2", "Q3", "Q4"]),
   notes: z.string().trim().max(1000).optional().default(""),
 });
@@ -123,6 +123,15 @@ export async function POST(request: Request) {
             body: {
               ok: false,
               error: `Sumber #${i + 1} (${srcCc.code}): Cost Center sumber harus setingkat dengan Cost Center tujuan (Tujuan: ${levelLabel(targetCc.levelType)}, Sumber: ${levelLabel(srcCc.levelType)}).`,
+            },
+          };
+        }
+        if (srcCc.parentCostCenterId !== targetCc.parentCostCenterId) {
+          return {
+            status: 400 as const,
+            body: {
+              ok: false,
+              error: `Sumber #${i + 1} (${srcCc.code} — ${srcCc.name}): Tidak boleh lintas induk. Cost Center sumber harus berada di bawah induk yang sama dengan Cost Center tujuan (${targetCc.code} — ${targetCc.name}).`,
             },
           };
         }
@@ -222,6 +231,8 @@ export async function POST(request: Request) {
     }
 
     const totalAmount = resolvedSources.reduce((sum, s) => sum + s.amount, 0);
+    const resolvedTargetBudgetName =
+      input.targetBudgetName.trim() || `Realokasi ${input.targetBudgetType} — ${targetCc.ownName}`;
     const reallocationCode = `REAL-${input.fiscalYear}-${String(
       (data.budgetReallocations?.length ?? 0) + 1,
     ).padStart(4, "0")}`;
@@ -235,7 +246,7 @@ export async function POST(request: Request) {
       targetCostCenterCode: targetCc.code,
       targetCostCenterName: targetCc.name,
       targetBudgetType: input.targetBudgetType,
-      targetBudgetName: input.targetBudgetName,
+      targetBudgetName: resolvedTargetBudgetName,
       targetQuarter: input.targetQuarter,
       totalAmount,
       notes: input.notes,
@@ -259,7 +270,7 @@ export async function POST(request: Request) {
       queueEmailOutbox(data, {
         to: fh.email,
         subject: `[E-Procurement Calpadia] Menunggu Approval Realokasi Anggaran ${reallocationCode}`,
-        bodyText: `${session.fullName} mengajukan realokasi anggaran ${reallocationCode} sebesar ${formatIDR(totalAmount)} dari ${resolvedSources.length} pos sumber ke ${targetCc.code} (${input.targetBudgetName} · ${input.targetBudgetType} ${input.targetQuarter}). Total Anggaran Perusahaan tetap. Silakan review di List Approval.`,
+        bodyText: `${session.fullName} mengajukan realokasi anggaran ${reallocationCode} sebesar ${formatIDR(totalAmount)} dari ${resolvedSources.length} sumber ke ${targetCc.code} (${resolvedTargetBudgetName} · ${input.targetBudgetType} ${input.targetQuarter}). Total Anggaran Perusahaan tetap. Silakan review di List Approval.`,
         actionUrl: "/approvals",
         meta: { entityType: "BUDGET_REALLOCATION", reallocationId: record.id },
       });
@@ -279,9 +290,9 @@ export async function POST(request: Request) {
         totalAmount,
         sourceCount: resolvedSources.length,
         targetCostCenterCode: targetCc.code,
-        targetBudgetName: input.targetBudgetName,
+        targetBudgetName: resolvedTargetBudgetName,
       },
-      notes: `Mengajukan realokasi anggaran ${reallocationCode} sebesar ${formatIDR(totalAmount)} ke ${targetCc.code} (${input.targetBudgetName}) — Total Perusahaan tetap.`,
+      notes: `Mengajukan realokasi anggaran ${reallocationCode} sebesar ${formatIDR(totalAmount)} ke ${targetCc.code} (${resolvedTargetBudgetName}) — Total Perusahaan tetap.`,
     });
 
     return {

@@ -971,6 +971,7 @@ export function BudgetingConsole() {
           (c) =>
             c.id !== defaultTarget.id &&
             c.levelType === defaultTarget.levelType &&
+            c.parentCostCenterId === defaultTarget.parentCostCenterId &&
             (remByCc.get(c.id) ?? 0) > 0,
         )
       : [];
@@ -1017,10 +1018,6 @@ export function BudgetingConsole() {
       setReallocError("Pilih Cost Center tujuan terlebih dahulu.");
       return;
     }
-    if (reallocTargetName.trim().length < 2) {
-      setReallocError("Nama Anggaran tujuan minimal 2 karakter.");
-      return;
-    }
 
     setReallocSubmitting(true);
     try {
@@ -1032,7 +1029,6 @@ export function BudgetingConsole() {
           sources: payloadSources,
           targetCostCenterId: reallocTargetCcId,
           targetBudgetType: reallocTargetType,
-          targetBudgetName: reallocTargetName.trim(),
           targetQuarter: reallocTargetQuarter,
           notes: reallocNotes.trim(),
         }),
@@ -4336,7 +4332,10 @@ export function BudgetingConsole() {
           .filter(
             (c) =>
               (remByCc.get(c.id) ?? 0) > 0 &&
-              (!selectedTargetCc || (c.id !== selectedTargetCc.id && c.levelType === selectedTargetCc.levelType)),
+              (!selectedTargetCc ||
+                (c.id !== selectedTargetCc.id &&
+                  c.levelType === selectedTargetCc.levelType &&
+                  c.parentCostCenterId === selectedTargetCc.parentCostCenterId)),
           )
           .map((c) => ({
             cc: c,
@@ -4366,6 +4365,7 @@ export function BudgetingConsole() {
             (c) =>
               c.id !== nextTarget.id &&
               c.levelType === nextTarget.levelType &&
+              c.parentCostCenterId === nextTarget.parentCostCenterId &&
               (remByCc.get(c.id) ?? 0) > 0,
           );
           const validIdSet = new Set(validSameLevel.map((c) => c.id));
@@ -4437,7 +4437,7 @@ export function BudgetingConsole() {
                 <div className="rounded-[6px] border border-brand/30 bg-brand-subtle/30 p-3.5 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs font-semibold text-brand">
-                      1. Cost Center &amp; Pos Anggaran Tujuan (Menerima {formatIDR(totalTransfer)})
+                      1. Cost Center Tujuan (Menerima {formatIDR(totalTransfer)})
                     </p>
                     {selectedTargetCc && (
                       <span className="rounded-[4px] bg-brand-subtle px-2 py-0.5 text-[11px] font-semibold text-brand">
@@ -4482,18 +4482,7 @@ export function BudgetingConsole() {
                         <option value="Q4">Q4</option>
                       </select>
                     </div>
-                    <div className="sm:col-span-7">
-                      <label className="field-label">Nama Anggaran Tujuan *</label>
-                      <input
-                        type="text"
-                        required
-                        value={reallocTargetName}
-                        onChange={(e) => setReallocTargetName(e.target.value)}
-                        placeholder="Contoh: Operasional Unit Baru atau Ad-hoc CapEx"
-                        className="field-control-sm"
-                      />
-                    </div>
-                    <div className="sm:col-span-5">
+                    <div className="sm:col-span-12">
                       <label className="field-label">Alasan / Catatan Realokasi (Opsional)</label>
                       <input
                         type="text"
@@ -4506,11 +4495,11 @@ export function BudgetingConsole() {
                   </div>
                 </div>
 
-                {/* 2. Daftar Cost Center Sumber Pemotongan (Setingkat dengan Tujuan) */}
+                {/* 2. Daftar Cost Center Sumber Pemotongan (Setingkat & Satu Induk dengan Tujuan) */}
                 <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs font-semibold text-ink">
-                      2. Sumber Pemotongan — Cost Center Setingkat ({targetLevelLabel}, hanya dari Sisa Tersedia)
+                      2. Sumber Pemotongan — Cost Center Setingkat &amp; Satu Induk ({targetLevelLabel}, hanya dari Sisa Tersedia)
                     </p>
                     <button
                       type="button"
@@ -4572,7 +4561,7 @@ export function BudgetingConsole() {
                                 )
                               }
                               placeholder={`Pilih Cost Center sumber (${targetLevelLabel})...`}
-                              emptyMessage={`Tidak ada Cost Center level ${targetLevelLabel} lain dengan Sisa Tersedia.`}
+                              emptyMessage={`Tidak ada Cost Center level ${targetLevelLabel} satu induk lain dengan Sisa Tersedia.`}
                             />
                           </div>
                           <div className="sm:col-span-4">
