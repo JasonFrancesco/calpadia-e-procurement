@@ -113,10 +113,10 @@ export async function generateBudgetTemplateBuffer(
     ws.getCell(`C${r}`).dataValidation = {
       type: "list",
       allowBlank: true,
-      formulae: ['"Opex,Capex"'],
+      formulae: ['"CapEx,OpEx"'],
       showErrorMessage: true,
       errorTitle: "Tipe Anggaran Tidak Valid",
-      error: "Pilih Opex atau Capex.",
+      error: "Pilih CapEx atau OpEx.",
     };
     ws.getCell(`E${r}`).dataValidation = {
       type: "list",

@@ -291,6 +291,22 @@ export function BudgetingConsole() {
   const [budgetDetailTarget, setBudgetDetailTarget] = useState<BudgetAllocation | null>(null);
   const [resettingDemo, setResettingDemo] = useState(false);
 
+  // Bagian C2: Input Anggaran Manual via Form (1 atau banyak baris sekaligus -> approval Finance Head)
+  const [manualModalOpen, setManualModalOpen] = useState(false);
+  const [manualYear, setManualYear] = useState(new Date().getFullYear());
+  const [manualRows, setManualRows] = useState<
+    {
+      key: string;
+      costCenterId: string;
+      budgetType: "CAPEX" | "OPEX";
+      budgetName: string;
+      implementationQuarter: "Q1" | "Q2" | "Q3" | "Q4";
+      amount: string;
+    }[]
+  >([]);
+  const [manualError, setManualError] = useState<string | null>(null);
+  const [manualSubmitting, setManualSubmitting] = useState(false);
+
   const loadOverview = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
@@ -344,6 +360,7 @@ export function BudgetingConsole() {
         setAddModalOpen(false);
         setImportCcModalOpen(false);
         setImpModalOpen(false);
+        setManualModalOpen(false);
         setBudgetDetailTarget(null);
       }
     };
@@ -696,13 +713,92 @@ export function BudgetingConsole() {
     }
   };
 
-  // Bagian C: Import Anggaran (1x import untuk semua Cost Center berstatus Aktif)
+  // Bagian C: Import Anggaran Modal (1x import untuk semua Cost Center berstatus Aktif)
   const openImportBudgetModal = () => {
     setImpModalOpen(true);
     setImpFile(null);
     setImpPreview(null);
     setImpRowErrors([]);
     setImpFormError(null);
+  };
+
+  const openManualBudgetModal = () => {
+    setManualYear(impYear);
+    setManualError(null);
+    const defaultCcId = usableCostCenters[0]?.id ?? "";
+    setManualRows([
+      {
+        key: makeKey(),
+        costCenterId: defaultCcId,
+        budgetType: "CAPEX",
+        budgetName: "",
+        implementationQuarter: "Q1",
+        amount: "",
+      },
+    ]);
+    setManualModalOpen(true);
+  };
+
+  const handleManualBudgetSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setManualError(null);
+    setNotice(null);
+    if (manualRows.length === 0) {
+      setManualError("Minimal harus ada 1 baris anggaran.");
+      return;
+    }
+    const payloadItems = [];
+    for (let i = 0; i < manualRows.length; i++) {
+      const r = manualRows[i];
+      const num = Number(r.amount);
+      if (!r.costCenterId) {
+        setManualError(`Baris #${i + 1}: Pilih Cost Center terlebih dahulu.`);
+        return;
+      }
+      if (r.budgetName.trim().length < 2) {
+        setManualError(`Baris #${i + 1}: Nama Anggaran wajib diisi (min. 2 karakter).`);
+        return;
+      }
+      if (!Number.isFinite(num) || num <= 0) {
+        setManualError(`Baris #${i + 1}: Nominal wajib angka lebih dari 0.`);
+        return;
+      }
+      payloadItems.push({
+        costCenterId: r.costCenterId,
+        budgetType: r.budgetType,
+        budgetName: r.budgetName.trim(),
+        implementationQuarter: r.implementationQuarter,
+        amount: num,
+      });
+    }
+
+    setManualSubmitting(true);
+    try {
+      const res = await fetch("/api/budgeting/imports/manual", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fiscalYear: manualYear,
+          items: payloadItems,
+        }),
+      });
+      const json = (await res.json()) as { ok: boolean; error?: string; message?: string };
+      if (!json.ok) {
+        setManualError(json.error ?? "Gagal mengirim input anggaran manual.");
+        return;
+      }
+      setManualModalOpen(false);
+      setTab("imports");
+      setNotice({
+        type: "ok",
+        text: json.message ?? "Input anggaran manual dikirim ke List Approval Finance Head.",
+      });
+      await loadOverview();
+    } catch {
+      setManualError("Gangguan jaringan saat mengirim input anggaran manual.");
+    } finally {
+      setManualSubmitting(false);
+    }
   };
 
   const handleBudgetImport = async (mode: "preview" | "submit") => {
@@ -1033,20 +1129,36 @@ export function BudgetingConsole() {
 
         <div className="flex flex-wrap items-center gap-2">
           {isFinanceTeam && (
-            <button
-              type="button"
-              disabled={activeCostCenterCount === 0}
-              title={
-                activeCostCenterCount > 0
-                  ? "Import Data Anggaran untuk seluruh unit / Cost Center Aktif sekaligus"
-                  : "Minimal harus ada 1 Cost Center berstatus Aktif sebelum import anggaran"
-              }
-              onClick={openImportBudgetModal}
-              className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-brand px-3.5 text-xs font-semibold text-brand-fg hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <UploadSimple size={15} weight="bold" aria-hidden="true" />
-              <span>Import Data Anggaran</span>
-            </button>
+            <>
+              <button
+                type="button"
+                disabled={activeCostCenterCount === 0}
+                title={
+                  activeCostCenterCount > 0
+                    ? "Input Data Anggaran secara manual melalui form"
+                    : "Minimal harus ada 1 Cost Center berstatus Aktif sebelum input anggaran"
+                }
+                onClick={openManualBudgetModal}
+                className="btn-secondary h-9 px-3.5 text-xs disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Plus size={15} weight="bold" aria-hidden="true" />
+                <span>Input Anggaran Manual</span>
+              </button>
+              <button
+                type="button"
+                disabled={activeCostCenterCount === 0}
+                title={
+                  activeCostCenterCount > 0
+                    ? "Import Data Anggaran untuk seluruh unit / Cost Center Aktif sekaligus"
+                    : "Minimal harus ada 1 Cost Center berstatus Aktif sebelum import anggaran"
+                }
+                onClick={openImportBudgetModal}
+                className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-brand px-3.5 text-xs font-semibold text-brand-fg hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <UploadSimple size={15} weight="bold" aria-hidden="true" />
+                <span>Import Data Anggaran</span>
+              </button>
+            </>
           )}
           {isSuperAdmin && (
             <button
@@ -3667,6 +3779,248 @@ export function BudgetingConsole() {
           </div>
         );
       })()}
+
+      {/* MODAL INPUT DATA ANGGARAN MANUAL */}
+      {manualModalOpen && (
+        <div
+          className="calpadia-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Input Data Anggaran Manual"
+        >
+          <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-[8px] border border-border bg-panel p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
+              <div>
+                <h2 className="text-base font-semibold text-ink">
+                  Input Data Anggaran Manual
+                </h2>
+                <p className="mt-0.5 text-xs text-ink-secondary">
+                  Tambahkan satu atau beberapa pos anggaran secara manual (termasuk pos Ad-hoc). Semua baris dikirim sebagai 1 batch ke List Approval Finance Head.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setManualModalOpen(false)}
+                aria-label="Tutup modal input anggaran manual"
+                className="text-ink-muted hover:text-ink"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleManualBudgetSubmit(e)} className="mt-4 space-y-4">
+              {manualError && (
+                <div className="rounded-[6px] border border-danger/40 bg-danger-bg px-3.5 py-2.5 text-xs text-danger">
+                  {manualError}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div className="w-40">
+                  <label htmlFor="manual-year" className="field-label">
+                    Tahun Fiskal <span className="text-danger">*</span>
+                  </label>
+                  <input
+                    id="manual-year"
+                    type="number"
+                    min={2020}
+                    max={2100}
+                    required
+                    value={manualYear}
+                    onChange={(e) => setManualYear(Number(e.target.value))}
+                    className="field-control-sm font-mono"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setManualRows((prev) => [
+                      ...prev,
+                      {
+                        key: makeKey(),
+                        costCenterId: usableCostCenters[0]?.id ?? "",
+                        budgetType: "CAPEX",
+                        budgetName: "",
+                        implementationQuarter: "Q1",
+                        amount: "",
+                      },
+                    ])
+                  }
+                  className="btn-secondary h-9 px-3 text-xs"
+                >
+                  <Plus size={14} weight="bold" aria-hidden="true" />
+                  <span>Tambah Baris Anggaran</span>
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                {manualRows.map((row, idx) => (
+                  <div
+                    key={row.key}
+                    className="rounded-[6px] border border-border bg-subtle/40 p-3.5 space-y-3"
+                  >
+                    <div className="flex items-center justify-between text-xs font-semibold text-ink-secondary">
+                      <span>Pos Anggaran #{idx + 1}</span>
+                      {manualRows.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setManualRows((prev) => prev.filter((r) => r.key !== row.key))
+                          }
+                          className="inline-flex items-center gap-1 text-danger hover:underline"
+                        >
+                          <Trash size={13} aria-hidden="true" />
+                          <span>Hapus</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                      <div className="sm:col-span-5">
+                        <label className="field-label">Cost Center Aktif *</label>
+                        <select
+                          value={row.costCenterId}
+                          onChange={(e) =>
+                            setManualRows((prev) =>
+                              prev.map((r) =>
+                                r.key === row.key ? { ...r, costCenterId: e.target.value } : r,
+                              ),
+                            )
+                          }
+                          className="field-control-sm"
+                          required
+                        >
+                          {usableCostCenters.map((cc) => (
+                            <option key={cc.id} value={cc.id}>
+                              {cc.code} — {cc.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <label className="field-label">Tipe *</label>
+                        <select
+                          value={row.budgetType}
+                          onChange={(e) =>
+                            setManualRows((prev) =>
+                              prev.map((r) =>
+                                r.key === row.key
+                                  ? { ...r, budgetType: e.target.value as "CAPEX" | "OPEX" }
+                                  : r,
+                              ),
+                            )
+                          }
+                          className="field-control-sm font-mono"
+                        >
+                          <option value="CAPEX">CapEx</option>
+                          <option value="OPEX">OpEx</option>
+                        </select>
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <label className="field-label">Kuartal *</label>
+                        <select
+                          value={row.implementationQuarter}
+                          onChange={(e) =>
+                            setManualRows((prev) =>
+                              prev.map((r) =>
+                                r.key === row.key
+                                  ? {
+                                      ...r,
+                                      implementationQuarter: e.target.value as
+                                        | "Q1"
+                                        | "Q2"
+                                        | "Q3"
+                                        | "Q4",
+                                    }
+                                  : r,
+                              ),
+                            )
+                          }
+                          className="field-control-sm font-mono"
+                        >
+                          <option value="Q1">Q1</option>
+                          <option value="Q2">Q2</option>
+                          <option value="Q3">Q3</option>
+                          <option value="Q4">Q4</option>
+                        </select>
+                      </div>
+
+                      <div className="sm:col-span-3">
+                        <label className="field-label">Nominal (Rp) *</label>
+                        <input
+                          type="number"
+                          min={1}
+                          required
+                          value={row.amount}
+                          onChange={(e) =>
+                            setManualRows((prev) =>
+                              prev.map((r) =>
+                                r.key === row.key ? { ...r, amount: e.target.value } : r,
+                              ),
+                            )
+                          }
+                          placeholder="Contoh: 500000000"
+                          className="field-control-sm font-mono"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-12">
+                        <label className="field-label">Nama Anggaran *</label>
+                        <input
+                          type="text"
+                          required
+                          value={row.budgetName}
+                          onChange={(e) =>
+                            setManualRows((prev) =>
+                              prev.map((r) =>
+                                r.key === row.key ? { ...r, budgetName: e.target.value } : r,
+                              ),
+                            )
+                          }
+                          placeholder="Contoh: Pengadaan Server Core atau Ad-hoc CapEx"
+                          className="field-control-sm"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+                <div className="text-xs text-ink-secondary">
+                  Total Batch ({manualRows.length} baris):{" "}
+                  <span className="font-mono text-sm font-semibold text-brand tabular-nums-strict">
+                    {formatIDR(
+                      manualRows.reduce(
+                        (sum, r) => sum + (Number.isFinite(Number(r.amount)) ? Math.max(0, Number(r.amount)) : 0),
+                        0,
+                      ),
+                    )}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setManualModalOpen(false)}
+                    className="btn-secondary h-9 px-4 text-xs"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={manualSubmitting}
+                    className="btn-primary h-9 px-4 text-xs disabled:opacity-50"
+                  >
+                    {manualSubmitting ? "Mengirim..." : "Submit ke Approval Finance Head"}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
