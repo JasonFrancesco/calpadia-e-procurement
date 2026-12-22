@@ -897,31 +897,90 @@ export function BudgetingConsole() {
     tab && tabs.some((t) => t.id === tab) ? tab : (tabs[0]?.id ?? "monitoring");
 
   // Ringkasan Akumulasi Bottom-Up (Sub sub-unit -> Sub-unit -> Unit -> Total Perusahaan)
-  const rollupYear = activeTab === "imports" ? impYear : selectedYear;
+  const rollupYear = activeTab === "monitoring" ? selectedYear : impYear;
   const companyRollup = computeBudgetRollupSummary({
     costCenters: data.costCenters as unknown as Parameters<typeof computeBudgetRollupSummary>[0]["costCenters"],
     budgetAllocations: data.budgetAllocations as unknown as Parameters<typeof computeBudgetRollupSummary>[0]["budgetAllocations"],
     fiscalYear: rollupYear,
   });
 
+  const rollupNodeById = new Map<string, BudgetRollupNode>();
+  const indexRollupNodes = (n: BudgetRollupNode) => {
+    rollupNodeById.set(n.costCenterId, n);
+    for (const c of n.children) indexRollupNodes(c);
+  };
+  for (const u of companyRollup.units) indexRollupNodes(u);
+
+  const masterHierarchyRows: { cc: CostCenter; depth: number; childCount: number }[] = [];
+  {
+    const childrenByParent = new Map<string, CostCenter[]>();
+    const roots: CostCenter[] = [];
+    for (const cc of data.costCenters) {
+      if (cc.parentCostCenterId && ccMap.has(cc.parentCostCenterId)) {
+        const list = childrenByParent.get(cc.parentCostCenterId) ?? [];
+        list.push(cc);
+        childrenByParent.set(cc.parentCostCenterId, list);
+      } else {
+        roots.push(cc);
+      }
+    }
+    const visited = new Set<string>();
+    const walk = (cc: CostCenter, depth: number) => {
+      if (visited.has(cc.id)) return;
+      visited.add(cc.id);
+      const kids = (childrenByParent.get(cc.id) ?? []).sort((a, b) =>
+        a.code.localeCompare(b.code),
+      );
+      masterHierarchyRows.push({ cc, depth, childCount: kids.length });
+      for (const kid of kids) walk(kid, depth + 1);
+    };
+    for (const r of roots.sort((a, b) => a.code.localeCompare(b.code))) walk(r, 0);
+  }
+
+  const showMasterActions = activeTab === "cost-centers";
+
   const companyRollupSection = (
     <section className="surface-card overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-subtle/50 px-5 py-4">
         <div>
           <h2 className="text-base font-semibold text-ink">
-            Ringkasan Anggaran Perusahaan &amp; Per Unit (Tahun {rollupYear})
+            {showMasterActions
+              ? `Master Cost Center & Ringkasan Anggaran (Tahun ${rollupYear})`
+              : `Ringkasan Anggaran Perusahaan & Per Unit (Tahun ${rollupYear})`}
           </h2>
           <p className="text-xs text-ink-secondary">
             Total anggaran tiap Unit otomatis dihitung dari anggaran sendiri ditambah seluruh Sub-unit &amp; Sub sub-unit di bawahnya.
           </p>
         </div>
-        <div className="text-right">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
-            Total Anggaran Perusahaan ({companyRollup.unitCount} Unit)
-          </p>
-          <p className="font-mono text-xl font-bold text-brand tabular-nums-strict">
-            <AnimatedIDR value={companyRollup.companyAllocated} />
-          </p>
+        <div className="flex flex-wrap items-center gap-4">
+          {showMasterActions && isFinanceTeam && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={openImportCostCenterModal}
+                className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-brand bg-brand-subtle px-3 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg"
+              >
+                <UploadSimple size={14} weight="bold" aria-hidden="true" />
+                <span>Import Cost Center</span>
+              </button>
+              <button
+                type="button"
+                onClick={openAddCostCenterModal}
+                className="inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-brand px-3 text-xs font-semibold text-brand-fg hover:bg-brand-hover"
+              >
+                <Plus size={14} weight="bold" aria-hidden="true" />
+                <span>Tambah Cost Center</span>
+              </button>
+            </div>
+          )}
+          <div className="text-right">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
+              Total Anggaran Perusahaan ({companyRollup.unitCount} Unit)
+            </p>
+            <p className="font-mono text-xl font-bold text-brand tabular-nums-strict">
+              <AnimatedIDR value={companyRollup.companyAllocated} />
+            </p>
+          </div>
         </div>
       </div>
 
@@ -952,9 +1011,13 @@ export function BudgetingConsole() {
         </div>
       </div>
 
-      {companyRollup.units.length > 0 && (
+      {masterHierarchyRows.length === 0 ? (
+        <div className="p-8 text-center text-sm text-ink-secondary">
+          Belum ada data Master Cost Center. Klik &quot;Tambah Cost Center&quot; atau lakukan Import CSV/Excel di atas.
+        </div>
+      ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[780px] border-collapse text-left text-xs">
+          <table className="w-full min-w-[920px] border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
                 <th className="px-4 py-2.5 align-top">Unit / Sub-unit / Sub sub-unit</th>
@@ -974,19 +1037,32 @@ export function BudgetingConsole() {
                   <div>Sisa Tersedia</div>
                   <div className="text-[10px] font-normal text-ink-muted">Belum terpakai / di-hold</div>
                 </th>
+                {showMasterActions && (
+                  <>
+                    <th className="px-4 py-2.5 align-top">Status</th>
+                    {(isFinanceTeam || isSuperAdmin) && (
+                      <th className="px-4 py-2.5 text-right align-top">Aksi</th>
+                    )}
+                  </>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {(() => {
-                const rows: { node: BudgetRollupNode; depth: number }[] = [];
-                const visit = (node: BudgetRollupNode, depth: number) => {
-                  rows.push({ node, depth });
-                  for (const child of node.children) visit(child, depth + 1);
-                };
-                for (const u of companyRollup.units) visit(u, 0);
-                return rows.map(({ node, depth }) => (
+              {masterHierarchyRows.map(({ cc, depth, childCount }) => {
+                const node = rollupNodeById.get(cc.id);
+                const ownAllocated = node?.ownAllocated ?? 0;
+                const childrenAllocated = node?.childrenAllocated ?? 0;
+                const rollupAllocated = node?.rollupAllocated ?? 0;
+                const rollupRemaining = node?.rollupRemaining ?? 0;
+                const hasPendingEdit = pendingEditSet.has(cc.id);
+                const hasPendingAncestor = pendingAncestorEditSet.has(cc.id);
+                const hasPendingDeact = pendingDeactSet.has(cc.id);
+                const editDisabled =
+                  cc.approvalStatus !== "ACTIVE" || hasPendingEdit || hasPendingAncestor;
+
+                return (
                   <tr
-                    key={node.costCenterId}
+                    key={cc.id}
                     className={
                       depth === 0
                         ? "bg-subtle/30 font-semibold"
@@ -996,31 +1072,105 @@ export function BudgetingConsole() {
                     }
                   >
                     <td className="px-4 py-2.5">
-                      <div style={{ paddingLeft: `${depth * 20}px` }} className="flex items-center gap-2">
+                      <div
+                        style={{ paddingLeft: `${depth * 20}px` }}
+                        className="flex items-center gap-2"
+                      >
                         <span className="font-mono text-[11px] font-semibold text-brand">
-                          {node.code}
+                          {cc.code}
                         </span>
-                        <span className="text-ink">{node.ownName}</span>
+                        <span className="text-ink">{cc.ownName}</span>
                         <span className="rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
-                          {LEVEL_BADGE[node.levelType]}
+                          {LEVEL_BADGE[cc.levelType]}
                         </span>
                       </div>
                     </td>
                     <td className="px-4 py-2.5 text-right font-mono tabular-nums-strict whitespace-nowrap">
-                      {formatIDR(node.ownAllocated)}
+                      {formatIDR(ownAllocated)}
                     </td>
                     <td className="px-4 py-2.5 text-right font-mono tabular-nums-strict text-ink-secondary whitespace-nowrap">
-                      {node.children.length > 0 ? formatIDR(node.childrenAllocated) : "-"}
+                      {childCount > 0 ? formatIDR(childrenAllocated) : "-"}
                     </td>
                     <td className="px-4 py-2.5 text-right font-mono font-semibold text-ink tabular-nums-strict whitespace-nowrap">
-                      {formatIDR(node.rollupAllocated)}
+                      {formatIDR(rollupAllocated)}
                     </td>
                     <td className="px-4 py-2.5 text-right font-mono font-semibold text-success tabular-nums-strict whitespace-nowrap">
-                      {formatIDR(node.rollupRemaining)}
+                      {formatIDR(rollupRemaining)}
                     </td>
+                    {showMasterActions && (
+                      <>
+                        <td className="px-4 py-2.5 whitespace-nowrap">
+                          <div className="flex flex-wrap items-center gap-1">
+                            {cc.approvalStatus === "PENDING_APPROVAL" ? (
+                              <span className="inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 text-[11px] font-semibold text-warning">
+                                Menunggu Approval
+                              </span>
+                            ) : cc.isActive ? (
+                              <span className="inline-flex rounded-[4px] bg-success-bg px-2 py-0.5 text-[11px] font-semibold text-success">
+                                Aktif
+                              </span>
+                            ) : (
+                              <span className="inline-flex rounded-[4px] bg-danger-bg px-2 py-0.5 text-[11px] font-semibold text-danger">
+                                Nonaktif
+                              </span>
+                            )}
+                            {hasPendingEdit && (
+                              <span className="inline-flex rounded-[4px] bg-warning-bg px-1.5 py-0.5 text-[10px] font-semibold text-warning">
+                                Menunggu Edit
+                              </span>
+                            )}
+                            {!hasPendingEdit && hasPendingDeact && (
+                              <span className="inline-flex rounded-[4px] bg-warning-bg px-1.5 py-0.5 text-[10px] font-semibold text-warning">
+                                Induk Diusulkan Nonaktif
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        {(isFinanceTeam || isSuperAdmin) && (
+                          <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-2.5">
+                              {isFinanceTeam && (
+                                <button
+                                  type="button"
+                                  disabled={editDisabled}
+                                  title={
+                                    cc.approvalStatus !== "ACTIVE"
+                                      ? "Tunggu approval Finance Head terlebih dahulu"
+                                      : hasPendingEdit || hasPendingAncestor
+                                        ? "Ada usulan edit yang sedang menunggu approval"
+                                        : "Edit Cost Center & tambah turunan"
+                                  }
+                                  onClick={() => openEditCostCenter(cc)}
+                                  className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline disabled:cursor-not-allowed disabled:opacity-40"
+                                >
+                                  <PencilSimple size={14} aria-hidden="true" />
+                                  <span>Edit</span>
+                                </button>
+                              )}
+                              {isSuperAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleAdminDelete(
+                                      "COST_CENTER",
+                                      cc.id,
+                                      `Cost Center ${cc.code} (${cc.name}) beserta turunannya`,
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 text-xs font-semibold text-danger hover:underline"
+                                >
+                                  <Trash size={14} aria-hidden="true" />
+                                  <span>Hapus</span>
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        )}
+                      </>
+                    )}
                   </tr>
-                ));
-              })()}
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -1128,7 +1278,7 @@ export function BudgetingConsole() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {isFinanceTeam && (
+          {isFinanceTeam && activeTab === "imports" && (
             <>
               <button
                 type="button"
@@ -1822,287 +1972,7 @@ export function BudgetingConsole() {
       {/* TAB 3: MASTER COST CENTER (BAGIAN A, A2, B) */}
       {activeTab === "cost-centers" && (
         <div className="space-y-6">
-          {/* Daftar Master Cost Center (Desain Folder-Tree Hierarki) */}
-          {(() => {
-            const childrenByParent = new Map<string, CostCenter[]>();
-            const rootCostCenters: CostCenter[] = [];
-
-            for (const cc of data.costCenters) {
-              if (cc.parentCostCenterId && ccMap.has(cc.parentCostCenterId)) {
-                const list = childrenByParent.get(cc.parentCostCenterId) ?? [];
-                list.push(cc);
-                childrenByParent.set(cc.parentCostCenterId, list);
-              } else {
-                rootCostCenters.push(cc);
-              }
-            }
-
-            const expandableIds = data.costCenters
-              .filter((cc) => (childrenByParent.get(cc.id)?.length ?? 0) > 0)
-              .map((cc) => cc.id);
-            const allExpanded =
-              expandableIds.length > 0 && expandableIds.every((id) => expandedCcIds.has(id));
-
-            const toggleExpand = (id: string) => {
-              setExpandedCcIds((prev) => {
-                const next = new Set(prev);
-                if (next.has(id)) {
-                  next.delete(id);
-                } else {
-                  next.add(id);
-                }
-                return next;
-              });
-            };
-
-            const toggleExpandAll = () => {
-              if (allExpanded) {
-                setExpandedCcIds(new Set());
-              } else {
-                setExpandedCcIds(new Set(expandableIds));
-              }
-            };
-
-            const renderTreeNode = (cc: CostCenter, depth: number): ReactNode => {
-              const children = childrenByParent.get(cc.id) ?? [];
-              const hasChildren = children.length > 0;
-              const isExpanded = expandedCcIds.has(cc.id);
-              const hasPendingEdit = pendingEditSet.has(cc.id);
-              const hasPendingAncestor = pendingAncestorEditSet.has(cc.id);
-              const hasPendingDeact = pendingDeactSet.has(cc.id);
-              const editDisabled =
-                cc.approvalStatus !== "ACTIVE" || hasPendingEdit || hasPendingAncestor;
-
-              const childLabel =
-                cc.levelType === "UNIT"
-                  ? `${children.length} sub-unit`
-                  : `${children.length} sub sub-unit`;
-
-              return (
-                <div key={cc.id} className={depth > 0 ? "mt-1.5" : ""}>
-                  <div
-                    role={hasChildren ? "button" : undefined}
-                    tabIndex={hasChildren ? 0 : undefined}
-                    aria-expanded={hasChildren ? isExpanded : undefined}
-                    onClick={hasChildren ? () => toggleExpand(cc.id) : undefined}
-                    onKeyDown={
-                      hasChildren
-                        ? (e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              toggleExpand(cc.id);
-                            }
-                          }
-                        : undefined
-                    }
-                    className={`flex flex-wrap items-center justify-between gap-3 rounded-[8px] border px-3.5 py-2.5 transition-colors duration-150 ${
-                      depth === 0
-                        ? "border-border bg-panel"
-                        : depth === 1
-                          ? "border-border/80 bg-subtle/40"
-                          : "border-border/70 bg-panel"
-                    } ${hasChildren ? "cursor-pointer hover:border-brand/40 hover:bg-subtle/70" : ""}`}
-                  >
-                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center text-ink-muted">
-                        {hasChildren ? (
-                          isExpanded ? (
-                            <CaretDown size={14} weight="bold" aria-hidden="true" />
-                          ) : (
-                            <CaretRight size={14} weight="bold" aria-hidden="true" />
-                          )
-                        ) : (
-                          <span className="h-1.5 w-1.5 rounded-full bg-border-strong" aria-hidden="true" />
-                        )}
-                      </span>
-
-                      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] bg-brand-subtle text-brand">
-                        {cc.levelType === "SUB_SUB_UNIT" ? (
-                          <FileText size={17} weight="duotone" aria-hidden="true" />
-                        ) : isExpanded && hasChildren ? (
-                          <FolderOpen size={18} weight="duotone" aria-hidden="true" />
-                        ) : (
-                          <Folder size={18} weight="duotone" aria-hidden="true" />
-                        )}
-                      </span>
-
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="rounded-[4px] border border-border bg-subtle px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink">
-                            {cc.code}
-                          </span>
-                          <span className="truncate text-sm font-semibold text-ink">
-                            {cc.ownName}
-                          </span>
-                          <span className="rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
-                            {LEVEL_BADGE[cc.levelType]}
-                          </span>
-                          {hasChildren && (
-                            <span className="rounded-full bg-brand-subtle px-2 py-0.5 font-mono text-[10px] font-semibold text-brand">
-                              {childLabel}
-                            </span>
-                          )}
-                        </div>
-                        {depth > 0 && (
-                          <p className="mt-0.5 truncate text-[11px] text-ink-muted">
-                            {cc.name}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-
-                    <div
-                      className="flex flex-wrap items-center gap-3"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <div>
-                        {cc.approvalStatus === "PENDING_APPROVAL" ? (
-                          <span className="inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 text-xs font-semibold text-warning">
-                            Menunggu Approval
-                          </span>
-                        ) : cc.approvalStatus === "REJECTED" ? (
-                          <span className="inline-flex rounded-[4px] bg-danger-bg px-2 py-0.5 text-xs font-semibold text-danger">
-                            Rejected
-                          </span>
-                        ) : (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span
-                              className={
-                                cc.isActive
-                                  ? "inline-flex rounded-[4px] bg-success-bg px-2 py-0.5 text-xs font-semibold text-success"
-                                  : "inline-flex rounded-[4px] bg-danger-bg px-2 py-0.5 text-xs font-semibold text-danger"
-                              }
-                            >
-                              {cc.isActive ? "Aktif" : "Nonaktif"}
-                            </span>
-                            {hasPendingEdit && (
-                              <span className="inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 text-xs font-semibold text-warning">
-                                Menunggu Approval Edit
-                              </span>
-                            )}
-                            {!hasPendingEdit && hasPendingDeact && (
-                              <span className="inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 text-[11px] font-semibold text-warning">
-                                Induk Diusulkan Nonaktif
-                              </span>
-                            )}
-                            {!hasPendingEdit && !hasPendingDeact && hasPendingAncestor && (
-                              <span className="inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 text-[11px] font-semibold text-warning">
-                                Menunggu Approval Induk
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="inline-flex items-center gap-3">
-                        {isFinanceTeam && (
-                          <button
-                            type="button"
-                            disabled={editDisabled}
-                            title={
-                              editDisabled
-                                ? "Edit tidak aktif saat Cost Center berstatus Menunggu Approval atau Rejected."
-                                : "Edit Cost Center & tambah turunan"
-                            }
-                            onClick={() => openEditCostCenter(cc)}
-                            className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline disabled:cursor-not-allowed disabled:opacity-40"
-                          >
-                            <PencilSimple size={14} aria-hidden="true" />
-                            <span>Edit</span>
-                          </button>
-                        )}
-                        {isSuperAdmin && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleAdminDelete(
-                                "COST_CENTER",
-                                cc.id,
-                                `Cost Center ${cc.code} (${cc.name}) beserta turunannya`,
-                              )
-                            }
-                            className="inline-flex items-center gap-1 text-xs font-semibold text-danger hover:underline"
-                          >
-                            <Trash size={14} aria-hidden="true" />
-                            <span>Hapus</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {hasChildren && isExpanded && (
-                    <div className="mt-1.5 ml-5 border-l-2 border-border pl-4 space-y-1.5">
-                      {children.map((child) => renderTreeNode(child, depth + 1))}
-                    </div>
-                  )}
-                </div>
-              );
-            };
-
-            return (
-              <section className="rounded-[6px] border border-border bg-panel">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
-                  <div>
-                    <h2 className="text-sm font-semibold text-ink">
-                      Daftar Master Cost Center
-                    </h2>
-                    <p className="text-xs text-ink-secondary">
-                      Klik folder Unit atau Sub-unit untuk membuka turunannya. Penambahan (Import/Form) &amp; Edit memerlukan approval Finance Head.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {expandableIds.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={toggleExpandAll}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
-                      >
-                        {allExpanded ? (
-                          <CaretDown size={13} weight="bold" aria-hidden="true" />
-                        ) : (
-                          <CaretRight size={13} weight="bold" aria-hidden="true" />
-                        )}
-                        <span>{allExpanded ? "Tutup Semua" : "Buka Semua"}</span>
-                      </button>
-                    )}
-                    {isFinanceTeam && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={openImportCostCenterModal}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-brand bg-brand-subtle px-3 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg"
-                        >
-                          <UploadSimple size={14} weight="bold" aria-hidden="true" />
-                          <span>Import Cost Center</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={openAddCostCenterModal}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-brand px-3 text-xs font-semibold text-brand-fg hover:bg-brand-hover"
-                        >
-                          <Plus size={14} weight="bold" aria-hidden="true" />
-                          <span>Tambah Cost Center</span>
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                <div className="p-4">
-                  {rootCostCenters.length === 0 ? (
-                    <div className="rounded-[8px] border border-dashed border-border bg-subtle/30 px-4 py-10 text-center text-sm text-ink-secondary">
-                      Belum ada data Master Cost Center. Klik &quot;Tambah Cost Center&quot; atau lakukan Import CSV/Excel di atas.
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      {rootCostCenters.map((rootCc) => renderTreeNode(rootCc, 0))}
-                    </div>
-                  )}
-                </div>
-              </section>
-            );
-          })()}
+          {companyRollupSection}
 
           {/* Riwayat Batch Pengajuan Cost Center */}
           {data.costCenterBatches.length > 0 && (
@@ -2187,7 +2057,6 @@ export function BudgetingConsole() {
       {/* TAB 4: IMPORT DATA ANGGARAN (Tabel Data Anggaran berdasarkan Cost Center mengikuti kolom Template Excel + Detail) */}
       {activeTab === "imports" && (
         <div className="space-y-6">
-          {companyRollupSection}
           {(() => {
             const availableYears = Array.from(
               new Set([impYear, new Date().getFullYear(), ...data.budgetAllocations.map((a) => a.fiscalYear)]),
