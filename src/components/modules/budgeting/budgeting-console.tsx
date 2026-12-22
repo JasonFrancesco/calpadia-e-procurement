@@ -1362,38 +1362,6 @@ export function BudgetingConsole() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {isFinanceTeam && activeTab === "imports" && (
-            <>
-              <button
-                type="button"
-                disabled={activeCostCenterCount === 0}
-                title={
-                  activeCostCenterCount > 0
-                    ? "Input Data Anggaran secara manual melalui form"
-                    : "Minimal harus ada 1 Cost Center berstatus Aktif sebelum input anggaran"
-                }
-                onClick={openManualBudgetModal}
-                className="btn-secondary h-9 px-3.5 text-xs disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <Plus size={15} weight="bold" aria-hidden="true" />
-                <span>Input Anggaran Manual</span>
-              </button>
-              <button
-                type="button"
-                disabled={activeCostCenterCount === 0}
-                title={
-                  activeCostCenterCount > 0
-                    ? "Import Data Anggaran untuk seluruh unit / Cost Center Aktif sekaligus"
-                    : "Minimal harus ada 1 Cost Center berstatus Aktif sebelum import anggaran"
-                }
-                onClick={openImportBudgetModal}
-                className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-brand px-3.5 text-xs font-semibold text-brand-fg hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <UploadSimple size={15} weight="bold" aria-hidden="true" />
-                <span>Import Data Anggaran</span>
-              </button>
-            </>
-          )}
           {isSuperAdmin && (
             <button
               type="button"
@@ -2174,15 +2142,49 @@ export function BudgetingConsole() {
                 : yearAllocs.filter((a) => a.budgetType === impTypeFilter);
 
             return (
-              <section className="rounded-[6px] border border-border bg-panel">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
-                  <div>
-                    <h2 className="text-base font-semibold text-ink">
-                      Data Anggaran per Cost Center ({impYear})
-                    </h2>
-                    <p className="text-xs text-ink-secondary">
-                      Menampilkan data anggaran aktif sesuai format template Excel beserta sisa anggaran real-time. Klik <strong className="text-ink">&quot;Lihat Detail&quot;</strong> untuk rincian alokasi, hold, dan mutasi.
-                    </p>
+              <section className="surface-card overflow-hidden">
+                <div className="space-y-3 border-b border-border bg-subtle/50 px-5 py-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h2 className="text-base font-semibold text-ink">
+                        Data Anggaran per Cost Center ({impYear})
+                      </h2>
+                      <p className="text-xs text-ink-secondary">
+                        Menampilkan data anggaran aktif sesuai format template Excel beserta sisa anggaran real-time. Klik <strong className="text-ink">&quot;Lihat Detail&quot;</strong> untuk rincian alokasi, hold, dan mutasi.
+                      </p>
+                    </div>
+                    {isFinanceTeam && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={activeCostCenterCount === 0}
+                          title={
+                            activeCostCenterCount > 0
+                              ? "Import Data Anggaran untuk seluruh unit / Cost Center Aktif sekaligus"
+                              : "Minimal harus ada 1 Cost Center berstatus Aktif sebelum import anggaran"
+                          }
+                          onClick={openImportBudgetModal}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-brand bg-brand-subtle px-3 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <UploadSimple size={14} weight="bold" aria-hidden="true" />
+                          <span>Import Data Anggaran</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={activeCostCenterCount === 0}
+                          title={
+                            activeCostCenterCount > 0
+                              ? "Input Data Anggaran secara manual melalui form"
+                              : "Minimal harus ada 1 Cost Center berstatus Aktif sebelum input anggaran"
+                          }
+                          onClick={openManualBudgetModal}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-brand px-3 text-xs font-semibold text-brand-fg hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <Plus size={14} weight="bold" aria-hidden="true" />
+                          <span>Input Anggaran Manual</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 text-xs">
                     <label htmlFor="imp-table-year" className="sr-only">
