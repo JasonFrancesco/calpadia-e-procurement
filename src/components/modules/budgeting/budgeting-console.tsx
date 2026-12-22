@@ -912,6 +912,7 @@ export function BudgetingConsole() {
   for (const u of companyRollup.units) indexRollupNodes(u);
 
   const masterHierarchyRows: { cc: CostCenter; depth: number; childCount: number }[] = [];
+  const expandableMasterIds: string[] = [];
   {
     const childrenByParent = new Map<string, CostCenter[]>();
     const roots: CostCenter[] = [];
@@ -924,6 +925,9 @@ export function BudgetingConsole() {
         roots.push(cc);
       }
     }
+    for (const [parentId, kids] of childrenByParent.entries()) {
+      if (kids.length > 0) expandableMasterIds.push(parentId);
+    }
     const visited = new Set<string>();
     const walk = (cc: CostCenter, depth: number) => {
       if (visited.has(cc.id)) return;
@@ -932,10 +936,33 @@ export function BudgetingConsole() {
         a.code.localeCompare(b.code),
       );
       masterHierarchyRows.push({ cc, depth, childCount: kids.length });
-      for (const kid of kids) walk(kid, depth + 1);
+      if (kids.length > 0 && expandedCcIds.has(cc.id)) {
+        for (const kid of kids) walk(kid, depth + 1);
+      }
     };
     for (const r of roots.sort((a, b) => a.code.localeCompare(b.code))) walk(r, 0);
   }
+
+  const allMasterExpanded =
+    expandableMasterIds.length > 0 &&
+    expandableMasterIds.every((id) => expandedCcIds.has(id));
+
+  const toggleMasterFolder = (id: string) => {
+    setExpandedCcIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleAllMasterFolders = () => {
+    if (allMasterExpanded) {
+      setExpandedCcIds(new Set());
+    } else {
+      setExpandedCcIds(new Set(expandableMasterIds));
+    }
+  };
 
   const showMasterActions = activeTab === "cost-centers";
 
@@ -953,24 +980,42 @@ export function BudgetingConsole() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-4">
-          {showMasterActions && isFinanceTeam && (
+          {showMasterActions && (
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={openImportCostCenterModal}
-                className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-brand bg-brand-subtle px-3 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg"
-              >
-                <UploadSimple size={14} weight="bold" aria-hidden="true" />
-                <span>Import Cost Center</span>
-              </button>
-              <button
-                type="button"
-                onClick={openAddCostCenterModal}
-                className="inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-brand px-3 text-xs font-semibold text-brand-fg hover:bg-brand-hover"
-              >
-                <Plus size={14} weight="bold" aria-hidden="true" />
-                <span>Tambah Cost Center</span>
-              </button>
+              {expandableMasterIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={toggleAllMasterFolders}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
+                >
+                  {allMasterExpanded ? (
+                    <CaretDown size={13} weight="bold" aria-hidden="true" />
+                  ) : (
+                    <CaretRight size={13} weight="bold" aria-hidden="true" />
+                  )}
+                  <span>{allMasterExpanded ? "Tutup Semua" : "Buka Semua"}</span>
+                </button>
+              )}
+              {isFinanceTeam && (
+                <>
+                  <button
+                    type="button"
+                    onClick={openImportCostCenterModal}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-brand bg-brand-subtle px-3 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg"
+                  >
+                    <UploadSimple size={14} weight="bold" aria-hidden="true" />
+                    <span>Import Cost Center</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openAddCostCenterModal}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-brand px-3 text-xs font-semibold text-brand-fg hover:bg-brand-hover"
+                  >
+                    <Plus size={14} weight="bold" aria-hidden="true" />
+                    <span>Tambah Cost Center</span>
+                  </button>
+                </>
+              )}
             </div>
           )}
           <div className="text-right">
@@ -1059,23 +1104,54 @@ export function BudgetingConsole() {
                 const hasPendingDeact = pendingDeactSet.has(cc.id);
                 const editDisabled =
                   cc.approvalStatus !== "ACTIVE" || hasPendingEdit || hasPendingAncestor;
+                const hasChildren = childCount > 0;
+                const isExpanded = expandedCcIds.has(cc.id);
+                const childCountLabel =
+                  cc.levelType === "UNIT"
+                    ? `${childCount} sub-unit`
+                    : `${childCount} sub sub-unit`;
 
                 return (
                   <tr
                     key={cc.id}
-                    className={
+                    onClick={hasChildren ? () => toggleMasterFolder(cc.id) : undefined}
+                    className={`${
                       depth === 0
                         ? "bg-subtle/30 font-semibold"
                         : depth === 1
                           ? "bg-panel"
                           : "bg-panel text-ink-secondary"
-                    }
+                    } ${hasChildren ? "cursor-pointer transition-colors hover:bg-subtle/60" : ""}`}
                   >
                     <td className="px-4 py-2.5">
                       <div
-                        style={{ paddingLeft: `${depth * 20}px` }}
+                        style={{ paddingLeft: `${depth * 22}px` }}
                         className="flex items-center gap-2"
                       >
+                        <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center text-ink-muted">
+                          {hasChildren ? (
+                            isExpanded ? (
+                              <CaretDown size={13} weight="bold" aria-hidden="true" />
+                            ) : (
+                              <CaretRight size={13} weight="bold" aria-hidden="true" />
+                            )
+                          ) : (
+                            <span className="h-1.5 w-1.5 rounded-full bg-border-strong" />
+                          )}
+                        </span>
+                        <span
+                          className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[5px] ${
+                            hasChildren
+                              ? "bg-brand-subtle text-brand"
+                              : "bg-subtle text-ink-muted"
+                          }`}
+                        >
+                          {hasChildren && isExpanded ? (
+                            <FolderOpen size={14} weight="duotone" aria-hidden="true" />
+                          ) : (
+                            <Folder size={14} weight="duotone" aria-hidden="true" />
+                          )}
+                        </span>
                         <span className="font-mono text-[11px] font-semibold text-brand">
                           {cc.code}
                         </span>
@@ -1083,6 +1159,11 @@ export function BudgetingConsole() {
                         <span className="rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
                           {LEVEL_BADGE[cc.levelType]}
                         </span>
+                        {hasChildren && (
+                          <span className="rounded-full bg-brand-subtle px-2 py-0.5 text-[10px] font-semibold text-brand">
+                            {childCountLabel}
+                          </span>
+                        )}
                       </div>
                     </td>
                     <td className="px-4 py-2.5 text-right font-mono tabular-nums-strict whitespace-nowrap">
@@ -1127,7 +1208,10 @@ export function BudgetingConsole() {
                           </div>
                         </td>
                         {(isFinanceTeam || isSuperAdmin) && (
-                          <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                          <td
+                            className="px-4 py-2.5 text-right whitespace-nowrap"
+                            onClick={(e) => e.stopPropagation()}
+                          >
                             <div className="inline-flex items-center gap-2.5">
                               {isFinanceTeam && (
                                 <button
