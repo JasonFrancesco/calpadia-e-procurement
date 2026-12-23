@@ -65,6 +65,7 @@ export async function GET() {
     userRoles: session.roles,
     organizationUnits: data.organizationUnits,
     costCenters: visibleCostCenters,
+    companyBudgetCeilings: data.companyBudgetCeilings ?? {},
     costCenterBatches: data.costCenterBatches,
     costCenterChangeRequests: data.costCenterChangeRequests,
     budgetImportBatches: data.budgetImportBatches,

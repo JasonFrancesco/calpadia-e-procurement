@@ -9,6 +9,7 @@ import {
   normalizeHierarchySegment,
   normalizeKeySegment,
 } from "@/lib/domain/budgeting-rules";
+import { formatIDR } from "@/lib/format";
 import { getCurrentSession, hasAnyRole } from "@/lib/session";
 import {
   appendAuditLog,
@@ -123,6 +124,31 @@ export async function POST(request: Request) {
           error: `Unit "${unitName}" sudah terdaftar di level teratas. Gunakan nama lain atau tambah Sub-unit melalui menu Edit pada Unit tersebut.`,
         },
       };
+    }
+
+    // Validasi terhadap Sisa Pagu Anggaran Perusahaan (bila plafon perusahaan sudah ditetapkan)
+    const currentYearKey = String(new Date().getFullYear());
+    const companyPlafon = data.companyBudgetCeilings?.[currentYearKey] ?? 0;
+    const batchPaguTotal =
+      unitPaguAmount +
+      subUnits.reduce(
+        (s, su) => s + su.paguAmount + su.subSubUnits.reduce((ss, ssu) => ss + ssu.paguAmount, 0),
+        0,
+      );
+    if (companyPlafon > 0 && batchPaguTotal > 0) {
+      const existingDistributed = data.costCenters
+        .filter((c) => c.approvalStatus !== "REJECTED")
+        .reduce((s, c) => s + Math.max(0, Number(c.paguAmount ?? 0)), 0);
+      const remainingCompanyPagu = Math.max(0, companyPlafon - existingDistributed);
+      if (batchPaguTotal > remainingCompanyPagu) {
+        return {
+          status: 400 as const,
+          body: {
+            ok: false,
+            error: `HARD BLOCK: Total pembagian pagu batch ini (${formatIDR(batchPaguTotal)}) melebihi Sisa Pagu Anggaran Perusahaan (${formatIDR(remainingCompanyPagu)}).`,
+          },
+        };
+      }
     }
 
     const now = new Date().toISOString();

@@ -665,6 +665,7 @@ export interface EprocStoreData {
   vendorRevisionCredentials: VendorRevisionCredentialRecord[];
   vendors: VendorRecord[];
   costCenters: CostCenterRecord[];
+  companyBudgetCeilings?: Record<string, number>;
   costCenterBatches: CostCenterBatchRecord[];
   costCenterChangeRequests: CostCenterChangeRequestRecord[];
   budgetImportBatches: BudgetImportBatchRecord[];
@@ -863,6 +864,7 @@ async function createInitialStore(): Promise<EprocStoreData> {
     vendorRevisionCredentials: [],
     vendors: [],
     costCenters: [],
+    companyBudgetCeilings: {},
     costCenterBatches: [],
     costCenterChangeRequests: [],
     budgetImportBatches: [],
@@ -1084,6 +1086,7 @@ async function normalizeLoadedStore(
         updatedAt: cc.updatedAt,
       };
     }),
+    companyBudgetCeilings: parsed.companyBudgetCeilings ?? {},
     costCenterBatches: parsed.costCenterBatches ?? [],
     costCenterChangeRequests: parsed.costCenterChangeRequests ?? [],
     budgetImportBatches: (parsed.budgetImportBatches ?? []).map((b) => ({

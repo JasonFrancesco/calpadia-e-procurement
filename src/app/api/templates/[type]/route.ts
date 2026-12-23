@@ -27,10 +27,10 @@ export async function GET(
   if (type === "cost-center") {
     if (format === "csv") {
       const csv = [
-        "unit,sub_unit,sub_sub_unit",
-        "IT,,",
-        "IT,Infra,",
-        "IT,Infra,Network",
+        "unit,sub_unit,sub_sub_unit,pagu_anggaran",
+        "IT,,,1000000000",
+        "IT,Infra,,500000000",
+        "IT,Infra,Network,250000000",
       ].join("\r\n");
       return new NextResponse(csv, {
         status: 200,
