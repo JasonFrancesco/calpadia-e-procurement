@@ -1531,7 +1531,7 @@ export function BudgetingConsole() {
                 </th>
                 <th className="px-4 py-2.5 text-right align-top">
                   <div>Total dari Bawahan</div>
-                  <div className="text-[10px] font-normal text-ink-muted">Sub-unit di bawahnya</div>
+                  <div className="text-[10px] font-normal text-ink-muted">Sub unit dan sub sub unit dibawahnya</div>
                 </th>
                 <th className="px-4 py-2.5 text-right align-top">
                   <div>Total Anggaran</div>
@@ -4982,7 +4982,7 @@ export function BudgetingConsole() {
 
         const sourceRuleLabel =
           targetLevelType === "UNIT"
-            ? "Unit lain (setingkat) atau Sub-unit di bawahnya (1 lingkup)"
+            ? "Unit lain (setingkat) atau Sub unit dan sub sub unit dibawahnya (1 lingkup)"
             : targetLevelType === "SUB_UNIT"
               ? "Sub-unit selevel (1 Unit), Unit induknya (1 tingkat di atas), atau Sub sub-unit di bawahnya (1 lingkup)"
               : targetLevelType === "SUB_SUB_UNIT"
