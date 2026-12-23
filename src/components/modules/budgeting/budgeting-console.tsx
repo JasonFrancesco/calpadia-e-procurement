@@ -2493,7 +2493,7 @@ export function BudgetingConsole() {
                         </td>
                         <td className="px-4 py-3 text-ink">
                           <span className="font-mono font-semibold text-brand">{r.targetCostCenterCode}</span>{" "}
-                          — {r.targetBudgetName} ({r.targetBudgetType} · {r.targetQuarter})
+                          — {r.targetCostCenterName}
                           {r.decisionNotes && r.status === "REJECTED" && (
                             <p className="mt-0.5 text-danger">Alasan reject: {r.decisionNotes}</p>
                           )}
