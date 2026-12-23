@@ -33,7 +33,7 @@ const createReallocationSchema = z.object({
   targetCostCenterId: z.string().min(1, "Cost Center tujuan wajib dipilih."),
   targetBudgetType: z.enum(["CAPEX", "OPEX"]).optional().default("OPEX"),
   targetBudgetName: z.string().trim().max(160).optional().default(""),
-  targetQuarter: z.enum(["Q1", "Q2", "Q3", "Q4"]),
+  targetQuarter: z.enum(["Q1", "Q2", "Q3", "Q4"]).optional().default("Q1"),
   notes: z.string().trim().max(1000).optional().default(""),
 });
 
