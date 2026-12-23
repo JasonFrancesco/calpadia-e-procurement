@@ -1489,33 +1489,6 @@ export function BudgetingConsole() {
         )}
       </div>
 
-      <div className="calpadia-stagger grid grid-cols-2 gap-3 border-b border-border bg-panel px-5 py-3.5 text-xs sm:grid-cols-4">
-        <div>
-          <p className="text-ink-muted">Total CapEx</p>
-          <p className="mt-0.5 font-mono font-semibold text-ink tabular-nums-strict">
-            <AnimatedIDR value={companyRollup.companyCapexAllocated} />
-          </p>
-        </div>
-        <div>
-          <p className="text-ink-muted">Total OpEx</p>
-          <p className="mt-0.5 font-mono font-semibold text-ink tabular-nums-strict">
-            <AnimatedIDR value={companyRollup.companyOpexAllocated} />
-          </p>
-        </div>
-        <div>
-          <p className="text-ink-muted">Sedang Di-hold (Pengajuan)</p>
-          <p className="mt-0.5 font-mono font-semibold text-warning tabular-nums-strict">
-            <AnimatedIDR value={companyRollup.companyHeld} />
-          </p>
-        </div>
-        <div>
-          <p className="text-ink-muted">Total Sisa Tersedia</p>
-          <p className="mt-0.5 font-mono font-semibold text-success tabular-nums-strict">
-            <AnimatedIDR value={companyRollup.companyRemaining} />
-          </p>
-        </div>
-      </div>
-
       {masterHierarchyRows.length === 0 ? (
         <div className="p-8 text-center text-sm text-ink-secondary">
           Belum ada data Master Cost Center. Klik &quot;Tambah Cost Center&quot; atau lakukan Import CSV/Excel di atas.
