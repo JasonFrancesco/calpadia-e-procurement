@@ -660,14 +660,12 @@ export function BudgetingConsole() {
   const activeAdhocAllocated = activeAdhocAllocs.reduce((s, a) => s + a.allocatedAmount, 0);
   const activeAdhocRemaining = Math.max(0, sumRem(activeAdhocAllocs));
 
-  const effectiveAllocId =
-    selectedAllocId === "ADHOC_ONLY" && activeAdhocAllocs.length > 0
-      ? "ADHOC_ONLY"
-      : activeRegularAllocs.some((a) => a.id === selectedAllocId)
-        ? selectedAllocId
-        : (activeRegularAllocs[0]?.id ?? (activeAdhocAllocs.length > 0 ? "ADHOC_ONLY" : ""));
+  // Ad-hoc hanya pelengkap: tidak bisa dipilih langsung, hanya menutup kekurangan pos CapEx/OpEx secara otomatis.
+  const effectiveAllocId = activeRegularAllocs.some((a) => a.id === selectedAllocId)
+    ? selectedAllocId
+    : (activeRegularAllocs[0]?.id ?? "");
 
-  const isAdhocOnlySelection = effectiveAllocId === "ADHOC_ONLY";
+  const isAdhocOnlySelection = false as boolean;
   const selectedRegularAlloc = isAdhocOnlySelection
     ? undefined
     : activeRegularAllocs.find((a) => a.id === effectiveAllocId);
@@ -2043,32 +2041,6 @@ export function BudgetingConsole() {
                                 </tr>
                               );
                             })}
-                            {activeAdhocAllocs.length > 0 && (
-                              <tr
-                                onClick={() => setSelectedAllocId("ADHOC_ONLY")}
-                                className={`cursor-pointer transition-colors ${
-                                  isAdhocOnlySelection
-                                    ? "bg-warning-bg/80"
-                                    : "bg-warning-bg/30 hover:bg-warning-bg/60"
-                                }`}
-                              >
-                                <td className="px-3 py-2 font-semibold text-warning">
-                                  <div className="flex items-center gap-1.5">
-                                    <span>Anggaran Ad-hoc {selectedType}</span>
-                                    <span className="rounded-[4px] bg-warning/15 px-1.5 py-0.5 text-[10px] font-semibold text-warning">
-                                      Approval di PR
-                                    </span>
-                                  </div>
-                                </td>
-                                <td className="px-3 py-2 text-center font-mono text-ink-muted">-</td>
-                                <td className="px-3 py-2 text-right font-mono tabular-nums-strict text-ink-secondary whitespace-nowrap">
-                                  {formatIDR(activeAdhocAllocated)}
-                                </td>
-                                <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict text-warning whitespace-nowrap">
-                                  {formatIDR(activeAdhocRemaining)}
-                                </td>
-                              </tr>
-                            )}
                           </tbody>
                         </table>
                       </div>
@@ -2192,9 +2164,9 @@ export function BudgetingConsole() {
                       value={effectiveAllocId}
                       onChange={(e) => setSelectedAllocId(e.target.value)}
                       className="field-control"
-                      disabled={activeRegularAllocs.length === 0 && activeAdhocAllocs.length === 0}
+                      disabled={activeRegularAllocs.length === 0}
                     >
-                      {activeRegularAllocs.length === 0 && activeAdhocAllocs.length === 0 && (
+                      {activeRegularAllocs.length === 0 && (
                         <option value="">Belum ada pos anggaran aktif</option>
                       )}
                       {activeRegularAllocs.map((a) => {
@@ -2205,11 +2177,6 @@ export function BudgetingConsole() {
                           </option>
                         );
                       })}
-                      {activeAdhocAllocs.length > 0 && (
-                        <option value="ADHOC_ONLY">
-                          Belanja Ad-hoc (Di luar rencana Excel) — Sisa Ad-hoc {formatIDR(activeAdhocRemaining)}
-                        </option>
-                      )}
                     </select>
                   </div>
 

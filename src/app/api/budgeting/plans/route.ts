@@ -123,7 +123,17 @@ export async function POST(request: Request) {
     )[0];
     const adhocRemaining = adhocAlloc ? Math.max(0, computeRemainingBudget(adhocAlloc)) : 0;
 
-    const isAdhocOnly = input.budgetAllocationId === "ADHOC_ONLY";
+    // Ad-hoc hanya pelengkap: tidak boleh dipilih langsung sebagai sumber pengajuan.
+    if (input.budgetAllocationId === "ADHOC_ONLY") {
+      return {
+        status: 400 as const,
+        body: {
+          ok: false,
+          error: "Anggaran Ad-hoc tidak dapat dipilih langsung. Pilih pos CapEx/OpEx; Ad-hoc hanya menutup kekurangan secara otomatis.",
+        },
+      };
+    }
+    const isAdhocOnly = false as boolean;
     const selectedRegularAlloc = isAdhocOnly
       ? undefined
       : input.budgetAllocationId
