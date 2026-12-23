@@ -1402,39 +1402,39 @@ export function BudgetingConsole() {
 
   const companyRollupSection = (
     <section className="surface-card overflow-hidden">
-      <div className="space-y-3 border-b border-border bg-subtle/50 px-5 py-4">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
+      <div className="space-y-3.5 border-b border-border bg-subtle/50 px-5 py-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0 flex-1">
             <h2 className="text-base font-semibold text-ink">
               {showMasterActions
                 ? `Master Cost Center & Ringkasan Anggaran (Tahun ${rollupYear})`
                 : `Ringkasan Anggaran Perusahaan & Per Unit (Tahun ${rollupYear})`}
             </h2>
-            <p className="text-xs text-ink-secondary">
+            <p className="mt-0.5 text-xs text-ink-secondary">
               Total anggaran tiap Unit otomatis dihitung dari anggaran sendiri ditambah seluruh Sub-unit &amp; Sub sub-unit di bawahnya.
             </p>
           </div>
-          <div className="ml-auto flex flex-wrap items-start gap-6 text-right">
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
+          <div className="flex shrink-0 flex-wrap items-center gap-5 lg:justify-end">
+            <div className="lg:text-right">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted whitespace-nowrap">
                 Total Pagu Anggaran Perusahaan
               </p>
-              <p className="font-mono text-xl font-bold text-success tabular-nums-strict">
+              <p className="mt-0.5 font-mono text-lg font-bold text-success tabular-nums-strict whitespace-nowrap">
                 <AnimatedIDR value={totalPaguPerusahaan} />
               </p>
             </div>
-            <div className="border-l border-border pl-6">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
+            <div className="border-l border-border pl-5 lg:text-right">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted whitespace-nowrap">
                 Total Anggaran Perusahaan ({companyRollup.unitCount} Unit)
               </p>
-              <p className="font-mono text-xl font-bold text-brand tabular-nums-strict">
+              <p className="mt-0.5 font-mono text-lg font-bold text-brand tabular-nums-strict whitespace-nowrap">
                 <AnimatedIDR value={totalCompanyBudgetShown} />
               </p>
             </div>
           </div>
         </div>
         {showMasterActions && (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
             {expandableMasterIds.length > 0 && (
               <button
                 type="button"
