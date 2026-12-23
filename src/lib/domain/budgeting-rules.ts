@@ -590,6 +590,10 @@ export function computeBudgetRollupSummary(params: {
 
     const ownPagu = Math.max(0, Number(cc.paguAmount ?? 0));
     const ownAllocated = Math.max(ownPagu, directAllocated);
+    const ownRemaining =
+      ownPagu > 0
+        ? Math.max(0, ownPagu - directAllocated)
+        : Math.max(0, directAllocated - ownRealized - ownHeld);
 
     const childRecords = (childrenMap.get(cc.id) ?? [])
       .filter((c) => !visited.has(c.id))
@@ -599,6 +603,7 @@ export function computeBudgetRollupSummary(params: {
     const childrenAllocated = childNodes.reduce((s, c) => s + c.rollupAllocated, 0);
     const childrenRealized = childNodes.reduce((s, c) => s + c.rollupRealized, 0);
     const childrenHeld = childNodes.reduce((s, c) => s + c.rollupHeld, 0);
+    const childrenRemaining = childNodes.reduce((s, c) => s + c.rollupRemaining, 0);
     const childrenCapexAlloc = childNodes.reduce((s, c) => s + c.capexAllocated, 0);
     const childrenOpexAlloc = childNodes.reduce((s, c) => s + c.opexAllocated, 0);
     const childrenCapexRem = childNodes.reduce((s, c) => s + c.capexRemaining, 0);
@@ -607,6 +612,7 @@ export function computeBudgetRollupSummary(params: {
     const rollupAllocated = ownAllocated + childrenAllocated;
     const rollupRealized = ownRealized + childrenRealized;
     const rollupHeld = ownHeld + childrenHeld;
+    const rollupRemaining = ownRemaining + childrenRemaining;
 
     return {
       costCenterId: cc.id,
@@ -618,12 +624,12 @@ export function computeBudgetRollupSummary(params: {
       ownAllocated,
       ownRealized,
       ownHeld,
-      ownRemaining: ownAllocated - ownRealized - ownHeld,
+      ownRemaining,
       childrenAllocated,
       rollupAllocated,
       rollupRealized,
       rollupHeld,
-      rollupRemaining: rollupAllocated - rollupRealized - rollupHeld,
+      rollupRemaining,
       capexAllocated: ownCapexAlloc + childrenCapexAlloc,
       opexAllocated: ownOpexAlloc + childrenOpexAlloc,
       capexRemaining: ownCapexRem + childrenCapexRem,
@@ -643,13 +649,14 @@ export function computeBudgetRollupSummary(params: {
   const companyAllocated = units.reduce((s, u) => s + u.rollupAllocated, 0);
   const companyRealized = units.reduce((s, u) => s + u.rollupRealized, 0);
   const companyHeld = units.reduce((s, u) => s + u.rollupHeld, 0);
+  const companyRemaining = units.reduce((s, u) => s + u.rollupRemaining, 0);
 
   return {
     fiscalYear: params.fiscalYear,
     companyAllocated,
     companyRealized,
     companyHeld,
-    companyRemaining: companyAllocated - companyRealized - companyHeld,
+    companyRemaining,
     companyCapexAllocated: units.reduce((s, u) => s + u.capexAllocated, 0),
     companyOpexAllocated: units.reduce((s, u) => s + u.opexAllocated, 0),
     companyCapexRemaining: units.reduce((s, u) => s + u.capexRemaining, 0),

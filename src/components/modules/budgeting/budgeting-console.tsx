@@ -1394,12 +1394,13 @@ export function BudgetingConsole() {
   };
 
   const showMasterActions = activeTab === "cost-centers";
-  const totalPaguPerusahaan = data.costCenters
+  const totalPaguAwalPerusahaan = data.costCenters
     .filter((c) => c.approvalStatus === "ACTIVE")
     .reduce((sum, c) => sum + Math.max(0, Number(c.paguAmount ?? 0)), 0);
   const totalCompanyBudgetShown = data.budgetAllocations
     .filter((a) => a.fiscalYear === rollupYear)
     .reduce((sum, a) => sum + a.allocatedAmount, 0);
+  const totalPaguPerusahaan = Math.max(0, totalPaguAwalPerusahaan - totalCompanyBudgetShown);
 
   const companyRollupSection = (
     <section className="surface-card overflow-hidden">
