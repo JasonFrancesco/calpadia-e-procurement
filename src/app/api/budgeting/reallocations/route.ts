@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
+  computeCostCenterAvailablePagu,
   computeRemainingBudget,
   isCostCenterUsableForBudget,
   isEligibleReallocationSource,
@@ -138,13 +139,18 @@ export async function POST(request: Request) {
           .filter((item) => item.remaining > 0)
           .sort((a, b) => b.remaining - a.remaining);
 
-        const totalCcRemaining = ccAllocsWithRemaining.reduce((sum, item) => sum + item.remaining, 0);
+        const totalAllocRemaining = ccAllocsWithRemaining.reduce((sum, item) => sum + item.remaining, 0);
+        const totalCcRemaining = computeCostCenterAvailablePagu({
+          costCenter: srcCc,
+          allocations: data.budgetAllocations,
+          fiscalYear: input.fiscalYear,
+        });
         if (totalCcRemaining <= 0) {
           return {
             status: 400 as const,
             body: {
               ok: false,
-              error: `Sumber #${i + 1} (${srcCc.code} — ${srcCc.name}): Tidak memiliki Sisa Tersedia pada tahun ${input.fiscalYear}.`,
+              error: `Sumber #${i + 1} (${srcCc.code} — ${srcCc.name}): Tidak memiliki Sisa Pagu Tersedia pada tahun ${input.fiscalYear}.`,
             },
           };
         }
@@ -153,13 +159,27 @@ export async function POST(request: Request) {
             status: 400 as const,
             body: {
               ok: false,
-              error: `Sumber #${i + 1} (${srcCc.code} — ${srcCc.name}): Nominal pemotongan (${formatIDR(s.amount)}) melebihi Sisa Tersedia Cost Center (${formatIDR(totalCcRemaining)}). Dana yang sedang di-hold atau terealisasi tidak dapat dipindahkan.`,
+              error: `Sumber #${i + 1} (${srcCc.code} — ${srcCc.name}): Nominal pemotongan (${formatIDR(s.amount)}) melebihi Sisa Pagu Tersedia Cost Center (${formatIDR(totalCcRemaining)}). Dana yang sedang di-hold atau terealisasi tidak dapat dipindahkan.`,
             },
           };
         }
 
-        // Distribusikan pemotongan otomatis ke alokasi yang tersedia di Cost Center sumber
+        // Ambil dulu dari Pagu yang belum dirinci ke pos (jika ada), sisanya dari alokasi pos yang tersedia
+        const unallocatedPagu = Math.max(0, totalCcRemaining - totalAllocRemaining);
         let remainingToCut = s.amount;
+        if (unallocatedPagu > 0 && remainingToCut > 0) {
+          const cutFromPagu = Math.min(unallocatedPagu, remainingToCut);
+          resolvedSources.push({
+            sourceAllocationId: "PAGU_UNALLOCATED",
+            sourceCostCenterId: srcCc.id,
+            sourceCostCenterCode: srcCc.code,
+            sourceCostCenterName: srcCc.name,
+            sourceBudgetName: "Pagu Cost Center",
+            sourceBudgetType: input.targetBudgetType,
+            amount: cutFromPagu,
+          });
+          remainingToCut -= cutFromPagu;
+        }
         for (const { alloc, remaining } of ccAllocsWithRemaining) {
           if (remainingToCut <= 0) break;
           const cut = Math.min(remaining, remainingToCut);

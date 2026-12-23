@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   applyCostCenterEditCascade,
   buildCostCenterPath,
+  computeCostCenterAvailablePagu,
   computeRemainingBudget,
   hasActiveBudgetHoldInSubtree,
   validateBudgetItemsAgainstPagu,
@@ -484,14 +485,15 @@ export async function POST(
 
         for (const item of batch.items) {
           if (item.budgetType === "ADHOC") {
-            const unitRegRem = data.budgetAllocations
-              .filter(
-                (a) =>
-                  a.costCenterId === item.costCenterId &&
-                  a.fiscalYear === batch.fiscalYear &&
-                  a.budgetType !== "ADHOC",
-              )
-              .reduce((sum, a) => sum + Math.max(0, computeRemainingBudget(a)), 0);
+            const unitCcRec = data.costCenters.find((c) => c.id === item.costCenterId);
+            const unitRegRem = unitCcRec
+              ? computeCostCenterAvailablePagu({
+                  costCenter: unitCcRec,
+                  allocations: data.budgetAllocations,
+                  fiscalYear: batch.fiscalYear,
+                  excludeAdhoc: true,
+                })
+              : 0;
             if (item.allocatedBudget > unitRegRem) {
               return {
                 status: 400 as const,
@@ -686,8 +688,35 @@ export async function POST(
       const submitter = data.users.find((u) => u.id === realloc.submittedBy);
 
       if (decision === "APPROVED") {
-        // Re-validasi ketersediaan Sisa Tersedia di setiap pos sumber saat approval
+        // Re-validasi ketersediaan Sisa Pagu / Tersedia di setiap sumber saat approval
         for (const src of realloc.sources) {
+          if (src.sourceAllocationId === "PAGU_UNALLOCATED") {
+            const srcCcRec = data.costCenters.find((c) => c.id === src.sourceCostCenterId);
+            if (!srcCcRec) {
+              return {
+                status: 400 as const,
+                body: {
+                  ok: false,
+                  error: `Cost Center sumber (${src.sourceCostCenterCode}) sudah tidak ditemukan.`,
+                },
+              };
+            }
+            const remPagu = computeCostCenterAvailablePagu({
+              costCenter: srcCcRec,
+              allocations: data.budgetAllocations,
+              fiscalYear: realloc.fiscalYear,
+            });
+            if (src.amount > remPagu) {
+              return {
+                status: 400 as const,
+                body: {
+                  ok: false,
+                  error: `Gagal Approve: Sisa Pagu Cost Center sumber (${src.sourceCostCenterCode}) sekarang hanya ${formatIDR(remPagu)}, kurang dari nominal realokasi ${formatIDR(src.amount)}.`,
+                },
+              };
+            }
+            continue;
+          }
           const srcAlloc = data.budgetAllocations.find((a) => a.id === src.sourceAllocationId);
           if (!srcAlloc) {
             return {
@@ -710,13 +739,43 @@ export async function POST(
           }
         }
 
-        // 1) Kurangi alokasi di setiap pos sumber (REALLOCATE_OUT)
+        // 1) Kurangi pagu / alokasi di setiap sumber (REALLOCATE_OUT)
+        let allocatedTransferAmount = 0;
         for (const src of realloc.sources) {
+          const srcCcRec = data.costCenters.find((c) => c.id === src.sourceCostCenterId);
+          if (src.sourceAllocationId === "PAGU_UNALLOCATED") {
+            if (srcCcRec) {
+              srcCcRec.paguAmount = Math.max(0, (srcCcRec.paguAmount ?? 0) - src.amount);
+              srcCcRec.updatedAt = now;
+            }
+            const balAfter = srcCcRec
+              ? computeCostCenterAvailablePagu({
+                  costCenter: srcCcRec,
+                  allocations: data.budgetAllocations,
+                  fiscalYear: realloc.fiscalYear,
+                })
+              : 0;
+            data.budgetLedgerHistories.unshift({
+              id: crypto.randomUUID(),
+              budgetAllocationId: `pagu:${src.sourceCostCenterId}`,
+              budgetPlanId: null,
+              costCenterCode: src.sourceCostCenterCode,
+              budgetType: src.sourceBudgetType,
+              movementType: "REALLOCATE_OUT",
+              amountDelta: -src.amount,
+              balanceAfter: balAfter,
+              notes: `Realokasi Pagu Keluar [${realloc.reallocationCode}] → ${realloc.targetCostCenterCode}`,
+              actorUsername: session.username,
+              createdAt: now,
+            });
+            continue;
+          }
+
           const srcAlloc = data.budgetAllocations.find((a) => a.id === src.sourceAllocationId)!;
           srcAlloc.allocatedAmount = Math.max(0, srcAlloc.allocatedAmount - src.amount);
           srcAlloc.annualAmount = Math.max(0, srcAlloc.annualAmount - src.amount);
           srcAlloc.updatedAt = now;
-          const srcCcRec = data.costCenters.find((c) => c.id === src.sourceCostCenterId);
+          allocatedTransferAmount += src.amount;
           if (srcCcRec && typeof srcCcRec.paguAmount === "number") {
             srcCcRec.paguAmount = Math.max(0, srcCcRec.paguAmount - src.amount);
           }
@@ -736,55 +795,79 @@ export async function POST(
           });
         }
 
-        // 2) Tambah atau buat pos anggaran di Cost Center tujuan (REALLOCATE_IN)
-        const targetNorm = realloc.targetBudgetName.trim().toLowerCase();
-        let targetAlloc = data.budgetAllocations.find(
-          (a) =>
-            a.costCenterId === realloc.targetCostCenterId &&
-            a.fiscalYear === realloc.fiscalYear &&
-            a.budgetType === realloc.targetBudgetType &&
-            a.budgetName.trim().toLowerCase() === targetNorm,
-        );
-        if (!targetAlloc) {
-          targetAlloc = {
-            id: crypto.randomUUID(),
-            costCenterId: realloc.targetCostCenterId,
-            fiscalYear: realloc.fiscalYear,
-            budgetName: realloc.targetBudgetName,
-            budgetType: realloc.targetBudgetType,
-            implementationQuarter: realloc.targetQuarter,
-            annualAmount: realloc.totalAmount,
-            allocatedAmount: realloc.totalAmount,
-            realizedAmount: 0,
-            heldAmount: 0,
-            updatedAt: now,
-          };
-          data.budgetAllocations.push(targetAlloc);
-        } else {
-          targetAlloc.annualAmount += realloc.totalAmount;
-          targetAlloc.allocatedAmount += realloc.totalAmount;
-          targetAlloc.updatedAt = now;
-        }
-
+        // 2) Tambah pagu di Cost Center tujuan (dan tambah alokasi bila ada dana dari pos teralokasi)
         const targetCcRec = data.costCenters.find((c) => c.id === realloc.targetCostCenterId);
         if (targetCcRec) {
           targetCcRec.paguAmount = (targetCcRec.paguAmount ?? 0) + realloc.totalAmount;
+          targetCcRec.updatedAt = now;
         }
 
-        const targetBalanceAfter = computeRemainingBudget(targetAlloc);
-        data.budgetLedgerHistories.unshift({
-          id: crypto.randomUUID(),
-          budgetAllocationId: targetAlloc.id,
-          budgetPlanId: null,
-          costCenterCode: realloc.targetCostCenterCode,
-          budgetType: realloc.targetBudgetType,
-          movementType: "REALLOCATE_IN",
-          amountDelta: realloc.totalAmount,
-          balanceAfter: targetBalanceAfter,
-          notes: `Realokasi Masuk [${realloc.reallocationCode}] dari ${realloc.sources.length} pos sumber (Total Perusahaan tetap)`,
-          actorUsername: session.username,
-          createdAt: now,
-        });
+        if (allocatedTransferAmount > 0) {
+          const targetNorm = realloc.targetBudgetName.trim().toLowerCase();
+          let targetAlloc = data.budgetAllocations.find(
+            (a) =>
+              a.costCenterId === realloc.targetCostCenterId &&
+              a.fiscalYear === realloc.fiscalYear &&
+              a.budgetType === realloc.targetBudgetType &&
+              a.budgetName.trim().toLowerCase() === targetNorm,
+          );
+          if (!targetAlloc) {
+            targetAlloc = {
+              id: crypto.randomUUID(),
+              costCenterId: realloc.targetCostCenterId,
+              fiscalYear: realloc.fiscalYear,
+              budgetName: realloc.targetBudgetName,
+              budgetType: realloc.targetBudgetType,
+              implementationQuarter: realloc.targetQuarter,
+              annualAmount: allocatedTransferAmount,
+              allocatedAmount: allocatedTransferAmount,
+              realizedAmount: 0,
+              heldAmount: 0,
+              updatedAt: now,
+            };
+            data.budgetAllocations.push(targetAlloc);
+          } else {
+            targetAlloc.annualAmount += allocatedTransferAmount;
+            targetAlloc.allocatedAmount += allocatedTransferAmount;
+            targetAlloc.updatedAt = now;
+          }
+
+          const targetBalanceAfter = computeRemainingBudget(targetAlloc);
+          data.budgetLedgerHistories.unshift({
+            id: crypto.randomUUID(),
+            budgetAllocationId: targetAlloc.id,
+            budgetPlanId: null,
+            costCenterCode: realloc.targetCostCenterCode,
+            budgetType: realloc.targetBudgetType,
+            movementType: "REALLOCATE_IN",
+            amountDelta: allocatedTransferAmount,
+            balanceAfter: targetBalanceAfter,
+            notes: `Realokasi Masuk [${realloc.reallocationCode}] dari ${realloc.sources.length} sumber (Total Perusahaan tetap)`,
+            actorUsername: session.username,
+            createdAt: now,
+          });
+        } else {
+          const targetPaguAfter = targetCcRec
+            ? computeCostCenterAvailablePagu({
+                costCenter: targetCcRec,
+                allocations: data.budgetAllocations,
+                fiscalYear: realloc.fiscalYear,
+              })
+            : realloc.totalAmount;
+          data.budgetLedgerHistories.unshift({
+            id: crypto.randomUUID(),
+            budgetAllocationId: `pagu:${realloc.targetCostCenterId}`,
+            budgetPlanId: null,
+            costCenterCode: realloc.targetCostCenterCode,
+            budgetType: realloc.targetBudgetType,
+            movementType: "REALLOCATE_IN",
+            amountDelta: realloc.totalAmount,
+            balanceAfter: targetPaguAfter,
+            notes: `Realokasi Pagu Masuk [${realloc.reallocationCode}] dari ${realloc.sources.length} sumber (Total Perusahaan tetap)`,
+            actorUsername: session.username,
+            createdAt: now,
+          });
+        }
 
         realloc.status = "APPROVED";
         realloc.decidedBy = session.id;

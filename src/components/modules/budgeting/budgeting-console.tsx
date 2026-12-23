@@ -21,6 +21,7 @@ import { BudgetUtilizationMeter } from "@/components/ui/procurement-visuals";
 import { AnimatedIDR } from "@/components/ui/animated-number";
 import {
   computeBudgetRollupSummary,
+  computeCostCenterAvailablePagu,
   evaluateBudgetUsageWithAdhoc,
   isAdhocAllocation,
   isAdhocBudgetName,
@@ -1069,16 +1070,16 @@ export function BudgetingConsole() {
         .filter((a) => a.fiscalYear === yr && isAdhocAllocation(a))
         .map((a) => a.costCenterId),
     );
-    const unitRegRem = new Map<string, number>();
-    for (const a of data.budgetAllocations) {
-      if (a.fiscalYear !== yr || isAdhocAllocation(a)) continue;
-      const rem = a.allocatedAmount - a.realizedAmount - a.heldAmount;
-      if (rem > 0) {
-        unitRegRem.set(a.costCenterId, (unitRegRem.get(a.costCenterId) ?? 0) + rem);
-      }
-    }
     const availableUnits = usableCostCenters.filter(
-      (c) => c.levelType === "UNIT" && !ccWithAdhoc.has(c.id) && (unitRegRem.get(c.id) ?? 0) > 0,
+      (c) =>
+        c.levelType === "UNIT" &&
+        !ccWithAdhoc.has(c.id) &&
+        computeCostCenterAvailablePagu({
+          costCenter: c,
+          allocations: data.budgetAllocations,
+          fiscalYear: yr,
+          excludeAdhoc: true,
+        }) > 0,
     );
     setAdhocYear(yr);
     setAdhocCcId(availableUnits[0]?.id ?? "");
@@ -1130,17 +1131,21 @@ export function BudgetingConsole() {
     }
   };
 
-  const openReallocModal = () => {
+  const openReallocModal = (preselectedTargetCcId?: string) => {
     const yr = impYear;
     const remByCc = new Map<string, number>();
-    for (const a of data.budgetAllocations) {
-      if (a.fiscalYear !== yr) continue;
-      const rem = a.allocatedAmount - a.realizedAmount - a.heldAmount;
-      if (rem > 0) {
-        remByCc.set(a.costCenterId, (remByCc.get(a.costCenterId) ?? 0) + rem);
-      }
+    for (const c of data.costCenters) {
+      const rem = computeCostCenterAvailablePagu({
+        costCenter: c,
+        allocations: data.budgetAllocations,
+        fiscalYear: yr,
+      });
+      if (rem > 0) remByCc.set(c.id, rem);
     }
-    const defaultTarget = usableCostCenters[0];
+    const defaultTarget =
+      (preselectedTargetCcId
+        ? usableCostCenters.find((c) => c.id === preselectedTargetCcId)
+        : undefined) ?? usableCostCenters[0];
     const eligibleSameUnitCcs = defaultTarget
       ? data.costCenters.filter(
           (c) =>
@@ -1466,16 +1471,13 @@ export function BudgetingConsole() {
               <>
                 <button
                   type="button"
-                  disabled={
-                    data.budgetAllocations.filter((a) => a.fiscalYear === rollupYear).length === 0 ||
-                    activeCostCenterCount === 0
-                  }
+                  disabled={totalCompanyBudgetShown <= 0 || activeCostCenterCount === 0}
                   title={
-                    data.budgetAllocations.filter((a) => a.fiscalYear === rollupYear).length > 0
-                      ? "Pindahkan Sisa Tersedia dari Cost Center sumber ke Cost Center tujuan (Total Perusahaan tetap)"
-                      : "Belum ada anggaran aktif yang bisa direalokasikan"
+                    totalCompanyBudgetShown > 0
+                      ? "Pindahkan Sisa Pagu dari Cost Center sumber ke Cost Center tujuan (Total Perusahaan tetap)"
+                      : "Belum ada pagu aktif yang bisa direalokasikan"
                   }
-                  onClick={openReallocModal}
+                  onClick={() => openReallocModal()}
                   className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <ArrowsLeftRight size={14} weight="bold" aria-hidden="true" />
@@ -3869,18 +3871,30 @@ export function BudgetingConsole() {
                   />
                 </div>
                 <div>
-                  <label htmlFor="ec-pagu" className="mb-1 block text-xs font-semibold text-ink">
-                    Pagu Anggaran (Rp)
+                  <label htmlFor="ec-pagu" className="mb-1 block text-xs font-semibold text-ink-secondary">
+                    Pagu Anggaran (Read-only · Ubah via Realokasi Pagu)
                   </label>
-                  <input
-                    id="ec-pagu"
-                    type="number"
-                    min={0}
-                    value={editPaguAmount}
-                    onChange={(e) => setEditPaguAmount(e.target.value)}
-                    placeholder="Contoh: 1000000000"
-                    className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 font-mono text-sm text-ink"
-                  />
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="ec-pagu"
+                      type="text"
+                      readOnly
+                      value={formatIDR(Number(editPaguAmount || 0))}
+                      className="h-9 flex-1 rounded-[4px] border border-border bg-subtle px-3 font-mono text-sm font-semibold text-ink-secondary"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetId = editTarget.id;
+                        setEditTarget(null);
+                        openReallocModal(targetId);
+                      }}
+                      className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[5px] border border-brand bg-brand-subtle px-3 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg"
+                    >
+                      <ArrowsLeftRight size={14} weight="bold" aria-hidden="true" />
+                      <span>Realokasi Pagu</span>
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -4853,12 +4867,15 @@ export function BudgetingConsole() {
             .flatMap((b) => (b.items ?? []).filter((it) => isAdhocAllocation(it)).map((it) => it.costCenterId)),
         );
         const unitRegularRemByCc = new Map<string, number>();
-        for (const a of data.budgetAllocations) {
-          if (a.fiscalYear !== adhocYear || isAdhocAllocation(a)) continue;
-          const rem = a.allocatedAmount - a.realizedAmount - a.heldAmount;
-          if (rem > 0) {
-            unitRegularRemByCc.set(a.costCenterId, (unitRegularRemByCc.get(a.costCenterId) ?? 0) + rem);
-          }
+        for (const c of data.costCenters) {
+          if (c.levelType !== "UNIT") continue;
+          const rem = computeCostCenterAvailablePagu({
+            costCenter: c,
+            allocations: data.budgetAllocations,
+            fiscalYear: adhocYear,
+            excludeAdhoc: true,
+          });
+          if (rem > 0) unitRegularRemByCc.set(c.id, rem);
         }
         const eligibleAdhocUnits = usableCostCenters.filter(
           (c) =>
@@ -4995,12 +5012,13 @@ export function BudgetingConsole() {
       {/* MODAL REALOKASI / TRANSFER ANGGARAN (ZERO-SUM: TOTAL PERUSAHAAN TETAP) */}
       {reallocModalOpen && (() => {
         const remByCc = new Map<string, number>();
-        for (const a of data.budgetAllocations) {
-          if (a.fiscalYear !== reallocYear) continue;
-          const rem = a.allocatedAmount - a.realizedAmount - a.heldAmount;
-          if (rem > 0) {
-            remByCc.set(a.costCenterId, (remByCc.get(a.costCenterId) ?? 0) + rem);
-          }
+        for (const c of data.costCenters) {
+          const rem = computeCostCenterAvailablePagu({
+            costCenter: c,
+            allocations: data.budgetAllocations,
+            fiscalYear: reallocYear,
+          });
+          if (rem > 0) remByCc.set(c.id, rem);
         }
         const selectedTargetCc = usableCostCenters.find((c) => c.id === reallocTargetCcId) ?? null;
         const targetLevelType = selectedTargetCc?.levelType ?? null;

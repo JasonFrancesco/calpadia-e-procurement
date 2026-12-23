@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
-  computeRemainingBudget,
+  computeCostCenterAvailablePagu,
   isAdhocAllocation,
   isCostCenterUsableForBudget,
 } from "@/lib/domain/budgeting-rules";
@@ -105,14 +105,12 @@ export async function POST(request: Request) {
     }
 
     // Aturan 3: Budget Checking — Nominal Ad-hoc tidak boleh melebihi Sisa Pagu Sendiri Unit
-    const unitOwnRegularRemaining = data.budgetAllocations
-      .filter(
-        (a) =>
-          a.costCenterId === cc.id &&
-          a.fiscalYear === fiscalYear &&
-          !isAdhocAllocation(a),
-      )
-      .reduce((sum, a) => sum + Math.max(0, computeRemainingBudget(a)), 0);
+    const unitOwnRegularRemaining = computeCostCenterAvailablePagu({
+      costCenter: cc,
+      allocations: data.budgetAllocations,
+      fiscalYear,
+      excludeAdhoc: true,
+    });
 
     if (unitOwnRegularRemaining <= 0) {
       return {

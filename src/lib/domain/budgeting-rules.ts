@@ -404,6 +404,33 @@ export function computeRemainingBudget(alloc: {
 }
 
 /**
+ * Menghitung Sisa Pagu / Anggaran Sendiri yang tersedia pada satu Cost Center di tahun fiskal tertentu:
+ * basis = max(cc.paguAmount, total alokasi langsung di tahun tersebut), dikurangi realisasi & hold langsung.
+ */
+export function computeCostCenterAvailablePagu(params: {
+  costCenter: Pick<CostCenterRecord, "id" | "paguAmount">;
+  allocations: Pick<
+    BudgetAllocationRecord,
+    "costCenterId" | "fiscalYear" | "allocatedAmount" | "realizedAmount" | "heldAmount" | "budgetType" | "budgetName"
+  >[];
+  fiscalYear: number;
+  excludeAdhoc?: boolean;
+}): number {
+  const directAllocs = params.allocations.filter(
+    (a) =>
+      a.costCenterId === params.costCenter.id &&
+      a.fiscalYear === params.fiscalYear &&
+      (!params.excludeAdhoc || !isAdhocAllocation(a)),
+  );
+  const directAllocated = directAllocs.reduce((s, a) => s + a.allocatedAmount, 0);
+  const directRealized = directAllocs.reduce((s, a) => s + a.realizedAmount, 0);
+  const directHeld = directAllocs.reduce((s, a) => s + a.heldAmount, 0);
+  const basePagu = Math.max(0, Number(params.costCenter.paguAmount ?? 0));
+  const effectiveOwnBudget = Math.max(basePagu, directAllocated);
+  return Math.max(0, effectiveOwnBudget - directRealized - directHeld);
+}
+
+/**
  * Aturan sumber realokasi anggaran:
  * 1. Bukan Cost Center tujuan itu sendiri.
  * 2. Anggaran sendiri wajib ada / memiliki Sisa Tersedia > 0 (divalidasi terpisah terhadap alokasi CC sumber).
@@ -539,7 +566,7 @@ export function computeBudgetRollupSummary(params: {
   const buildNode = (cc: CostCenterRecord): BudgetRollupNode => {
     visited.add(cc.id);
     const directAllocs = allocsByCc.get(cc.id) ?? [];
-    let ownAllocated = 0;
+    let directAllocated = 0;
     let ownRealized = 0;
     let ownHeld = 0;
     let ownCapexAlloc = 0;
@@ -549,7 +576,7 @@ export function computeBudgetRollupSummary(params: {
 
     for (const a of directAllocs) {
       const rem = a.allocatedAmount - a.realizedAmount - a.heldAmount;
-      ownAllocated += a.allocatedAmount;
+      directAllocated += a.allocatedAmount;
       ownRealized += a.realizedAmount;
       ownHeld += a.heldAmount;
       if (a.budgetType === "CAPEX") {
@@ -560,6 +587,9 @@ export function computeBudgetRollupSummary(params: {
         ownOpexRem += rem;
       }
     }
+
+    const ownPagu = Math.max(0, Number(cc.paguAmount ?? 0));
+    const ownAllocated = Math.max(ownPagu, directAllocated);
 
     const childRecords = (childrenMap.get(cc.id) ?? [])
       .filter((c) => !visited.has(c.id))
