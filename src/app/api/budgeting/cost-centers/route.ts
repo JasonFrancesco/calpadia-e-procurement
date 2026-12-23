@@ -21,6 +21,7 @@ import {
 const createCostCenterFormSchema = z.object({
   unitName: z.string().trim().min(1, "Nama Unit wajib diisi.").max(150),
   paguAmount: z.coerce.number().min(0, "Pagu Anggaran tidak boleh negatif.").optional().default(0),
+  adhocAmount: z.coerce.number().min(0, "Anggaran Ad-hoc tidak boleh negatif.").optional().default(0),
   subUnits: z
     .array(
       z.object({
@@ -62,6 +63,16 @@ export async function POST(request: Request) {
 
   const unitName = normalizeHierarchySegment(parsed.data.unitName);
   const unitPaguAmount = parsed.data.paguAmount ?? 0;
+  const unitAdhocAmount = parsed.data.adhocAmount ?? 0;
+  if (unitAdhocAmount > 0 && unitAdhocAmount > unitPaguAmount) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: `HARD BLOCK: Anggaran Ad-hoc Unit (${formatIDR(unitAdhocAmount)}) tidak boleh melebihi Pagu Anggaran Unit (${formatIDR(unitPaguAmount)}).`,
+      },
+      { status: 400 },
+    );
+  }
   const subUnits = parsed.data.subUnits.map((su) => ({
     name: normalizeHierarchySegment(su.name),
     paguAmount: su.paguAmount ?? 0,
@@ -180,6 +191,7 @@ export async function POST(request: Request) {
       approvalStatus: "PENDING_APPROVAL",
       isActive: false,
       paguAmount: unitPaguAmount,
+      adhocAmount: unitAdhocAmount,
       batchId,
       createdAt: now,
       updatedAt: now,

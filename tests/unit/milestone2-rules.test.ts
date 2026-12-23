@@ -16,7 +16,7 @@ describe("Milestone 2 Business Rules (FR-04 Budgeting & FR-05 Katalog)", () => {
       type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     });
     const ccParsed = await parseSpreadsheetRows(ccFile);
-    expect(ccParsed.headers).toEqual(["unit", "sub_unit", "sub_sub_unit", "pagu_anggaran"]);
+    expect(ccParsed.headers).toEqual(["unit", "sub_unit", "sub_sub_unit", "pagu_anggaran", "adhoc"]);
     expect(ccParsed.headers).not.toContain("kode_cost_center");
     expect(ccParsed.headers).not.toContain("nama_cost_center");
     expect(ccParsed.rows.length).toBe(3);

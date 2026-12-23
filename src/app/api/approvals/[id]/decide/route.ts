@@ -174,12 +174,53 @@ export async function POST(
           }
         } else {
           // IMPORT_NEW atau FORM_NEW: aktifkan seluruh CC baru dalam batch
+          const currentFiscalYear = new Date().getFullYear();
           for (const cid of batch.createdCostCenterIds) {
             const cc = data.costCenters.find((c) => c.id === cid);
             if (!cc) continue;
             cc.approvalStatus = "ACTIVE";
             cc.isActive = true;
             cc.updatedAt = now;
+
+            // Jika Unit menyertakan Anggaran Ad-hoc opsional, langsung aktifkan kantong Ad-hoc Unit
+            if (cc.levelType === "UNIT" && (cc.adhocAmount ?? 0) > 0) {
+              const adhocAmt = cc.adhocAmount!;
+              const existingAdhoc = data.budgetAllocations.find(
+                (a) =>
+                  a.costCenterId === cc.id &&
+                  a.fiscalYear === currentFiscalYear &&
+                  a.budgetType === "ADHOC",
+              );
+              if (!existingAdhoc) {
+                const adhocAlloc = {
+                  id: crypto.randomUUID(),
+                  costCenterId: cc.id,
+                  fiscalYear: currentFiscalYear,
+                  budgetName: "",
+                  budgetType: "ADHOC" as const,
+                  implementationQuarter: null,
+                  annualAmount: adhocAmt,
+                  allocatedAmount: adhocAmt,
+                  realizedAmount: 0,
+                  heldAmount: 0,
+                  updatedAt: now,
+                };
+                data.budgetAllocations.push(adhocAlloc);
+                data.budgetLedgerHistories.unshift({
+                  id: crypto.randomUUID(),
+                  budgetAllocationId: adhocAlloc.id,
+                  budgetPlanId: null,
+                  costCenterCode: cc.code,
+                  budgetType: "ADHOC",
+                  movementType: "ALLOCATE",
+                  amountDelta: adhocAmt,
+                  balanceAfter: adhocAmt,
+                  notes: `Aktivasi Anggaran Ad-hoc Unit [${currentFiscalYear}] dari batch ${batch.batchCode}`,
+                  actorUsername: session.username,
+                  createdAt: now,
+                });
+              }
+            }
           }
         }
 

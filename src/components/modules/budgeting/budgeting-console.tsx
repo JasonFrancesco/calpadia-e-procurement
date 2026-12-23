@@ -416,6 +416,7 @@ export function BudgetingConsole() {
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [addUnitName, setAddUnitName] = useState("");
   const [addUnitPagu, setAddUnitPagu] = useState("");
+  const [addUnitAdhoc, setAddUnitAdhoc] = useState("");
   const [addSubUnits, setAddSubUnits] = useState<DraftSubUnit[]>([]);
   const [addFormError, setAddFormError] = useState<string | null>(null);
   const [savingAdd, setSavingAdd] = useState(false);
@@ -865,6 +866,7 @@ export function BudgetingConsole() {
   const openAddCostCenterModal = () => {
     setAddUnitName("");
     setAddUnitPagu("");
+    setAddUnitAdhoc("");
     setAddSubUnits([]);
     setAddFormError(null);
     setAddModalOpen(true);
@@ -882,6 +884,7 @@ export function BudgetingConsole() {
         body: JSON.stringify({
           unitName: addUnitName,
           paguAmount: addUnitPagu ? Number(addUnitPagu) : 0,
+          adhocAmount: addUnitAdhoc ? Number(addUnitAdhoc) : 0,
           subUnits: addSubUnits.map((su) => ({
             name: su.name,
             paguAmount: su.paguAmount ? Number(su.paguAmount) : 0,
@@ -3234,8 +3237,9 @@ export function BudgetingConsole() {
                   Hanya untuk Cost Center baru. Template tidak memiliki kolom kode &amp; nama (kolom:{" "}
                   <code className="font-mono">unit</code> wajib,{" "}
                   <code className="font-mono">sub_unit</code>,{" "}
-                  <code className="font-mono">sub_sub_unit</code> &amp;{" "}
-                  <code className="font-mono">pagu_anggaran</code> opsional). Kode CC dibuat otomatis oleh sistem.
+                  <code className="font-mono">sub_sub_unit</code>,{" "}
+                  <code className="font-mono">pagu_anggaran</code> &amp;{" "}
+                  <code className="font-mono">adhoc</code> opsional). Kode CC dibuat otomatis oleh sistem.
                 </p>
               </div>
               <button
@@ -3455,19 +3459,41 @@ export function BudgetingConsole() {
                       className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 text-sm text-ink"
                     />
                   </div>
-                  <div className="sm:col-span-3">
-                    <label htmlFor="add-unit-pagu" className="mb-1 block text-xs font-semibold text-ink">
-                      Pagu Anggaran Unit (Rp)
-                    </label>
-                    <input
-                      id="add-unit-pagu"
-                      type="number"
-                      min={0}
-                      value={addUnitPagu}
-                      onChange={(e) => setAddUnitPagu(e.target.value)}
-                      placeholder="Contoh: 1000000000 (batas maksimal anggaran Cost Center ini)"
-                      className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 font-mono text-sm text-ink"
-                    />
+                  <div className="sm:col-span-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="add-unit-pagu" className="mb-1 block text-xs font-semibold text-ink">
+                        Pagu Anggaran Unit (Rp)
+                      </label>
+                      <input
+                        id="add-unit-pagu"
+                        type="number"
+                        min={0}
+                        value={addUnitPagu}
+                        onChange={(e) => setAddUnitPagu(e.target.value)}
+                        placeholder="Contoh: 1000000000"
+                        className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 font-mono text-sm text-ink"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="add-unit-adhoc" className="mb-1 block text-xs font-semibold text-ink">
+                        Anggaran Ad-hoc Unit (Rp · Opsional)
+                      </label>
+                      <input
+                        id="add-unit-adhoc"
+                        type="number"
+                        min={0}
+                        value={addUnitAdhoc}
+                        onChange={(e) => setAddUnitAdhoc(e.target.value)}
+                        placeholder="Contoh: 200000000 (opsional, <= Pagu Unit)"
+                        className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 font-mono text-sm text-ink"
+                      />
+                      {Number(addUnitAdhoc || 0) > 0 &&
+                        Number(addUnitAdhoc || 0) > Number(addUnitPagu || 0) && (
+                          <p className="mt-1 text-[11px] font-semibold text-danger">
+                            HARD BLOCK: Ad-hoc tidak boleh melebihi Pagu Anggaran Unit.
+                          </p>
+                        )}
+                    </div>
                   </div>
                 </div>
               </div>

@@ -21,11 +21,12 @@ export async function generateCostCenterTemplateBuffer(): Promise<Buffer> {
     { header: "sub_unit", key: "sub_unit", width: 26 },
     { header: "sub_sub_unit", key: "sub_sub_unit", width: 28 },
     { header: "pagu_anggaran", key: "pagu_anggaran", width: 22 },
+    { header: "adhoc", key: "adhoc", width: 22 },
   ];
 
-  ws.addRow({ unit: "IT", sub_unit: "", sub_sub_unit: "", pagu_anggaran: 1000000000 });
-  ws.addRow({ unit: "IT", sub_unit: "Infra", sub_sub_unit: "", pagu_anggaran: 500000000 });
-  ws.addRow({ unit: "IT", sub_unit: "Infra", sub_sub_unit: "Network", pagu_anggaran: 250000000 });
+  ws.addRow({ unit: "IT", sub_unit: "", sub_sub_unit: "", pagu_anggaran: 1000000000, adhoc: 200000000 });
+  ws.addRow({ unit: "IT", sub_unit: "Infra", sub_sub_unit: "", pagu_anggaran: 500000000, adhoc: "" });
+  ws.addRow({ unit: "IT", sub_unit: "Infra", sub_sub_unit: "Network", pagu_anggaran: 250000000, adhoc: "" });
 
   ws.getRow(1).font = { bold: true };
   const arrBuf = await wb.xlsx.writeBuffer();

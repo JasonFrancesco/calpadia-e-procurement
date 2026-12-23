@@ -209,6 +209,7 @@ export interface CostCenterRecord {
   approvalStatus: CostCenterApprovalStatus;
   isActive: boolean;
   paguAmount?: number;
+  adhocAmount?: number;
   batchId: string | null;
   createdAt: string;
   updatedAt: string;
@@ -1081,6 +1082,7 @@ async function normalizeLoadedStore(
             : (parsed.budgetAllocations ?? [])
                 .filter((a) => a.costCenterId === cc.id)
                 .reduce((sum, a) => sum + (Number(a.allocatedAmount) || 0), 0),
+        adhocAmount: typeof legacy.adhocAmount === "number" ? legacy.adhocAmount : 0,
         batchId: legacy.batchId ?? null,
         createdAt: cc.createdAt,
         updatedAt: cc.updatedAt,
