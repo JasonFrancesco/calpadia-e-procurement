@@ -404,8 +404,10 @@ export function computeRemainingBudget(alloc: {
 }
 
 /**
- * Menghitung Sisa Pagu / Anggaran Sendiri yang tersedia pada satu Cost Center di tahun fiskal tertentu:
- * basis = max(cc.paguAmount, total alokasi langsung di tahun tersebut), dikurangi realisasi & hold langsung.
+ * Menghitung Sisa Pagu Sendiri yang masih tersedia (belum dipakai untuk pos CapEx/OpEx/Ad-hoc)
+ * pada satu Cost Center di tahun fiskal tertentu:
+ * - Jika cc.paguAmount > 0: max(0, cc.paguAmount - total alokasi CapEx/OpEx/Ad-hoc di tahun tersebut).
+ * - Fallback legacy (cc.paguAmount === 0): max(0, directAllocated - directRealized - directHeld).
  */
 export function computeCostCenterAvailablePagu(params: {
   costCenter: Pick<CostCenterRecord, "id" | "paguAmount">;
@@ -426,8 +428,10 @@ export function computeCostCenterAvailablePagu(params: {
   const directRealized = directAllocs.reduce((s, a) => s + a.realizedAmount, 0);
   const directHeld = directAllocs.reduce((s, a) => s + a.heldAmount, 0);
   const basePagu = Math.max(0, Number(params.costCenter.paguAmount ?? 0));
-  const effectiveOwnBudget = Math.max(basePagu, directAllocated);
-  return Math.max(0, effectiveOwnBudget - directRealized - directHeld);
+  if (basePagu > 0) {
+    return Math.max(0, basePagu - directAllocated);
+  }
+  return Math.max(0, directAllocated - directRealized - directHeld);
 }
 
 /**

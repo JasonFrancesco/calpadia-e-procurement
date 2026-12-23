@@ -133,13 +133,6 @@ export async function POST(request: Request) {
           };
         }
 
-        const ccAllocsWithRemaining = data.budgetAllocations
-          .filter((a) => a.costCenterId === srcCc.id && a.fiscalYear === input.fiscalYear)
-          .map((a) => ({ alloc: a, remaining: computeRemainingBudget(a) }))
-          .filter((item) => item.remaining > 0)
-          .sort((a, b) => b.remaining - a.remaining);
-
-        const totalAllocRemaining = ccAllocsWithRemaining.reduce((sum, item) => sum + item.remaining, 0);
         const totalCcRemaining = computeCostCenterAvailablePagu({
           costCenter: srcCc,
           allocations: data.budgetAllocations,
@@ -150,7 +143,7 @@ export async function POST(request: Request) {
             status: 400 as const,
             body: {
               ok: false,
-              error: `Sumber #${i + 1} (${srcCc.code} — ${srcCc.name}): Tidak memiliki Sisa Pagu Tersedia pada tahun ${input.fiscalYear}.`,
+              error: `Sumber #${i + 1} (${srcCc.code} — ${srcCc.name}): Tidak memiliki Sisa Pagu Tersedia pada tahun ${input.fiscalYear} (seluruh pagu sudah terpakai untuk pos anggaran).`,
             },
           };
         }
@@ -159,41 +152,21 @@ export async function POST(request: Request) {
             status: 400 as const,
             body: {
               ok: false,
-              error: `Sumber #${i + 1} (${srcCc.code} — ${srcCc.name}): Nominal pemotongan (${formatIDR(s.amount)}) melebihi Sisa Pagu Tersedia Cost Center (${formatIDR(totalCcRemaining)}). Dana yang sedang di-hold atau terealisasi tidak dapat dipindahkan.`,
+              error: `Sumber #${i + 1} (${srcCc.code} — ${srcCc.name}): Nominal pemotongan (${formatIDR(s.amount)}) melebihi Sisa Pagu Tersedia Cost Center (${formatIDR(totalCcRemaining)}). Dana yang sudah dialokasikan ke CapEx/OpEx tidak dapat dipindahkan.`,
             },
           };
         }
 
-        // Ambil dulu dari Pagu yang belum dirinci ke pos (jika ada), sisanya dari alokasi pos yang tersedia
-        const unallocatedPagu = Math.max(0, totalCcRemaining - totalAllocRemaining);
-        let remainingToCut = s.amount;
-        if (unallocatedPagu > 0 && remainingToCut > 0) {
-          const cutFromPagu = Math.min(unallocatedPagu, remainingToCut);
-          resolvedSources.push({
-            sourceAllocationId: "PAGU_UNALLOCATED",
-            sourceCostCenterId: srcCc.id,
-            sourceCostCenterCode: srcCc.code,
-            sourceCostCenterName: srcCc.name,
-            sourceBudgetName: "Pagu Cost Center",
-            sourceBudgetType: input.targetBudgetType,
-            amount: cutFromPagu,
-          });
-          remainingToCut -= cutFromPagu;
-        }
-        for (const { alloc, remaining } of ccAllocsWithRemaining) {
-          if (remainingToCut <= 0) break;
-          const cut = Math.min(remaining, remainingToCut);
-          resolvedSources.push({
-            sourceAllocationId: alloc.id,
-            sourceCostCenterId: srcCc.id,
-            sourceCostCenterCode: srcCc.code,
-            sourceCostCenterName: srcCc.name,
-            sourceBudgetName: alloc.budgetName,
-            sourceBudgetType: alloc.budgetType,
-            amount: cut,
-          });
-          remainingToCut -= cut;
-        }
+        // Pemotongan realokasi pagu diambil murni dari Sisa Pagu yang belum dipakai pos CapEx/OpEx
+        resolvedSources.push({
+          sourceAllocationId: "PAGU_UNALLOCATED",
+          sourceCostCenterId: srcCc.id,
+          sourceCostCenterCode: srcCc.code,
+          sourceCostCenterName: srcCc.name,
+          sourceBudgetName: "Sisa Pagu Cost Center",
+          sourceBudgetType: input.targetBudgetType,
+          amount: s.amount,
+        });
         continue;
       }
 

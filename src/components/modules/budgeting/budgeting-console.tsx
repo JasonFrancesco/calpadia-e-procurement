@@ -3815,29 +3815,15 @@ export function BudgetingConsole() {
                 </div>
                 <div>
                   <label htmlFor="ec-pagu" className="mb-1 block text-xs font-semibold text-ink-secondary">
-                    Pagu Anggaran (Read-only · Ubah via Realokasi Pagu)
+                    Pagu Anggaran (Read-only)
                   </label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      id="ec-pagu"
-                      type="text"
-                      readOnly
-                      value={formatIDR(Number(editPaguAmount || 0))}
-                      className="h-9 flex-1 rounded-[4px] border border-border bg-subtle px-3 font-mono text-sm font-semibold text-ink-secondary"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const targetId = editTarget.id;
-                        setEditTarget(null);
-                        openReallocModal(targetId);
-                      }}
-                      className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[5px] border border-brand bg-brand-subtle px-3 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg"
-                    >
-                      <ArrowsLeftRight size={14} weight="bold" aria-hidden="true" />
-                      <span>Realokasi Pagu</span>
-                    </button>
-                  </div>
+                  <input
+                    id="ec-pagu"
+                    type="text"
+                    readOnly
+                    value={formatIDR(Number(editPaguAmount || 0))}
+                    className="h-9 w-full rounded-[4px] border border-border bg-subtle px-3 font-mono text-sm font-semibold text-ink-secondary"
+                  />
                 </div>
               </div>
 
