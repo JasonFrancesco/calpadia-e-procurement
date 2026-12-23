@@ -274,32 +274,6 @@ export async function POST(
       };
     }
 
-    // Validasi penambahan pagu terhadap Sisa Pagu Anggaran Perusahaan (bila ditetapkan)
-    const currentYearKey = String(new Date().getFullYear());
-    const companyPlafon = data.companyBudgetCeilings?.[currentYearKey] ?? 0;
-    const paguDelta =
-      (proposedPagu - currentPagu) +
-      newSubUnitsClean.reduce(
-        (s, su) => s + su.paguAmount + su.subSubUnits.reduce((ss, ssu) => ss + ssu.paguAmount, 0),
-        0,
-      ) +
-      newSubSubUnitsClean.reduce((s, ssu) => s + ssu.paguAmount, 0);
-    if (companyPlafon > 0 && paguDelta > 0) {
-      const existingDistributed = data.costCenters
-        .filter((c) => c.approvalStatus !== "REJECTED")
-        .reduce((s, c) => s + Math.max(0, Number(c.paguAmount ?? 0)), 0);
-      const remainingCompanyPagu = Math.max(0, companyPlafon - existingDistributed);
-      if (paguDelta > remainingCompanyPagu) {
-        return {
-          status: 400 as const,
-          body: {
-            ok: false,
-            error: `HARD BLOCK: Penambahan pagu (${formatIDR(paguDelta)}) melebihi Sisa Pagu Anggaran Perusahaan (${formatIDR(remainingCompanyPagu)}).`,
-          },
-        };
-      }
-    }
-
     const now = new Date().toISOString();
     const batchId = crypto.randomUUID();
     const batchCode = generateBatchCode(data.costCenterBatches.length);

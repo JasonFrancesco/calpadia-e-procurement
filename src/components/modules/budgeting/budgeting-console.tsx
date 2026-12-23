@@ -1394,12 +1394,12 @@ export function BudgetingConsole() {
   };
 
   const showMasterActions = activeTab === "cost-centers";
-  const companyPlafon = data.companyBudgetCeilings?.[String(rollupYear)] ?? 0;
-  const totalDistributedPagu = data.costCenters
+  const totalPaguPerusahaan = data.costCenters
     .filter((c) => c.approvalStatus === "ACTIVE")
     .reduce((sum, c) => sum + Math.max(0, Number(c.paguAmount ?? 0)), 0);
-  const totalCompanyBudgetShown = Math.max(companyRollup.companyAllocated, totalDistributedPagu);
-  const remainingCompanyPagu = Math.max(0, companyPlafon - totalDistributedPagu);
+  const totalCompanyBudgetShown = data.budgetAllocations
+    .filter((a) => a.fiscalYear === rollupYear)
+    .reduce((sum, a) => sum + a.allocatedAmount, 0);
 
   const companyRollupSection = (
     <section className="surface-card overflow-hidden">
@@ -1417,29 +1417,12 @@ export function BudgetingConsole() {
           </div>
           <div className="ml-auto flex flex-wrap items-start gap-6 text-right">
             <div>
-              <div className="flex items-center justify-end gap-1.5">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
-                  Total Pagu Anggaran Perusahaan
-                </p>
-                {showMasterActions && isFinanceTeam && (
-                  <button
-                    type="button"
-                    onClick={openCompanyPaguModal}
-                    className="inline-flex items-center gap-1 rounded-[4px] border border-border-strong bg-panel px-1.5 py-0.5 text-[10px] font-semibold text-brand hover:bg-brand-subtle"
-                  >
-                    <PencilSimple size={11} aria-hidden="true" />
-                    <span>Atur</span>
-                  </button>
-                )}
-              </div>
-              <p className="font-mono text-xl font-bold text-success tabular-nums-strict">
-                <AnimatedIDR value={remainingCompanyPagu} />
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
+                Total Pagu Anggaran Perusahaan
               </p>
-              {companyPlafon > 0 && (
-                <p className="font-mono text-[10px] text-ink-muted tabular-nums-strict">
-                  Plafon Awal: {formatIDR(companyPlafon)}
-                </p>
-              )}
+              <p className="font-mono text-xl font-bold text-success tabular-nums-strict">
+                <AnimatedIDR value={totalPaguPerusahaan} />
+              </p>
             </div>
             <div className="border-l border-border pl-6">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
@@ -1471,9 +1454,9 @@ export function BudgetingConsole() {
               <>
                 <button
                   type="button"
-                  disabled={totalCompanyBudgetShown <= 0 || activeCostCenterCount === 0}
+                  disabled={totalPaguPerusahaan <= 0 || activeCostCenterCount === 0}
                   title={
-                    totalCompanyBudgetShown > 0
+                    totalPaguPerusahaan > 0
                       ? "Pindahkan Sisa Pagu dari Cost Center sumber ke Cost Center tujuan (Total Perusahaan tetap)"
                       : "Belum ada pagu aktif yang bisa direalokasikan"
                   }
@@ -4776,83 +4759,6 @@ export function BudgetingConsole() {
         </div>
         );
       })()}
-
-      {/* MODAL ATUR TOTAL PAGU ANGGARAN PERUSAHAAN */}
-      {companyPaguModalOpen && (
-        <div
-          className="calpadia-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Atur Total Pagu Anggaran Perusahaan"
-        >
-          <div className="w-full max-w-md rounded-[8px] border border-border bg-panel p-6 shadow-xl">
-            <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
-              <div>
-                <h2 className="text-base font-semibold text-ink">
-                  Atur Total Pagu Anggaran Perusahaan ({rollupYear})
-                </h2>
-                <p className="mt-0.5 text-xs text-ink-secondary">
-                  Plafon anggaran perusahaan yang akan dibagi ke seluruh Unit, Sub-unit, dan Sub sub-unit.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCompanyPaguModalOpen(false)}
-                aria-label="Tutup modal pagu perusahaan"
-                className="text-ink-muted hover:text-ink"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <form onSubmit={(e) => void handleSaveCompanyPagu(e)} className="mt-4 space-y-4">
-              {companyPaguError && (
-                <div className="rounded-[6px] border border-danger/40 bg-danger-bg px-3.5 py-2.5 text-xs text-danger">
-                  {companyPaguError}
-                </div>
-              )}
-              <div>
-                <label htmlFor="company-pagu-input" className="field-label">
-                  Plafon Total Pagu Perusahaan (Rp) *
-                </label>
-                <input
-                  id="company-pagu-input"
-                  type="number"
-                  min={0}
-                  required
-                  value={companyPaguInput}
-                  onChange={(e) => setCompanyPaguInput(e.target.value)}
-                  placeholder="Contoh: 20000000000"
-                  className="field-control-sm font-mono"
-                />
-                {totalDistributedPagu > 0 && (
-                  <p className="mt-1 text-[11px] text-ink-secondary">
-                    Sudah dibagikan ke Cost Center:{" "}
-                    <span className="font-mono font-semibold text-ink">
-                      {formatIDR(totalDistributedPagu)}
-                    </span>
-                  </p>
-                )}
-              </div>
-              <div className="flex justify-end gap-2 border-t border-border pt-3">
-                <button
-                  type="button"
-                  onClick={() => setCompanyPaguModalOpen(false)}
-                  className="btn-secondary h-9 px-4 text-xs"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingCompanyPagu}
-                  className="btn-primary h-9 px-4 text-xs disabled:opacity-50"
-                >
-                  {savingCompanyPagu ? "Menyimpan..." : "Simpan Pagu Perusahaan"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
 
       {/* MODAL INPUT ANGGARAN AD-HOC (Level Unit, 1 Unit = 1 Ad-hoc, Budget Checking <= Sisa Pagu Unit, Zero-Sum) */}
       {adhocModalOpen && (() => {

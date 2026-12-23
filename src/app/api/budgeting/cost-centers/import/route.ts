@@ -267,26 +267,6 @@ export async function POST(request: Request) {
     );
   }
 
-  // Validasi total pagu dalam file terhadap Sisa Pagu Anggaran Perusahaan (bila ditetapkan)
-  const currentYearKey = String(new Date().getFullYear());
-  const companyPlafon = snapshot.companyBudgetCeilings?.[currentYearKey] ?? 0;
-  const totalImportPagu = candidates.reduce((s, c) => s + c.paguAmount, 0);
-  if (companyPlafon > 0 && totalImportPagu > 0) {
-    const existingDistributed = snapshot.costCenters
-      .filter((c) => c.approvalStatus !== "REJECTED")
-      .reduce((s, c) => s + Math.max(0, Number(c.paguAmount ?? 0)), 0);
-    const remainingCompanyPagu = Math.max(0, companyPlafon - existingDistributed);
-    if (totalImportPagu > remainingCompanyPagu) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error: `HARD BLOCK: Total pagu dalam file import (${formatIDR(totalImportPagu)}) melebihi Sisa Pagu Anggaran Perusahaan (${formatIDR(remainingCompanyPagu)}).`,
-        },
-        { status: 400 },
-      );
-    }
-  }
-
   // Sort candidates by level so parents are always created before children
   const levelOrder: Record<CostCenterLevelType, number> = {
     UNIT: 1,
