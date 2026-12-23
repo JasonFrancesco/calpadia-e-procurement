@@ -846,8 +846,8 @@ export function ApprovalConsole() {
                   activeSelected.detail.reallocationTarget && (
                     <div className="space-y-3">
                       <div className="rounded-[6px] border border-brand/30 bg-brand-subtle/60 px-3.5 py-2.5 text-xs text-ink">
-                        <span className="font-semibold text-brand">Realokasi Zero-Sum:</span>{" "}
-                        Total Anggaran Perusahaan <strong>tetap</strong> (tidak bertambah/berkurang). Dana diambil dari Sisa Tersedia pos sumber dan dipindahkan ke Cost Center tujuan.
+                        <span className="font-semibold text-brand">Realokasi Pagu (Zero-Sum):</span>{" "}
+                        Total Pagu Perusahaan <strong>tetap</strong> (tidak bertambah/berkurang). Dana diambil dari Sisa Pagu Cost Center sumber dan dipindahkan ke Cost Center tujuan.
                       </div>
 
                       {activeSelected.detail.changeNotes && (
@@ -856,18 +856,32 @@ export function ApprovalConsole() {
                         </p>
                       )}
 
+                      <div className="rounded-[6px] border border-success/40 bg-success-bg/60 p-3 text-xs">
+                        <p className="font-semibold text-success">1. Cost Center Tujuan Penerima</p>
+                        <p className="mt-1 text-ink">
+                          <span className="font-mono font-semibold text-brand">
+                            {activeSelected.detail.reallocationTarget.costCenterCode}
+                          </span>{" "}
+                          — {activeSelected.detail.reallocationTarget.costCenterName}
+                        </p>
+                        <p className="mt-0.5 text-ink-secondary">
+                          Tahun Fiskal <span className="font-mono font-semibold text-ink">{activeSelected.detail.fiscalYear}</span> →{" "}
+                          <strong className="font-mono text-success">
+                            +{formatIDR(activeSelected.detail.reallocationTarget.totalAmount)}
+                          </strong>
+                        </p>
+                      </div>
+
                       <div className="space-y-1.5">
                         <p className="text-xs font-semibold text-ink">
-                          Sumber Pemotongan ({activeSelected.detail.reallocationSources?.length ?? 0} pos)
+                          2. Cost Center Sumber Pemotongan ({activeSelected.detail.reallocationSources?.length ?? 0} sumber)
                         </p>
                         <div className="overflow-x-auto rounded-[6px] border border-border">
                           <table className="w-full border-collapse text-left text-xs">
                             <thead>
                               <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
                                 <th className="px-3 py-2">Cost Center Sumber</th>
-                                <th className="px-3 py-2">Pos Anggaran</th>
-                                <th className="px-3 py-2">Tipe</th>
-                                <th className="px-3 py-2 text-right">Dipotong</th>
+                                <th className="px-3 py-2 text-right">Nominal Dipotong</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-border">
@@ -877,8 +891,6 @@ export function ApprovalConsole() {
                                     <span className="font-mono font-semibold text-brand">{src.sourceCostCenterCode}</span>{" "}
                                     <span className="text-ink-secondary">{src.sourceCostCenterName}</span>
                                   </td>
-                                  <td className="px-3 py-2 text-ink">{src.sourceBudgetName}</td>
-                                  <td className="px-3 py-2 font-mono text-ink-secondary">{src.sourceBudgetType}</td>
                                   <td className="px-3 py-2 text-right font-mono font-semibold text-danger whitespace-nowrap">
                                     -{formatIDR(src.amount)}
                                   </td>
@@ -887,24 +899,6 @@ export function ApprovalConsole() {
                             </tbody>
                           </table>
                         </div>
-                      </div>
-
-                      <div className="rounded-[6px] border border-success/40 bg-success-bg/60 p-3 text-xs">
-                        <p className="font-semibold text-success">Tujuan Penerima Realokasi</p>
-                        <p className="mt-1 text-ink">
-                          <span className="font-mono font-semibold text-brand">
-                            {activeSelected.detail.reallocationTarget.costCenterCode}
-                          </span>{" "}
-                          — {activeSelected.detail.reallocationTarget.costCenterName}
-                        </p>
-                        <p className="mt-0.5 text-ink-secondary">
-                          Pos: <strong className="text-ink">{activeSelected.detail.reallocationTarget.budgetName}</strong> ·{" "}
-                          <span className="font-mono font-semibold">{activeSelected.detail.reallocationTarget.budgetType}</span> ·{" "}
-                          {activeSelected.detail.reallocationTarget.quarter} {activeSelected.detail.fiscalYear} →{" "}
-                          <strong className="font-mono text-success">
-                            +{formatIDR(activeSelected.detail.reallocationTarget.totalAmount)}
-                          </strong>
-                        </p>
                       </div>
                     </div>
                   )}

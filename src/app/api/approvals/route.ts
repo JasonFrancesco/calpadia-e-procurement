@@ -166,7 +166,7 @@ export async function GET() {
         id: realloc.id,
         entityType: "BUDGET_REALLOCATION",
         referenceNo: realloc.reallocationCode,
-        title: `Realokasi Pagu → ${realloc.targetCostCenterCode} (${realloc.targetBudgetName})`,
+        title: `Realokasi Pagu → ${realloc.targetCostCenterCode} (${realloc.targetCostCenterName})`,
         submittedByName: realloc.submittedByName,
         nominal: realloc.totalAmount,
         status: realloc.status,
