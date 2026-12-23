@@ -635,7 +635,7 @@ export function ApprovalConsole() {
                             </thead>
                             <tbody className="divide-y divide-border">
                               <tr>
-                                <td className="px-3 py-2 font-semibold text-ink">Nama (Path Penuh)</td>
+                                <td className="px-3 py-2 font-semibold text-ink">Nama Unit</td>
                                 <td className="px-3 py-2">{activeSelected.detail.editProposal.previousFullName}</td>
                                 <td className="px-3 py-2 font-semibold text-brand">
                                   {activeSelected.detail.editProposal.proposedFullName}
@@ -725,7 +725,7 @@ export function ApprovalConsole() {
                               <thead>
                                 <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
                                   <th className="px-3 py-2">Kode (Otomatis)</th>
-                                  <th className="px-3 py-2">Nama (Path Penuh)</th>
+                                  <th className="px-3 py-2">Nama Unit</th>
                                   <th className="px-3 py-2">Unit</th>
                                   <th className="px-3 py-2">Sub Unit</th>
                                   <th className="px-3 py-2">Sub-sub Unit</th>

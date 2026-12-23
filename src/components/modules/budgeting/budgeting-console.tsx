@@ -3351,7 +3351,7 @@ export function BudgetingConsole() {
                       <thead>
                         <tr className="border-b border-border bg-panel font-semibold text-ink-secondary">
                           <th className="px-3 py-2">Kode (Otomatis)</th>
-                          <th className="px-3 py-2">Nama (Path Penuh)</th>
+                          <th className="px-3 py-2">Nama Unit</th>
                           <th className="px-3 py-2">Level</th>
                           <th className="px-3 py-2">Unit</th>
                           <th className="px-3 py-2">Sub Unit</th>
