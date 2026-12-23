@@ -1206,7 +1206,6 @@ export function BudgetingConsole() {
           fiscalYear: reallocYear,
           sources: payloadSources,
           targetCostCenterId: reallocTargetCcId,
-          targetBudgetType: reallocTargetType,
           targetQuarter: reallocTargetQuarter,
           notes: reallocNotes.trim(),
         }),
@@ -4843,7 +4842,7 @@ export function BudgetingConsole() {
                     )}
                   </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                    <div className="sm:col-span-6">
+                    <div className="sm:col-span-9">
                       <label className="field-label">Cost Center Tujuan *</label>
                       <SearchableCostCenterSelect
                         value={reallocTargetCcId}
@@ -4852,17 +4851,6 @@ export function BudgetingConsole() {
                         placeholder="Pilih Cost Center tujuan..."
                         emptyMessage="Cost Center tujuan tidak ditemukan."
                       />
-                    </div>
-                    <div className="sm:col-span-3">
-                      <label className="field-label">Tipe Anggaran *</label>
-                      <select
-                        value={reallocTargetType}
-                        onChange={(e) => setReallocTargetType(e.target.value as "CAPEX" | "OPEX")}
-                        className="field-control-sm font-mono"
-                      >
-                        <option value="CAPEX">CapEx</option>
-                        <option value="OPEX">OpEx</option>
-                      </select>
                     </div>
                     <div className="sm:col-span-3">
                       <label className="field-label">Kuartal *</label>

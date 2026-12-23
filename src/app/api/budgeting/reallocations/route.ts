@@ -31,7 +31,7 @@ const createReallocationSchema = z.object({
   fiscalYear: z.coerce.number().int().min(2020).max(2100),
   sources: z.array(sourceSchema).min(1, "Minimal 1 Cost Center sumber wajib dipilih.").max(50),
   targetCostCenterId: z.string().min(1, "Cost Center tujuan wajib dipilih."),
-  targetBudgetType: z.enum(["CAPEX", "OPEX"]),
+  targetBudgetType: z.enum(["CAPEX", "OPEX"]).optional().default("OPEX"),
   targetBudgetName: z.string().trim().max(160).optional().default(""),
   targetQuarter: z.enum(["Q1", "Q2", "Q3", "Q4"]),
   notes: z.string().trim().max(1000).optional().default(""),
@@ -221,7 +221,7 @@ export async function POST(request: Request) {
 
     const totalAmount = resolvedSources.reduce((sum, s) => sum + s.amount, 0);
     const resolvedTargetBudgetName =
-      input.targetBudgetName.trim() || `Realokasi ${input.targetBudgetType} — ${targetCc.ownName}`;
+      input.targetBudgetName.trim() || `Realokasi Pagu — ${targetCc.ownName}`;
     const reallocationCode = `REAL-${input.fiscalYear}-${String(
       (data.budgetReallocations?.length ?? 0) + 1,
     ).padStart(4, "0")}`;
