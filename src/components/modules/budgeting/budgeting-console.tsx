@@ -19,6 +19,7 @@ import {
 } from "@phosphor-icons/react";
 import { BudgetUtilizationMeter } from "@/components/ui/procurement-visuals";
 import { AnimatedIDR } from "@/components/ui/animated-number";
+import { NominalInput } from "@/components/ui/nominal-input";
 import {
   computeBudgetRollupSummary,
   computeCostCenterAvailablePagu,
@@ -2226,14 +2227,12 @@ export function BudgetingConsole() {
                     <label htmlFor="bp-est" className="field-label">
                       Estimasi Nominal (Rp) <span className="text-danger">*</span>
                     </label>
-                    <input
+                    <NominalInput
                       id="bp-est"
-                      type="number"
-                      min={1}
                       required
                       value={planEstimate}
-                      onChange={(e) => setPlanEstimate(e.target.value)}
-                      placeholder="Masukkan nominal tanpa titik"
+                      onValueChange={(v) => setPlanEstimate(v)}
+                      placeholder="Contoh: 150.000.000"
                       className="field-control font-mono placeholder:font-sans placeholder:text-ink-muted"
                     />
                     {estNumber > 0 && (
@@ -3414,13 +3413,11 @@ export function BudgetingConsole() {
                       <label htmlFor="add-unit-pagu" className="mb-1 block text-xs font-semibold text-ink">
                         Pagu Anggaran Unit (Rp)
                       </label>
-                      <input
+                      <NominalInput
                         id="add-unit-pagu"
-                        type="number"
-                        min={0}
                         value={addUnitPagu}
-                        onChange={(e) => setAddUnitPagu(e.target.value)}
-                        placeholder="Contoh: 1000000000"
+                        onValueChange={(v) => setAddUnitPagu(v)}
+                        placeholder="Contoh: 1.000.000.000"
                         className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 font-mono text-sm text-ink"
                       />
                     </div>
@@ -3428,13 +3425,11 @@ export function BudgetingConsole() {
                       <label htmlFor="add-unit-adhoc" className="mb-1 block text-xs font-semibold text-ink">
                         Anggaran Ad-hoc Unit (Rp · Opsional)
                       </label>
-                      <input
+                      <NominalInput
                         id="add-unit-adhoc"
-                        type="number"
-                        min={0}
                         value={addUnitAdhoc}
-                        onChange={(e) => setAddUnitAdhoc(e.target.value)}
-                        placeholder="Contoh: 200000000 (opsional, <= Pagu Unit)"
+                        onValueChange={(v) => setAddUnitAdhoc(v)}
+                        placeholder="Contoh: 200.000.000 (opsional, <= Pagu Unit)"
                         className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 font-mono text-sm text-ink"
                       />
                       {Number(addUnitAdhoc || 0) > 0 &&
@@ -3546,18 +3541,16 @@ export function BudgetingConsole() {
                         <label className="mb-1 block text-[11px] font-semibold text-ink">
                           Pagu Anggaran Sub-unit (Rp)
                         </label>
-                        <input
-                          type="number"
-                          min={0}
+                        <NominalInput
                           value={su.paguAmount ?? ""}
-                          onChange={(e) =>
+                          onValueChange={(v) =>
                             setAddSubUnits((prev) =>
                               prev.map((item) =>
-                                item.key === su.key ? { ...item, paguAmount: e.target.value } : item,
+                                item.key === su.key ? { ...item, paguAmount: v } : item,
                               ),
                             )
                           }
-                          placeholder="Contoh: 500000000"
+                          placeholder="Contoh: 500.000.000"
                           className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink"
                         />
                       </div>
@@ -3664,11 +3657,9 @@ export function BudgetingConsole() {
                               <label className="mb-1 block text-[11px] font-semibold text-ink">
                                 Pagu Anggaran Sub sub-unit (Rp)
                               </label>
-                              <input
-                                type="number"
-                                min={0}
+                              <NominalInput
                                 value={ssu.paguAmount ?? ""}
-                                onChange={(e) =>
+                                onValueChange={(v) =>
                                   setAddSubUnits((prev) =>
                                     prev.map((item) =>
                                       item.key === su.key
@@ -3676,7 +3667,7 @@ export function BudgetingConsole() {
                                             ...item,
                                             subSubUnits: item.subSubUnits.map((c) =>
                                               c.key === ssu.key
-                                                ? { ...c, paguAmount: e.target.value }
+                                                ? { ...c, paguAmount: v }
                                                 : c,
                                             ),
                                           }
@@ -3684,7 +3675,7 @@ export function BudgetingConsole() {
                                     ),
                                   )
                                 }
-                                placeholder="Contoh: 250000000"
+                                placeholder="Contoh: 250.000.000"
                                 className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink"
                               />
                             </div>
@@ -3946,18 +3937,16 @@ export function BudgetingConsole() {
                           <label className="mb-1 block text-[11px] font-semibold text-ink">
                             Pagu Anggaran Sub-unit (Rp)
                           </label>
-                          <input
-                            type="number"
-                            min={0}
+                          <NominalInput
                             value={su.paguAmount ?? ""}
-                            onChange={(e) =>
+                            onValueChange={(v) =>
                               setEditNewSubUnits((prev) =>
                                 prev.map((item) =>
-                                  item.key === su.key ? { ...item, paguAmount: e.target.value } : item,
+                                  item.key === su.key ? { ...item, paguAmount: v } : item,
                                 ),
                               )
                             }
-                            placeholder="Contoh: 500000000"
+                            placeholder="Contoh: 500.000.000"
                             className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink"
                           />
                         </div>
@@ -4047,11 +4036,9 @@ export function BudgetingConsole() {
                               <label className="mb-1 block text-[11px] font-semibold text-ink">
                                 Pagu Anggaran Sub sub-unit (Rp)
                               </label>
-                              <input
-                                type="number"
-                                min={0}
+                              <NominalInput
                                 value={ssu.paguAmount ?? ""}
-                                onChange={(e) =>
+                                onValueChange={(v) =>
                                   setEditNewSubUnits((prev) =>
                                     prev.map((item) =>
                                       item.key === su.key
@@ -4059,7 +4046,7 @@ export function BudgetingConsole() {
                                             ...item,
                                             subSubUnits: item.subSubUnits.map((c) =>
                                               c.key === ssu.key
-                                                ? { ...c, paguAmount: e.target.value }
+                                                ? { ...c, paguAmount: v }
                                                 : c,
                                             ),
                                           }
@@ -4067,7 +4054,7 @@ export function BudgetingConsole() {
                                     ),
                                   )
                                 }
-                                placeholder="Contoh: 250000000"
+                                placeholder="Contoh: 250.000.000"
                                 className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink"
                               />
                             </div>
@@ -4171,20 +4158,18 @@ export function BudgetingConsole() {
                           <label className="mb-1 block text-[11px] font-semibold text-ink">
                             Pagu Anggaran Sub sub-unit (Rp)
                           </label>
-                          <input
-                            type="number"
-                            min={0}
+                          <NominalInput
                             value={ssu.paguAmount ?? ""}
-                            onChange={(e) =>
+                            onValueChange={(v) =>
                               setEditNewSubSubUnits((prev) =>
                                 prev.map((item) =>
                                   item.key === ssu.key
-                                    ? { ...item, paguAmount: e.target.value }
+                                    ? { ...item, paguAmount: v }
                                     : item,
                                 ),
                               )
                             }
-                            placeholder="Contoh: 250000000"
+                            placeholder="Contoh: 250.000.000"
                             className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink"
                           />
                         </div>
@@ -4630,19 +4615,17 @@ export function BudgetingConsole() {
 
                       <div className="sm:col-span-3">
                         <label className="field-label">Nominal (Rp) *</label>
-                        <input
-                          type="number"
-                          min={1}
+                        <NominalInput
                           required
                           value={row.amount}
-                          onChange={(e) =>
+                          onValueChange={(v) =>
                             setManualRows((prev) =>
                               prev.map((r) =>
-                                r.key === row.key ? { ...r, amount: e.target.value } : r,
+                                r.key === row.key ? { ...r, amount: v } : r,
                               ),
                             )
                           }
-                          placeholder="Contoh: 500000000"
+                          placeholder="Contoh: 500.000.000"
                           className="field-control-sm font-mono"
                         />
                       </div>
@@ -4935,19 +4918,17 @@ export function BudgetingConsole() {
                           </div>
                           <div className="sm:col-span-4">
                             <label className="field-label">Nominal Diambil (Rp) *</label>
-                            <input
-                              type="number"
-                              min={1}
+                            <NominalInput
                               required
                               value={src.amount}
-                              onChange={(e) =>
+                              onValueChange={(v) =>
                                 setReallocSources((prev) =>
                                   prev.map((r) =>
-                                    r.key === src.key ? { ...r, amount: e.target.value } : r,
+                                    r.key === src.key ? { ...r, amount: v } : r,
                                   ),
                                 )
                               }
-                              placeholder="Contoh: 250000000"
+                              placeholder="Contoh: 250.000.000"
                               className="field-control-sm font-mono"
                             />
                             {overSource && (

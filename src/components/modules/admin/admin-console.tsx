@@ -11,6 +11,7 @@ import {
   WarningCircle,
 } from "@phosphor-icons/react";
 import { formatDateTimeID, formatIDR } from "@/lib/format";
+import { NominalInput } from "@/components/ui/nominal-input";
 import type { UserRoleCode } from "@/types/common";
 
 interface OrgUnit {
@@ -1076,23 +1077,19 @@ export function AdminConsole() {
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
                     <label htmlFor="mat-min" className="mb-1 block text-xs font-semibold text-ink">Min (Rp)</label>
-                    <input
+                    <NominalInput
                       id="mat-min"
-                      type="number"
-                      min={0}
                       value={matMin}
-                      onChange={(e) => setMatMin(e.target.value)}
+                      onValueChange={(v) => setMatMin(v)}
                       className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 font-mono text-xs text-ink"
                     />
                   </div>
                   <div>
                     <label htmlFor="mat-max" className="mb-1 block text-xs font-semibold text-ink">Max (Rp, opsional)</label>
-                    <input
+                    <NominalInput
                       id="mat-max"
-                      type="number"
-                      min={1}
                       value={matMax}
-                      onChange={(e) => setMatMax(e.target.value)}
+                      onValueChange={(v) => setMatMax(v)}
                       placeholder="Kosong = tak terbatas"
                       className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 font-mono text-xs text-ink placeholder:font-sans"
                     />

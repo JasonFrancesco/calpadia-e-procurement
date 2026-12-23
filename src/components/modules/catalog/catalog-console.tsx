@@ -11,6 +11,7 @@ import {
   X,
 } from "@phosphor-icons/react";
 import { formatDateTimeID, formatIDR } from "@/lib/format";
+import { NominalInput } from "@/components/ui/nominal-input";
 
 interface PriceVersion {
   id: string;
@@ -857,19 +858,19 @@ export function CatalogConsole() {
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div>
                   <label htmlFor="ci-mat" className="mb-1 block text-xs font-semibold text-ink">Material (Rp)</label>
-                  <input id="ci-mat" type="number" min={0} value={newMat} onChange={(e) => setNewMat(e.target.value)} className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink" />
+                  <NominalInput id="ci-mat" value={newMat} onValueChange={(v) => setNewMat(v)} className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink" />
                 </div>
                 <div>
                   <label htmlFor="ci-svc" className="mb-1 block text-xs font-semibold text-ink">Jasa (Rp)</label>
-                  <input id="ci-svc" type="number" min={0} value={newSvc} onChange={(e) => setNewSvc(e.target.value)} className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink" />
+                  <NominalInput id="ci-svc" value={newSvc} onValueChange={(v) => setNewSvc(v)} className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink" />
                 </div>
                 <div>
                   <label htmlFor="ci-mar" className="mb-1 block text-xs font-semibold text-ink">Margin (Rp)</label>
-                  <input id="ci-mar" type="number" min={0} value={newMargin} onChange={(e) => setNewMargin(e.target.value)} className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink" />
+                  <NominalInput id="ci-mar" value={newMargin} onValueChange={(v) => setNewMargin(v)} className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink" />
                 </div>
                 <div>
                   <label htmlFor="ci-tax" className="mb-1 block text-xs font-semibold text-ink">Pajak (Rp)</label>
-                  <input id="ci-tax" type="number" min={0} value={newTax} onChange={(e) => setNewTax(e.target.value)} className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink" />
+                  <NominalInput id="ci-tax" value={newTax} onValueChange={(v) => setNewTax(v)} className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink" />
                 </div>
               </div>
 
@@ -950,19 +951,19 @@ export function CatalogConsole() {
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label htmlFor="up-mat" className="mb-1 block text-xs font-semibold text-ink">Material Baru</label>
-                  <input id="up-mat" type="number" min={0} value={pMat} onChange={(e) => setPMat(e.target.value)} className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink" />
+                  <NominalInput id="up-mat" value={pMat} onValueChange={(v) => setPMat(v)} className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink" />
                 </div>
                 <div>
                   <label htmlFor="up-svc" className="mb-1 block text-xs font-semibold text-ink">Jasa Baru</label>
-                  <input id="up-svc" type="number" min={0} value={pSvc} onChange={(e) => setPSvc(e.target.value)} className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink" />
+                  <NominalInput id="up-svc" value={pSvc} onValueChange={(v) => setPSvc(v)} className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink" />
                 </div>
                 <div>
                   <label htmlFor="up-mar" className="mb-1 block text-xs font-semibold text-ink">Margin Baru</label>
-                  <input id="up-mar" type="number" min={0} value={pMargin} onChange={(e) => setPMargin(e.target.value)} className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink" />
+                  <NominalInput id="up-mar" value={pMargin} onValueChange={(v) => setPMargin(v)} className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink" />
                 </div>
                 <div>
                   <label htmlFor="up-tax" className="mb-1 block text-xs font-semibold text-ink">Pajak Baru</label>
-                  <input id="up-tax" type="number" min={0} value={pTax} onChange={(e) => setPTax(e.target.value)} className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink" />
+                  <NominalInput id="up-tax" value={pTax} onValueChange={(v) => setPTax(v)} className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink" />
                 </div>
               </div>
               <div className="rounded-[4px] border border-border bg-subtle px-3 py-2 text-xs">

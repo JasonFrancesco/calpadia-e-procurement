@@ -16,6 +16,7 @@ import {
   PrWorkflowStepper,
 } from "@/components/ui/procurement-visuals";
 import { formatDateTimeID, formatIDR } from "@/lib/format";
+import { NominalInput } from "@/components/ui/nominal-input";
 
 interface EligiblePlan {
   id: string;
@@ -1384,13 +1385,11 @@ export function PrConsole() {
                                       className="h-8 w-full rounded-[4px] border border-border bg-panel/70 px-2 font-mono text-xs text-ink-secondary"
                                     />
                                   ) : (
-                                    <input
-                                      type="number"
-                                      min={0}
+                                    <NominalInput
                                       aria-label={`Harga satuan baris ${idx + 1}`}
                                       value={row.unitPrice}
-                                      onChange={(e) =>
-                                        updatePrItem(idx, { unitPrice: Number(e.target.value) })
+                                      onValueChange={(v) =>
+                                        updatePrItem(idx, { unitPrice: Number(v || 0) })
                                       }
                                       className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2 font-mono text-xs text-ink"
                                     />
@@ -1575,12 +1574,10 @@ export function PrConsole() {
                               className="field-control-sm border-border bg-subtle font-mono font-semibold text-brand"
                             />
                           ) : (
-                            <input
+                            <NominalInput
                               id="pr-manual-est"
-                              type="number"
-                              min={1}
                               value={manualEstimate}
-                              onChange={(e) => setManualEstimate(e.target.value)}
+                              onValueChange={(v) => setManualEstimate(v)}
                               className="field-control-sm font-mono"
                             />
                           )}
