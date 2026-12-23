@@ -719,7 +719,7 @@ export function BudgetingConsole() {
           costCenterId: selectedCcId,
           budgetType: selectedType,
           budgetAllocationId: effectiveAllocId || undefined,
-          title: planTitle,
+          title: selectedRegularAlloc?.budgetName ?? planTitle,
           estimatedAmount: Number(planEstimate),
           plannedStartDate: planStartDate,
           plannedEndDate: planEndDate,
@@ -2188,10 +2188,10 @@ export function BudgetingConsole() {
                       id="bp-title"
                       type="text"
                       required
-                      value={planTitle}
-                      onChange={(e) => setPlanTitle(e.target.value)}
-                      placeholder="Contoh: Pengadaan Perangkat Jaringan Q1"
-                      className="field-control placeholder:text-ink-muted"
+                      readOnly
+                      value={selectedRegularAlloc?.budgetName ?? ""}
+                      placeholder="Otomatis mengikuti Nama Anggaran yang dipilih"
+                      className="field-control bg-subtle placeholder:text-ink-muted"
                     />
                   </div>
 
