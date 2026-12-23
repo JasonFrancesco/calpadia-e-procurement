@@ -1053,11 +1053,14 @@ export function HpsConsole() {
                         !activeHps.isPermanentlyLocked &&
                         activeHps.status !== "WAIT_APPROVAL" ? (
                           <input
-                            type="number"
-                            min={0}
+                            type="text"
+                            inputMode="numeric"
                             aria-label={`Kuantitas ${it.catalogItemCode}`}
-                            value={it.quantity}
-                            onChange={(e) => updateItemQty(idx, Number(e.target.value))}
+                            value={it.quantity ? String(it.quantity) : ""}
+                            onChange={(e) => {
+                              const d = e.target.value.replace(/\D/g, "");
+                              updateItemQty(idx, d ? Number(d) : 0);
+                            }}
                             className="h-8 w-20 rounded-[4px] border border-border-strong bg-panel px-2 text-right font-mono text-xs text-ink"
                           />
                         ) : (

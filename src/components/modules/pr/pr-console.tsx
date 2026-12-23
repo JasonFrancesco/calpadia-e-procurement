@@ -1365,13 +1365,14 @@ export function PrConsole() {
                                 </td>
                                 <td className="py-1.5 pr-2">
                                   <input
-                                    type="number"
-                                    min={1}
+                                    type="text"
+                                    inputMode="numeric"
                                     aria-label={`Kuantitas baris ${idx + 1}`}
-                                    value={row.quantity}
-                                    onChange={(e) =>
-                                      updatePrItem(idx, { quantity: Number(e.target.value) })
-                                    }
+                                    value={row.quantity ? String(row.quantity) : ""}
+                                    onChange={(e) => {
+                                      const d = e.target.value.replace(/\D/g, "");
+                                      updatePrItem(idx, { quantity: d ? Number(d) : 0 });
+                                    }}
                                     className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2 font-mono text-xs text-ink"
                                   />
                                 </td>

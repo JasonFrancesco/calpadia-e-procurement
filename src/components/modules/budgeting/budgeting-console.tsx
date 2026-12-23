@@ -1931,9 +1931,14 @@ export function BudgetingConsole() {
                       <label htmlFor="mon-year" className="field-label">Tahun Fiskal</label>
                       <input
                         id="mon-year"
-                        type="number"
-                        value={selectedYear}
-                        onChange={(e) => setSelectedYear(Number(e.target.value))}
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={4}
+                        value={selectedYear ? String(selectedYear) : ""}
+                        onChange={(e) => {
+                          const d = e.target.value.replace(/\D/g, "").slice(0, 4);
+                          setSelectedYear(d ? Number(d) : 0);
+                        }}
                         className="field-control-sm font-mono"
                       />
                     </div>
@@ -3052,9 +3057,14 @@ export function BudgetingConsole() {
                   </label>
                   <input
                     id="modal-imp-year"
-                    type="number"
-                    value={impYear}
-                    onChange={(e) => setImpYear(Number(e.target.value))}
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={impYear ? String(impYear) : ""}
+                    onChange={(e) => {
+                      const d = e.target.value.replace(/\D/g, "").slice(0, 4);
+                      setImpYear(d ? Number(d) : 0);
+                    }}
                     className="h-9 w-28 rounded-[4px] border border-border-strong bg-panel px-3 font-mono text-xs text-ink"
                   />
                 </div>
@@ -4488,12 +4498,15 @@ export function BudgetingConsole() {
                   </label>
                   <input
                     id="manual-year"
-                    type="number"
-                    min={2020}
-                    max={2100}
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={4}
                     required
-                    value={manualYear}
-                    onChange={(e) => setManualYear(Number(e.target.value))}
+                    value={manualYear ? String(manualYear) : ""}
+                    onChange={(e) => {
+                      const d = e.target.value.replace(/\D/g, "").slice(0, 4);
+                      setManualYear(d ? Number(d) : 0);
+                    }}
                     className="field-control-sm font-mono"
                   />
                 </div>
@@ -4801,12 +4814,15 @@ export function BudgetingConsole() {
                   </label>
                   <input
                     id="realloc-year"
-                    type="number"
-                    min={2020}
-                    max={2100}
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={4}
                     required
-                    value={reallocYear}
-                    onChange={(e) => setReallocYear(Number(e.target.value))}
+                    value={reallocYear ? String(reallocYear) : ""}
+                    onChange={(e) => {
+                      const d = e.target.value.replace(/\D/g, "").slice(0, 4);
+                      setReallocYear(d ? Number(d) : 0);
+                    }}
                     className="field-control-sm font-mono"
                   />
                 </div>

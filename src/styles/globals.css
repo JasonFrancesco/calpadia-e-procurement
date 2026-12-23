@@ -198,6 +198,18 @@
     border-color: var(--brand-primary);
   }
 
+  /* Hilangkan tombol spinner atas/bawah pada input numerik agar hanya input angka murni */
+  input[type="number"]::-webkit-outer-spin-button,
+  input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+
   a[href],
   button:not(:disabled),
   summary,
