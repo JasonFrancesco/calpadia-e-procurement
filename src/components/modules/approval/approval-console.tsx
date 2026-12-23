@@ -103,6 +103,8 @@ interface CostCenterBatchCreatedRow {
   unitName: string;
   subUnitName: string | null;
   subSubUnitName: string | null;
+  paguAmount?: number;
+  adhocAmount?: number;
   approvalStatus: string;
 }
 
@@ -113,9 +115,11 @@ interface CostCenterBatchEditSnap {
   previousOwnName: string;
   previousFullName: string;
   previousIsActive: boolean;
+  previousPaguAmount?: number;
   proposedOwnName: string;
   proposedFullName: string;
   proposedIsActive: boolean;
+  proposedPaguAmount?: number;
   changeNotes: string;
   impactedDescendants: {
     id: string;
@@ -646,6 +650,18 @@ export function ApprovalConsole() {
                                   {activeSelected.detail.editProposal.proposedIsActive ? "Aktif" : "Nonaktif"}
                                 </td>
                               </tr>
+                              {(typeof activeSelected.detail.editProposal.previousPaguAmount === "number" ||
+                                typeof activeSelected.detail.editProposal.proposedPaguAmount === "number") && (
+                                <tr>
+                                  <td className="px-3 py-2 font-semibold text-ink">Pagu Anggaran</td>
+                                  <td className="px-3 py-2 font-mono tabular-nums-strict">
+                                    {formatIDR(activeSelected.detail.editProposal.previousPaguAmount ?? 0)}
+                                  </td>
+                                  <td className="px-3 py-2 font-mono font-semibold text-brand tabular-nums-strict">
+                                    {formatIDR(activeSelected.detail.editProposal.proposedPaguAmount ?? 0)}
+                                  </td>
+                                </tr>
+                              )}
                             </tbody>
                           </table>
                         </div>
@@ -713,6 +729,8 @@ export function ApprovalConsole() {
                                   <th className="px-3 py-2">Unit</th>
                                   <th className="px-3 py-2">Sub Unit</th>
                                   <th className="px-3 py-2">Sub-sub Unit</th>
+                                  <th className="px-3 py-2 text-right">Pagu Anggaran</th>
+                                  <th className="px-3 py-2 text-right">Ad-hoc</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-border">
@@ -723,9 +741,39 @@ export function ApprovalConsole() {
                                     <td className="px-3 py-2 text-ink-secondary">{cc.unitName}</td>
                                     <td className="px-3 py-2 text-ink-secondary">{cc.subUnitName ?? "-"}</td>
                                     <td className="px-3 py-2 text-ink-secondary">{cc.subSubUnitName ?? "-"}</td>
+                                    <td className="px-3 py-2 text-right font-mono font-semibold text-ink tabular-nums-strict whitespace-nowrap">
+                                      {formatIDR(cc.paguAmount ?? 0)}
+                                    </td>
+                                    <td className="px-3 py-2 text-right font-mono text-warning tabular-nums-strict whitespace-nowrap">
+                                      {(cc.adhocAmount ?? 0) > 0 ? formatIDR(cc.adhocAmount ?? 0) : "—"}
+                                    </td>
                                   </tr>
                                 ))}
                               </tbody>
+                              <tfoot>
+                                <tr className="border-t border-border bg-subtle/60 font-semibold">
+                                  <td colSpan={5} className="px-3 py-2 text-right text-ink-secondary">
+                                    Total Nominal Pagu Diajukan
+                                  </td>
+                                  <td className="px-3 py-2 text-right font-mono text-brand tabular-nums-strict whitespace-nowrap">
+                                    {formatIDR(
+                                      activeSelected.detail.createdCostCenters.reduce(
+                                        (s, cc) => s + (cc.paguAmount ?? 0),
+                                        0,
+                                      ),
+                                    )}
+                                  </td>
+                                  <td className="px-3 py-2 text-right font-mono text-warning tabular-nums-strict whitespace-nowrap">
+                                    {(() => {
+                                      const totAdhoc = activeSelected.detail.createdCostCenters.reduce(
+                                        (s, cc) => s + (cc.adhocAmount ?? 0),
+                                        0,
+                                      );
+                                      return totAdhoc > 0 ? formatIDR(totAdhoc) : "—";
+                                    })()}
+                                  </td>
+                                </tr>
+                              </tfoot>
                             </table>
                           </div>
                         </div>

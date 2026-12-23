@@ -942,12 +942,19 @@ export function BudgetingConsole() {
             editTarget.levelType === "UNIT"
               ? editNewSubUnits.map((su) => ({
                   name: su.name,
-                  subSubUnits: su.subSubUnits.map((ssu) => ({ name: ssu.name })),
+                  paguAmount: su.paguAmount ? Number(su.paguAmount) : 0,
+                  subSubUnits: su.subSubUnits.map((ssu) => ({
+                    name: ssu.name,
+                    paguAmount: ssu.paguAmount ? Number(ssu.paguAmount) : 0,
+                  })),
                 }))
               : [],
           newSubSubUnits:
             editTarget.levelType === "SUB_UNIT"
-              ? editNewSubSubUnits.map((ssu) => ({ name: ssu.name }))
+              ? editNewSubSubUnits.map((ssu) => ({
+                  name: ssu.name,
+                  paguAmount: ssu.paguAmount ? Number(ssu.paguAmount) : 0,
+                }))
               : [],
         }),
       });
@@ -3994,6 +4001,25 @@ export function BudgetingConsole() {
                             className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 text-xs text-ink"
                           />
                         </div>
+                        <div className="sm:col-span-3">
+                          <label className="mb-1 block text-[11px] font-semibold text-ink">
+                            Pagu Anggaran Sub-unit (Rp)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={su.paguAmount ?? ""}
+                            onChange={(e) =>
+                              setEditNewSubUnits((prev) =>
+                                prev.map((item) =>
+                                  item.key === su.key ? { ...item, paguAmount: e.target.value } : item,
+                                ),
+                              )
+                            }
+                            placeholder="Contoh: 500000000"
+                            className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink"
+                          />
+                        </div>
                       </div>
                       {su.subSubUnits.map((ssu, sIdx) => {
                         const ssuPreviewCode = previewChildCode(subPreviewCode, ssu.name, editUsedCodes);
@@ -4074,6 +4100,34 @@ export function BudgetingConsole() {
                                 }
                                 placeholder={`Nama Sub sub-unit #${sIdx + 1}...`}
                                 className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 text-xs text-ink"
+                              />
+                            </div>
+                            <div className="sm:col-span-2">
+                              <label className="mb-1 block text-[11px] font-semibold text-ink">
+                                Pagu Anggaran Sub sub-unit (Rp)
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                value={ssu.paguAmount ?? ""}
+                                onChange={(e) =>
+                                  setEditNewSubUnits((prev) =>
+                                    prev.map((item) =>
+                                      item.key === su.key
+                                        ? {
+                                            ...item,
+                                            subSubUnits: item.subSubUnits.map((c) =>
+                                              c.key === ssu.key
+                                                ? { ...c, paguAmount: e.target.value }
+                                                : c,
+                                            ),
+                                          }
+                                        : item,
+                                    ),
+                                  )
+                                }
+                                placeholder="Contoh: 250000000"
+                                className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink"
                               />
                             </div>
                           </div>
@@ -4170,6 +4224,27 @@ export function BudgetingConsole() {
                             }
                             placeholder={`Nama Sub sub-unit baru #${idx + 1}...`}
                             className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 text-xs text-ink"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="mb-1 block text-[11px] font-semibold text-ink">
+                            Pagu Anggaran Sub sub-unit (Rp)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={ssu.paguAmount ?? ""}
+                            onChange={(e) =>
+                              setEditNewSubSubUnits((prev) =>
+                                prev.map((item) =>
+                                  item.key === ssu.key
+                                    ? { ...item, paguAmount: e.target.value }
+                                    : item,
+                                ),
+                              )
+                            }
+                            placeholder="Contoh: 250000000"
+                            className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink"
                           />
                         </div>
                       </div>

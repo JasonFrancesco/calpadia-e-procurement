@@ -38,6 +38,8 @@ export async function GET() {
           unitName: c.unitName,
           subUnitName: c.subUnitName,
           subSubUnitName: c.subSubUnitName,
+          paguAmount: c.paguAmount ?? 0,
+          adhocAmount: c.adhocAmount ?? 0,
           approvalStatus: c.approvalStatus,
         }));
 
@@ -57,6 +59,12 @@ export async function GET() {
           ? `Edit Cost Center: ${targetCc?.code ?? "-"} (${batch.editProposal.previousFullName})`
           : `${batchTypeLabel} (${createdCostCenters.length} CC)`;
 
+      const createdPaguTotal = createdCostCenters.reduce((s, c) => s + (c.paguAmount ?? 0), 0);
+      const batchNominal =
+        batch.batchType === "EDIT_BATCH" && batch.editProposal
+          ? (batch.editProposal.proposedPaguAmount ?? 0) + createdPaguTotal
+          : createdPaguTotal;
+
       items.push({
         queueKey: `COST_CENTER_BATCH:${batch.id}`,
         id: batch.id,
@@ -64,7 +72,7 @@ export async function GET() {
         referenceNo: batch.batchCode,
         title,
         submittedByName: batch.submittedByName,
-        nominal: null,
+        nominal: batchNominal > 0 ? batchNominal : null,
         status: batch.status,
         stageLabel: "Approval Finance Head",
         createdAt: batch.createdAt,
