@@ -66,6 +66,9 @@ export default async function DashboardPage() {
   const pendingBudgetImports = data.budgetImportBatches.filter(
     (b) => b.status === "PENDING_APPROVAL",
   ).length;
+  const pendingBudgetReallocations = (data.budgetReallocations ?? []).filter(
+    (r) => r.status === "PENDING_APPROVAL",
+  ).length;
   const pendingPrInternal = data.purchaseRequisitions.filter(
     (p) => p.status === "WAIT_INTERNAL_APPR",
   ).length;
@@ -76,7 +79,7 @@ export default async function DashboardPage() {
     (h) => h.status === "WAIT_APPROVAL",
   ).length;
   const totalPendingApprovals =
-    (canFinanceApprove ? pendingCcEdits + pendingBudgetImports : 0) +
+    (canFinanceApprove ? pendingCcEdits + pendingBudgetImports + pendingBudgetReallocations : 0) +
     (canGeneralApprove ? pendingPrInternal + pendingPrMatrix + pendingHpsApproval : 0);
 
   const waitingEprocPr = data.purchaseRequisitions.filter(
@@ -239,9 +242,9 @@ export default async function DashboardPage() {
                   </td>
                   <td className="px-5 py-3.5 text-xs text-ink-secondary">
                     {canFinanceApprove && canGeneralApprove
-                      ? `${pendingCcEdits} Cost Center, ${pendingBudgetImports} Anggaran, ${pendingPrInternal} PR Internal, ${pendingPrMatrix} PR Matrix, ${pendingHpsApproval} HPS menunggu`
+                      ? `${pendingCcEdits} Cost Center, ${pendingBudgetImports} Anggaran, ${pendingBudgetReallocations} Realokasi, ${pendingPrInternal} PR Internal, ${pendingPrMatrix} PR Matrix, ${pendingHpsApproval} HPS menunggu`
                       : canFinanceApprove
-                        ? `${pendingCcEdits} Cost Center, ${pendingBudgetImports} Import Anggaran menunggu`
+                        ? `${pendingCcEdits} Cost Center, ${pendingBudgetImports} Import Anggaran, ${pendingBudgetReallocations} Realokasi menunggu`
                         : `${pendingPrInternal} PR Internal, ${pendingPrMatrix} PR Matrix, ${pendingHpsApproval} HPS menunggu`}
                   </td>
                   <td className="px-5 py-3.5 text-right font-mono font-semibold text-ink tabular-nums-strict">
