@@ -22,11 +22,17 @@ export async function GET(request: Request) {
 
   const url = new URL(request.url);
   const exportType = (url.searchParams.get("type") ?? "budgets").toLowerCase();
+  const format = (url.searchParams.get("format") ?? "xlsx").toLowerCase();
   const yearParam = Number(url.searchParams.get("year"));
   const fiscalYear =
     Number.isInteger(yearParam) && yearParam >= 2020 && yearParam <= 2100
       ? yearParam
       : new Date().getFullYear();
+
+  const escapeCsv = (val: string | number) => {
+    const s = String(val ?? "");
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
 
   const store = await readStore();
   const wb = new ExcelJS.Workbook();
@@ -70,10 +76,10 @@ export async function GET(request: Request) {
     }
 
     const sortedCcs = [...store.costCenters].sort((a, b) => a.code.localeCompare(b.code));
-    for (const cc of sortedCcs) {
+    const ccExportRows = sortedCcs.map((cc) => {
       const node = nodeById.get(cc.id);
       const adhocRem = computeCostCenterAdhocRemaining(store.budgetAllocations, cc.id, fiscalYear);
-      ws.addRow({
+      return {
         code: cc.code,
         level:
           cc.levelType === "UNIT"
@@ -98,7 +104,43 @@ export async function GET(request: Request) {
               : cc.isActive
                 ? "Aktif"
                 : "Nonaktif",
+      };
+    });
+
+    if (format === "csv") {
+      const header =
+        "Kode CC,Level,Unit,Sub-unit,Sub sub-unit,Nama Path,Anggaran Sendiri,Sisa Ad-hoc,Total dari Bawahan,Total Anggaran,Sisa Tersedia,Status";
+      const lines = ccExportRows.map((r) =>
+        [
+          r.code,
+          r.level,
+          r.unit,
+          r.subUnit,
+          r.subSubUnit,
+          r.name,
+          r.ownAllocated,
+          r.adhocRemaining,
+          r.childrenAllocated,
+          r.rollupAllocated,
+          r.rollupRemaining,
+          r.status,
+        ]
+          .map(escapeCsv)
+          .join(","),
+      );
+      const csv = "\uFEFF" + [header, ...lines].join("\r\n") + "\r\n";
+      return new NextResponse(csv, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": `attachment; filename="export-master-cost-center-${fiscalYear}.csv"`,
+          "Cache-Control": "no-store",
+        },
       });
+    }
+
+    for (const row of ccExportRows) {
+      ws.addRow(row);
     }
 
     const paguReallocs = (store.budgetReallocations ?? []).filter(
@@ -174,10 +216,10 @@ export async function GET(request: Request) {
     ws.getColumn(colIdx).numFmt = "#,##0";
   }
 
-  for (const alloc of yearAllocs) {
+  const budgetExportRows = yearAllocs.map((alloc) => {
     const cc = ccById.get(alloc.costCenterId);
     const isAdhoc = isAdhocAllocation(alloc);
-    ws.addRow({
+    return {
       code: cc?.code ?? "-",
       name: cc?.name ?? "-",
       type: isAdhoc ? "AD-HOC" : alloc.budgetType,
@@ -187,7 +229,40 @@ export async function GET(request: Request) {
       realized: alloc.realizedAmount,
       held: alloc.heldAmount,
       remaining: Math.max(0, computeRemainingBudget(alloc)),
+    };
+  });
+
+  if (format === "csv") {
+    const header =
+      "Kode Cost Center,Nama Path,Tipe Anggaran,Nama Anggaran,Kuartal Implementasi,Total Alokasi,Realisasi (PR),Sedang Di-hold,Sisa Tersedia";
+    const lines = budgetExportRows.map((r) =>
+      [
+        r.code,
+        r.name,
+        r.type,
+        r.budgetName,
+        r.quarter,
+        r.allocated,
+        r.realized,
+        r.held,
+        r.remaining,
+      ]
+        .map(escapeCsv)
+        .join(","),
+    );
+    const csv = "\uFEFF" + [header, ...lines].join("\r\n") + "\r\n";
+    return new NextResponse(csv, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": `attachment; filename="export-data-anggaran-${fiscalYear}.csv"`,
+        "Cache-Control": "no-store",
+      },
     });
+  }
+
+  for (const row of budgetExportRows) {
+    ws.addRow(row);
   }
 
   const budgetReallocs = (store.budgetReallocations ?? []).filter(

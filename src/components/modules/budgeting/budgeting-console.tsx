@@ -1609,14 +1609,24 @@ export function BudgetingConsole() {
               </>
             )}
             {(isFinanceTeam || isFinanceHead || isSuperAdmin) && data.costCenters.length > 0 && (
-              <a
-                href={`/api/budgeting/export?type=cost-centers&year=${rollupYear}`}
-                title="Ekspor data Master Cost Center & Ringkasan Anggaran terbaru ke Excel (.xlsx)"
-                className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
-              >
-                <DownloadSimple size={14} weight="bold" aria-hidden="true" />
-                <span>Export Excel</span>
-              </a>
+              <>
+                <a
+                  href={`/api/budgeting/export?type=cost-centers&year=${rollupYear}&format=xlsx`}
+                  title="Ekspor struktur Master Cost Center & Ringkasan Anggaran terbaru ke Excel (.xlsx)"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
+                >
+                  <DownloadSimple size={14} weight="bold" aria-hidden="true" />
+                  <span>Export Excel</span>
+                </a>
+                <a
+                  href={`/api/budgeting/export?type=cost-centers&year=${rollupYear}&format=csv`}
+                  title="Ekspor struktur Master Cost Center & Ringkasan Anggaran terbaru ke CSV (.csv)"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
+                >
+                  <DownloadSimple size={14} weight="bold" aria-hidden="true" />
+                  <span>Export CSV</span>
+                </a>
+              </>
             )}
           </div>
         )}
@@ -2779,14 +2789,24 @@ export function BudgetingConsole() {
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       {(isFinanceTeam || isFinanceHead || isSuperAdmin) && yearAllocs.length > 0 && (
-                        <a
-                          href={`/api/budgeting/export?type=budgets&year=${impYear}`}
-                          title="Ekspor seluruh Data Anggaran Aktif terbaru ke Excel (.xlsx)"
-                          className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
-                        >
-                          <DownloadSimple size={14} weight="bold" aria-hidden="true" />
-                          <span>Export Excel</span>
-                        </a>
+                        <>
+                          <a
+                            href={`/api/budgeting/export?type=budgets&year=${impYear}&format=xlsx`}
+                            title="Ekspor seluruh Data Anggaran Aktif terbaru ke Excel (.xlsx)"
+                            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
+                          >
+                            <DownloadSimple size={14} weight="bold" aria-hidden="true" />
+                            <span>Export Excel</span>
+                          </a>
+                          <a
+                            href={`/api/budgeting/export?type=budgets&year=${impYear}&format=csv`}
+                            title="Ekspor seluruh Data Anggaran Aktif terbaru ke CSV (.csv)"
+                            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
+                          >
+                            <DownloadSimple size={14} weight="bold" aria-hidden="true" />
+                            <span>Export CSV</span>
+                          </a>
+                        </>
                       )}
                       {isFinanceTeam && (
                         <>
