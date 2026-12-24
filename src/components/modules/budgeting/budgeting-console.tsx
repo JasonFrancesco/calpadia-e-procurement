@@ -1367,7 +1367,7 @@ export function BudgetingConsole() {
   const yearAllocs = data.budgetAllocations.filter((a) => a.fiscalYear === rollupYear);
   const totalPaguAnggaran = yearAllocs.reduce((sum, a) => sum + a.allocatedAmount, 0);
   const totalPaguAnggaranTersisa = yearAllocs.reduce(
-    (sum, a) => sum + Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount),
+    (sum, a) => sum + a.heldAmount + a.realizedAmount,
     0,
   );
   const totalAdhocPerusahaan = yearAllocs
