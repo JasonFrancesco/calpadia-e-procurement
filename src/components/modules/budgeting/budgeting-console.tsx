@@ -1172,7 +1172,6 @@ export function BudgetingConsole() {
           fiscalYear: reallocYear,
           sources: payloadSources,
           targetCostCenterId: reallocTargetCcId,
-          targetAllocationId: reallocTargetAllocId || undefined,
           notes: reallocNotes.trim(),
         }),
       });
@@ -4835,7 +4834,6 @@ export function BudgetingConsole() {
           : false;
         const violatesOwnAdhocPriority =
           usesOtherCcAdhoc && ownAdhocRemaining > 0 && ownAdhocTaken < ownAdhocRemaining;
-        const missingTargetAllocForSelf = ownAdhocTaken > 0 && !reallocTargetAllocId;
 
         return (
           <div
@@ -4876,12 +4874,6 @@ export function BudgetingConsole() {
                     <span className="font-semibold">Prioritas Ad-hoc Sendiri:</span>{" "}
                     {selectedTargetCc.code} masih memiliki Sisa Ad-hoc sendiri{" "}
                     <span className="font-mono font-semibold">{formatIDR(ownAdhocRemaining)}</span>. Habiskan seluruh Ad-hoc sendiri terlebih dahulu sebelum mengambil Ad-hoc Cost Center lain dalam 1 lingkup.
-                  </div>
-                )}
-
-                {missingTargetAllocForSelf && (
-                  <div role="alert" className="rounded-[6px] border border-warning bg-warning-bg px-3.5 py-2.5 text-xs text-warning">
-                    Pilih <strong>Pos Anggaran Tujuan (CapEx/OpEx)</strong> yang ingin ditambah dananya saat mengambil dari Ad-hoc diri sendiri.
                   </div>
                 )}
 
@@ -4928,7 +4920,7 @@ export function BudgetingConsole() {
                     )}
                   </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                    <div className="sm:col-span-6">
+                    <div className="sm:col-span-12">
                       <label className="field-label">Cost Center Tujuan *</label>
                       <SearchableCostCenterSelect
                         value={reallocTargetCcId}
@@ -4937,26 +4929,6 @@ export function BudgetingConsole() {
                         placeholder="Pilih Cost Center tujuan..."
                         emptyMessage="Cost Center tujuan tidak ditemukan."
                       />
-                    </div>
-                    <div className="sm:col-span-6">
-                      <label className="field-label">
-                        Pos Anggaran Tujuan {ownAdhocTaken > 0 ? "*" : "(Opsional)"}
-                      </label>
-                      <select
-                        value={reallocTargetAllocId}
-                        onChange={(e) => setReallocTargetAllocId(e.target.value)}
-                        className="field-control-sm"
-                      >
-                        <option value="">
-                          — Masuk ke Dana Ad-hoc {selectedTargetCc?.ownName ?? "Tujuan"} —
-                        </option>
-                        {targetRegularAllocs.map((a) => (
-                          <option key={a.id} value={a.id}>
-                            [{a.budgetType} · {a.implementationQuarter ?? "Q1"}] {a.budgetName} (Sisa{" "}
-                            {formatIDR(Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount))})
-                          </option>
-                        ))}
-                      </select>
                     </div>
                     <div className="sm:col-span-12">
                       <label className="field-label">Alasan / Catatan Realokasi (Opsional)</label>
@@ -5097,8 +5069,7 @@ export function BudgetingConsole() {
                       disabled={
                         reallocSubmitting ||
                         totalTransfer <= 0 ||
-                        violatesOwnAdhocPriority ||
-                        missingTargetAllocForSelf
+                        violatesOwnAdhocPriority
                       }
                       className="btn-primary h-9 px-4 text-xs disabled:opacity-50"
                     >

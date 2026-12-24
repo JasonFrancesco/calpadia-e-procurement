@@ -317,19 +317,6 @@ export async function POST(request: Request) {
           },
         };
       }
-    } else {
-      const ownAdhocTaken = resolvedSources
-        .filter((x) => x.sourceCostCenterId === targetCc.id)
-        .reduce((sum, x) => sum + x.amount, 0);
-      if (ownAdhocTaken > 0) {
-        return {
-          status: 400 as const,
-          body: {
-            ok: false,
-            error: "Jika mengambil dari Ad-hoc diri sendiri, silakan pilih Pos Anggaran (CapEx/OpEx) tujuan yang ingin ditambah dananya.",
-          },
-        };
-      }
     }
 
     const totalAmount = resolvedSources.reduce((sum, s) => sum + s.amount, 0);
