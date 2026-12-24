@@ -1607,6 +1607,10 @@ export function BudgetingConsole() {
                   <div className="text-[10px] font-normal text-ink-muted">Khusus level ini</div>
                 </th>
                 <th className="px-4 py-2.5 text-right align-top">
+                  <div>Ad-hoc</div>
+                  <div className="text-[10px] font-normal text-ink-muted">Sisa ad-hoc level ini</div>
+                </th>
+                <th className="px-4 py-2.5 text-right align-top">
                   <div>Total dari Bawahan</div>
                   <div className="text-[10px] font-normal text-ink-muted">Sub unit dan sub sub unit dibawahnya</div>
                 </th>
@@ -1632,6 +1636,7 @@ export function BudgetingConsole() {
               {masterHierarchyRows.map(({ cc, depth, childCount }) => {
                 const node = rollupNodeById.get(cc.id);
                 const ownAllocated = node?.ownAllocated ?? 0;
+                const ownAdhocRemaining = computeCostCenterAdhocRemaining(yearAllocs, cc.id, rollupYear);
                 const childrenAllocated = node?.childrenAllocated ?? 0;
                 const rollupAllocated = node?.rollupAllocated ?? 0;
                 const rollupRemaining = node?.rollupRemaining ?? 0;
@@ -1704,6 +1709,13 @@ export function BudgetingConsole() {
                     </td>
                     <td className="px-4 py-2.5 text-right font-mono tabular-nums-strict whitespace-nowrap">
                       {formatIDR(ownAllocated)}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums-strict whitespace-nowrap">
+                      {ownAdhocRemaining > 0 ? (
+                        <span className="font-semibold text-warning">{formatIDR(ownAdhocRemaining)}</span>
+                      ) : (
+                        <span className="text-ink-muted">-</span>
+                      )}
                     </td>
                     <td className="px-4 py-2.5 text-right font-mono tabular-nums-strict text-ink-secondary whitespace-nowrap">
                       {childCount > 0 ? formatIDR(childrenAllocated) : "-"}
