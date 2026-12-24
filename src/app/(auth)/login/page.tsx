@@ -33,43 +33,48 @@ const HIGHLIGHTS = [
 export default function LoginPage() {
   return (
     <div className="grid min-h-screen grid-cols-1 bg-canvas text-ink lg:grid-cols-12">
-      {/* Sisi Kiri (50%): Panel Brand Eksekutif Calpadia Navy (pola Ramp / Stripe) */}
-      <aside className="calpadia-hero-surface relative hidden flex-col justify-between overflow-hidden p-10 text-white lg:col-span-6 lg:flex xl:p-14">
+      {/* Sisi Kiri (50%): Panel Minimalis Airy (pola Mercury / Ramp) */}
+      <aside className="relative hidden flex-col justify-between overflow-hidden border-r border-border bg-subtle p-10 text-ink lg:col-span-6 lg:flex xl:p-14">
         <div
           aria-hidden="true"
-          className="calpadia-aurora-float pointer-events-none absolute -top-28 left-1/2 h-[360px] w-[540px] -translate-x-1/2 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(82,174,240,0.22)_0%,rgba(13,102,171,0.08)_48%,transparent_72%)] blur-2xl"
+          className="calpadia-aurora-float pointer-events-none absolute -top-24 -left-24 h-[380px] w-[480px] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(37,99,235,0.14)_0%,transparent_70%)] blur-2xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-20 -bottom-20 h-[340px] w-[420px] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(5,150,105,0.10)_0%,transparent_70%)] blur-2xl"
         />
         <div className="relative z-10 flex items-center justify-between">
-          <BrandLogo onDarkSurface />
-          <span className="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs font-medium text-[#C5D0E6]">
+          <BrandLogo />
+          <span className="rounded-full border border-border bg-panel px-3 py-1 text-xs font-semibold text-ink-secondary shadow-2xs">
             Portal Internal
           </span>
         </div>
 
         <div className="relative z-10 my-auto max-w-lg space-y-8 py-10">
           <div className="calpadia-page-enter space-y-4">
-            <h1 className="text-3xl font-semibold leading-tight tracking-tight text-white xl:text-4xl">
+            <span className="page-eyebrow">Calpadia E-Procurement</span>
+            <h1 className="text-3xl font-bold leading-tight tracking-tight text-ink xl:text-4xl">
               Pengadaan internal lebih tertib, transparan, dan terkendali.
             </h1>
-            <p className="text-sm leading-relaxed text-[#B6C3DC]">
+            <p className="text-sm leading-relaxed text-ink-secondary">
               Satu ruang kerja terpadu untuk pengelolaan anggaran, katalog harga, permintaan pengadaan, penyusunan HPS, dan validasi penyedia Calpadia.
             </p>
           </div>
 
-          <ul className="calpadia-stagger space-y-3 border-t border-white/10 pt-7">
+          <ul className="calpadia-stagger space-y-3 pt-2">
             {HIGHLIGHTS.map((item) => {
               const Icon = item.icon;
               return (
                 <li
                   key={item.title}
-                  className="group flex items-start gap-3.5 rounded-[12px] border border-white/10 bg-white/[0.04] p-3.5 backdrop-blur-sm transition-all duration-150 hover:border-blue-400/35 hover:bg-white/[0.08]"
+                  className="surface-card group flex items-start gap-3.5 p-4 transition-all duration-150 hover:-translate-y-0.5 hover:border-brand/35"
                 >
-                  <span className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] border border-blue-400/25 bg-blue-500/15 text-blue-300 transition-colors duration-150 group-hover:bg-blue-500/25">
+                  <span className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] bg-brand-subtle text-brand">
                     <Icon size={18} weight="duotone" aria-hidden="true" />
                   </span>
                   <div>
-                    <p className="text-sm font-semibold text-white">{item.title}</p>
-                    <p className="mt-0.5 text-xs leading-relaxed text-[#9DB0D1]">{item.desc}</p>
+                    <p className="text-sm font-semibold text-ink">{item.title}</p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-ink-secondary">{item.desc}</p>
                   </div>
                 </li>
               );
@@ -77,7 +82,7 @@ export default function LoginPage() {
           </ul>
         </div>
 
-        <div className="relative z-10 flex items-center justify-between border-t border-white/10 pt-5 text-xs text-[#8DA0C4]">
+        <div className="relative z-10 flex items-center justify-between border-t border-border pt-5 text-xs text-ink-muted">
           <span>Calpadia Sistem Integrasi</span>
           <span>E-Procurement</span>
         </div>
