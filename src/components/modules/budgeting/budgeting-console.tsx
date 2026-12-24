@@ -1077,7 +1077,7 @@ export function BudgetingConsole() {
         return;
       }
       setManualModalOpen(false);
-      setTab("imports");
+      setTab("cost-centers");
       setNotice({
         type: "ok",
         text: json.message ?? "Input anggaran manual dikirim ke List Approval Finance Head.",
@@ -1296,7 +1296,7 @@ export function BudgetingConsole() {
         return;
       }
       setBudgetReallocOpen(false);
-      setTab("imports");
+      setTab("cost-centers");
       setNotice({
         type: "ok",
         text: json.message ?? "Pengajuan Realokasi Anggaran dikirim ke List Approval Finance Head.",
@@ -1366,7 +1366,7 @@ export function BudgetingConsole() {
       setImpPreview(null);
       setImpFile(null);
       setImpModalOpen(false);
-      setTab("imports");
+      setTab("cost-centers");
       setNotice({
         type: "ok",
         text: json.message ?? "Import anggaran dikirim untuk approval Finance Head.",
@@ -1392,7 +1392,6 @@ export function BudgetingConsole() {
     ...(canViewFinanceTabs && !isRequestor
       ? [
           { id: "cost-centers" as const, label: `Master Cost Center (${data.costCenters.length})` },
-          { id: "imports" as const, label: "Import Data Anggaran" },
           ...(canViewHoldTab
             ? [{ id: "holds" as const, label: `Daftar Budget Hold (${data.budgetPlans.length})` }]
             : []),
@@ -1404,7 +1403,6 @@ export function BudgetingConsole() {
                   id: "cost-centers" as const,
                   label: `Master Cost Center (${data.costCenters.length})`,
                 },
-                { id: "imports" as const, label: "Import Data Anggaran" },
               ]
             : []),
           ...(isRequestor
@@ -2737,9 +2735,9 @@ export function BudgetingConsole() {
         </div>
       )}
 
-      {/* TAB 4: IMPORT DATA ANGGARAN (Tabel Data Anggaran berdasarkan Cost Center mengikuti kolom Template Excel + Detail) */}
-      {activeTab === "imports" && (
-        <div className="space-y-6">
+      {/* DATA ANGGARAN PER COST CENTER (Digabung langsung di bawah Master Cost Center) */}
+      {activeTab === "cost-centers" && (
+        <div className="mt-6 space-y-6">
           {(() => {
             const availableYears = Array.from(
               new Set([impYear, new Date().getFullYear(), ...data.budgetAllocations.map((a) => a.fiscalYear)]),
