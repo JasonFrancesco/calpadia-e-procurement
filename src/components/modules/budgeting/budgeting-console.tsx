@@ -266,9 +266,9 @@ function SearchableCostCenterSelect({
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        className="field-control-sm flex w-full items-center justify-between gap-2 text-left"
+        className="flex min-h-[2.375rem] w-full items-center justify-between gap-2 rounded-[8px] border border-border-strong bg-subtle px-3 py-1.5 text-left text-[0.8125rem] text-ink"
       >
-        <span className="truncate">
+        <span className="min-w-0 whitespace-normal break-words leading-snug">
           {selected ? (
             <>
               <span className="font-mono font-semibold">{selected.code}</span> — {selected.name}
@@ -310,19 +310,19 @@ function SearchableCostCenterSelect({
                       setOpen(false);
                       setQuery("");
                     }}
-                    className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-subtle ${
+                    className={`flex w-full items-start justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-subtle ${
                       isSelected ? "bg-brand-subtle/60 font-semibold text-brand" : "text-ink"
                     }`}
                   >
                     <div className="min-w-0">
-                      <p className="truncate">
+                      <p className="whitespace-normal break-words leading-snug">
                         <span className="font-mono font-semibold">{opt.code}</span> — {opt.name}
                       </p>
                       {opt.sublabel && (
-                        <p className="text-[11px] font-mono text-ink-secondary">{opt.sublabel}</p>
+                        <p className="mt-0.5 text-[11px] font-mono text-ink-secondary">{opt.sublabel}</p>
                       )}
                     </div>
-                    <span className="shrink-0 rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-semibold text-ink-secondary">
+                    <span className="mt-0.5 shrink-0 rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-semibold text-ink-secondary">
                       {LEVEL_BADGE[opt.levelType]}
                     </span>
                   </button>
