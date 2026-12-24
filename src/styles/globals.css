@@ -1,36 +1,36 @@
 @import "tailwindcss";
 
 :root {
-  /* Calpadia Mercury · Ultra-Clean Light Minimalist FinTech */
-  --surface-canvas: #F7F8FA;
+  /* Calpadia Atelier · Executive FinTech Light Theme */
+  --surface-canvas: #F4F6FA;
   --surface-panel: #FFFFFF;
-  --surface-subtle: #F3F5F8;
-  --surface-elevated: #EBEEF4;
-  --border-default: #E5E8EF;
-  --border-strong: #D0D7E2;
+  --surface-subtle: #F8FAFC;
+  --surface-elevated: #EEF2F7;
+  --border-default: #E2E8F0;
+  --border-strong: #CBD5E1;
 
-  /* Crisp Light Minimalist Sidebar (Mercury / Ramp style) */
-  --sidebar-bg: #FFFFFF;
-  --sidebar-border: #E5E8EF;
-  --sidebar-text: #475569;
-  --sidebar-muted: #94A3B8;
-  --sidebar-hover: #F1F5F9;
-  --sidebar-active-bg: #EFF6FF;
-  --sidebar-active-text: #1D4ED8;
-  --sidebar-accent: #2563EB;
+  /* Executive Obsidian-Slate Sidebar */
+  --sidebar-bg: #0B1120;
+  --sidebar-border: #1E293B;
+  --sidebar-text: #CBD5E1;
+  --sidebar-muted: #64748B;
+  --sidebar-hover: #162033;
+  --sidebar-active-bg: #172554;
+  --sidebar-active-text: #FFFFFF;
+  --sidebar-accent: #F59E0B;
 
   /* Typography */
   --text-primary: #0F172A;
   --text-secondary: #475569;
   --text-muted: #64748B;
 
-  /* Brand Crisp FinTech Cobalt (WCAG AA Verified) */
-  --brand-primary: #2563EB;
-  --brand-primary-hover: #1D4ED8;
+  /* Brand Royal Cobalt (WCAG AA Verified) */
+  --brand-primary: #1D4ED8;
+  --brand-primary-hover: #1E40AF;
   --brand-primary-fg: #FFFFFF;
   --brand-accent: #D97706;
   --brand-subtle: #EFF6FF;
-  --focus-ring: rgb(37 99 235 / 0.16);
+  --focus-ring: rgb(29 78 216 / 0.16);
 
   /* Semantic Status */
   --status-success: #047857;
@@ -45,35 +45,35 @@
   --btn-warning-bg: #D97706;
   --btn-danger-bg: #E11D48;
 
-  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.03), 0 2px 8px -2px rgb(15 23 42 / 0.04);
-  --shadow-overlay: 0 24px 48px -12px rgb(15 23 42 / 0.22), 0 6px 16px -4px rgb(15 23 42 / 0.08);
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.04), 0 6px 20px -6px rgb(15 23 42 / 0.06);
+  --shadow-overlay: 0 24px 48px -12px rgb(15 23 42 / 0.28), 0 6px 16px -4px rgb(15 23 42 / 0.1);
 }
 
 [data-theme="dark"] {
-  /* Calpadia Mercury · Linear True Midnight Dark Theme */
-  --surface-canvas: #090D16;
-  --surface-panel: #111827;
-  --surface-subtle: #182132;
-  --surface-elevated: #1F2937;
-  --border-default: #1F2937;
-  --border-strong: #374151;
+  /* Calpadia Atelier · Midnight Obsidian Dark Theme */
+  --surface-canvas: #070B14;
+  --surface-panel: #0F172A;
+  --surface-subtle: #162033;
+  --surface-elevated: #1E293B;
+  --border-default: #1E293B;
+  --border-strong: #334155;
 
-  --sidebar-bg: #0D1320;
-  --sidebar-border: #1F2937;
+  --sidebar-bg: #090E1A;
+  --sidebar-border: #1A2438;
   --sidebar-text: #CBD5E1;
   --sidebar-muted: #64748B;
-  --sidebar-hover: #182132;
+  --sidebar-hover: #141E33;
   --sidebar-active-bg: #172554;
-  --sidebar-active-text: #93C5FD;
-  --sidebar-accent: #60A5FA;
+  --sidebar-active-text: #FFFFFF;
+  --sidebar-accent: #F59E0B;
 
-  --text-primary: #F9FAFB;
-  --text-secondary: #9CA3AF;
-  --text-muted: #6B7280;
+  --text-primary: #F8FAFC;
+  --text-secondary: #94A3B8;
+  --text-muted: #64748B;
 
   --brand-primary: #60A5FA;
   --brand-primary-hover: #93C5FD;
-  --brand-primary-fg: #090D16;
+  --brand-primary-fg: #070B14;
   --brand-accent: #F59E0B;
   --brand-subtle: #172554;
   --focus-ring: rgb(96 165 250 / 0.24);
@@ -89,7 +89,7 @@
   --btn-warning-bg: #D97706;
   --btn-danger-bg: #E11D48;
 
-  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.35), 0 4px 14px -4px rgb(0 0 0 / 0.4);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px -6px rgb(0 0 0 / 0.45);
   --shadow-overlay: 0 28px 56px -12px rgb(0 0 0 / 0.72), 0 8px 18px -4px rgb(0 0 0 / 0.45);
 }
 

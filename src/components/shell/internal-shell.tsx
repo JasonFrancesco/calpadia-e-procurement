@@ -130,17 +130,17 @@ export function InternalShell({
                       aria-current={isActive ? "page" : undefined}
                       aria-label={isCompact ? item.label : undefined}
                       className={cn(
-                        "group relative flex min-h-9 items-center gap-3 rounded-[9px] px-3 text-[13px] transition-all duration-150",
+                        "group relative flex min-h-10 items-center gap-3 rounded-[9px] px-3 text-[13px] transition-all duration-150",
                         isCompact && "justify-center px-0",
                         isActive
-                          ? "bg-sidebar-active-bg font-semibold text-sidebar-active-text"
-                          : "font-medium text-sidebar-text hover:bg-sidebar-hover hover:text-ink",
+                          ? "bg-sidebar-active-bg/95 font-semibold text-sidebar-active-text ring-1 ring-white/10 shadow-sm"
+                          : "font-medium text-sidebar-text/90 hover:bg-sidebar-hover hover:text-white",
                       )}
                     >
                       {isActive && (
                         <span
                           aria-hidden="true"
-                          className="calpadia-sidebar-accent absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-sidebar-accent"
+                          className="calpadia-sidebar-accent absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-sidebar-accent shadow-[0_0_8px_rgba(245,158,11,0.7)]"
                         />
                       )}
                       <span className="inline-flex shrink-0 transition-transform duration-150 group-hover:translate-x-0.5">
@@ -160,21 +160,21 @@ export function InternalShell({
 
   return (
     <div className="flex min-h-screen bg-canvas text-ink">
-      {/* Desktop Calpadia Mercury Minimalist Sidebar */}
+      {/* Desktop Calpadia Executive Obsidian Sidebar */}
       <aside
         className={cn(
-          "sticky top-0 hidden h-screen shrink-0 flex-col overflow-x-hidden border-r border-sidebar-border bg-sidebar text-sidebar-text transition-[width] duration-150 lg:flex",
-          collapsed ? "w-[74px]" : "w-[260px]",
+          "sticky top-0 hidden h-screen shrink-0 flex-col overflow-x-hidden border-r border-sidebar-border bg-sidebar bg-[radial-gradient(ellipse_at_top,rgba(37,99,235,0.14),transparent_55%)] text-sidebar-text transition-[width] duration-150 lg:flex",
+          collapsed ? "w-[74px]" : "w-[268px]",
         )}
       >
         <div
           className={cn(
-            "flex h-15 items-center border-b border-sidebar-border px-4",
+            "flex h-16 items-center border-b border-sidebar-border px-4",
             collapsed ? "justify-center px-2" : "justify-between",
           )}
         >
           <Link href="/dashboard" aria-label="Beranda E-Procurement Calpadia">
-            <BrandLogo compact={collapsed} />
+            <BrandLogo compact={collapsed} onDarkSurface />
           </Link>
           {!collapsed && (
             <button
@@ -182,7 +182,7 @@ export function InternalShell({
               onClick={() => setCollapsed(true)}
               aria-expanded={!collapsed}
               aria-label="Ciutkan sidebar navigasi"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-[7px] text-sidebar-muted transition-colors duration-150 hover:bg-sidebar-hover hover:text-ink"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-sidebar-muted transition-colors duration-150 hover:bg-sidebar-hover hover:text-white"
             >
               <SidebarSimple size={18} weight="regular" aria-hidden="true" />
             </button>
@@ -196,7 +196,7 @@ export function InternalShell({
               onClick={() => setCollapsed(false)}
               aria-expanded={!collapsed}
               aria-label="Perluas sidebar navigasi"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-[7px] text-sidebar-muted transition-colors duration-150 hover:bg-sidebar-hover hover:text-ink"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-sidebar-muted transition-colors duration-150 hover:bg-sidebar-hover hover:text-white"
             >
               <SidebarSimple size={18} weight="regular" aria-hidden="true" />
             </button>
@@ -205,16 +205,16 @@ export function InternalShell({
 
         {renderNavLinks(collapsed)}
 
-        {/* User Profile Footer + Logout */}
-        <div className="mt-auto shrink-0 border-t border-sidebar-border bg-sidebar p-3">
+        {/* User Profile Footer + Logout (sticky/fixed at bottom of sidebar) */}
+        <div className="mt-auto shrink-0 border-t border-sidebar-border bg-sidebar/90 p-3">
           {!collapsed && (
-            <div className="mb-2 flex items-center gap-2.5 rounded-[10px] border border-border bg-subtle/80 px-2.5 py-2">
-              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand text-xs font-bold text-brand-fg">
+            <div className="mb-2 flex items-center gap-2.5 rounded-[10px] border border-white/8 bg-sidebar-hover/70 px-2.5 py-2">
+              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-xs font-bold text-white ring-2 ring-white/15">
                 {initials}
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-semibold text-ink">{userLabel}</p>
-                <p className="truncate text-[10px] text-ink-muted">
+                <p className="truncate text-xs font-semibold text-white">{userLabel}</p>
+                <p className="truncate text-[10px] text-sidebar-muted">
                   {userRoles.length} role aktif
                 </p>
               </div>
@@ -227,7 +227,7 @@ export function InternalShell({
             title={collapsed ? "Keluar dari sesi" : undefined}
             aria-label={collapsed ? "Keluar dari sesi" : undefined}
             className={cn(
-              "flex min-h-9 w-full items-center gap-2.5 rounded-[8px] px-2.5 text-xs font-medium text-sidebar-text transition-colors duration-150 hover:bg-sidebar-hover hover:text-danger disabled:opacity-60",
+              "flex min-h-9 w-full items-center gap-2.5 rounded-[8px] px-2.5 text-xs font-medium text-sidebar-text transition-colors duration-150 hover:bg-sidebar-hover hover:text-white disabled:opacity-60",
               collapsed && "justify-center px-0",
             )}
           >
@@ -246,31 +246,31 @@ export function InternalShell({
           aria-label="Menu navigasi"
         >
           <div
-            className="fixed inset-0 bg-black/45 backdrop-blur-xs"
+            className="fixed inset-0 bg-black/55"
             onClick={closeMobile}
             aria-hidden="true"
           />
-          <div className="relative z-10 flex w-[280px] max-w-[85vw] flex-col border-r border-sidebar-border bg-sidebar text-sidebar-text shadow-2xl">
-            <div className="flex h-15 items-center justify-between border-b border-sidebar-border px-4">
-              <BrandLogo />
+          <div className="relative z-10 flex w-[280px] max-w-[85vw] flex-col border-r border-sidebar-border bg-sidebar text-sidebar-text">
+            <div className="flex h-16 items-center justify-between border-b border-sidebar-border px-4">
+              <BrandLogo onDarkSurface />
               <button
                 type="button"
                 onClick={closeMobile}
                 aria-label="Tutup menu navigasi"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-[7px] text-sidebar-text hover:bg-sidebar-hover hover:text-ink"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-[6px] text-sidebar-text hover:bg-sidebar-hover hover:text-white"
               >
                 <X size={20} weight="regular" aria-hidden="true" />
               </button>
             </div>
             {renderNavLinks(false, closeMobile)}
             <div className="mt-auto shrink-0 border-t border-sidebar-border bg-sidebar p-3">
-              <div className="mb-2 flex items-center gap-2.5 rounded-[10px] border border-border bg-subtle/80 px-2.5 py-2">
-                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand text-xs font-bold text-brand-fg">
+              <div className="mb-2 flex items-center gap-2.5 rounded-[8px] bg-sidebar-hover/60 px-2.5 py-2">
+                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand text-xs font-semibold text-brand-fg">
                   {initials}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-semibold text-ink">{userLabel}</p>
-                  <p className="truncate text-[10px] text-ink-muted">
+                  <p className="truncate text-xs font-semibold text-white">{userLabel}</p>
+                  <p className="truncate text-[10px] text-sidebar-muted">
                     {userRoles.length} role aktif
                   </p>
                 </div>
@@ -279,7 +279,7 @@ export function InternalShell({
                 type="button"
                 onClick={() => void handleLogout()}
                 disabled={loggingOut}
-                className="flex min-h-9 w-full items-center gap-2.5 rounded-[8px] px-2.5 text-xs font-medium text-sidebar-text transition-colors duration-150 hover:bg-sidebar-hover hover:text-danger disabled:opacity-60"
+                className="flex min-h-9 w-full items-center gap-2.5 rounded-[8px] px-2.5 text-xs font-medium text-sidebar-text transition-colors duration-150 hover:bg-sidebar-hover hover:text-white disabled:opacity-60"
               >
                 <SignOut size={16} weight="regular" aria-hidden="true" />
                 <span>{loggingOut ? "Keluar..." : "Keluar"}</span>
@@ -291,7 +291,7 @@ export function InternalShell({
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex h-15 shrink-0 items-center justify-between border-b border-border bg-panel/85 px-4 backdrop-blur-md lg:px-8">
+        <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between border-b border-border/80 bg-panel/85 px-4 backdrop-blur-md lg:px-8">
           <div className="flex items-center gap-3">
             <button
               ref={mobileTriggerRef}
