@@ -4951,16 +4951,25 @@ export function BudgetingConsole() {
                     </p>
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
+                        const usedMap = new Map<string, number>();
+                        for (const r of reallocSources) {
+                          if (!r.sourceCostCenterId) continue;
+                          const amt = Number.isFinite(Number(r.amount)) ? Math.max(0, Number(r.amount)) : 0;
+                          usedMap.set(r.sourceCostCenterId, (usedMap.get(r.sourceCostCenterId) ?? 0) + amt);
+                        }
+                        const nextAvailable = eligibleSourceCcs.find(
+                          (item) => item.remaining - (usedMap.get(item.cc.id) ?? 0) > 0,
+                        );
                         setReallocSources((prev) => [
                           ...prev,
                           {
                             key: makeKey(),
-                            sourceCostCenterId: eligibleSourceCcs[0]?.cc.id ?? "",
+                            sourceCostCenterId: nextAvailable?.cc.id ?? "",
                             amount: "",
                           },
-                        ])
-                      }
+                        ]);
+                      }}
                       className="btn-secondary h-8 px-3 text-xs"
                     >
                       <Plus size={14} weight="bold" aria-hidden="true" />
@@ -4968,8 +4977,34 @@ export function BudgetingConsole() {
                     </button>
                   </div>
                   {reallocSources.map((src, idx) => {
+                    const usedByOtherRows = new Map<string, number>();
+                    for (const r of reallocSources) {
+                      if (r.key === src.key || !r.sourceCostCenterId) continue;
+                      const amt = Number.isFinite(Number(r.amount)) ? Math.max(0, Number(r.amount)) : 0;
+                      usedByOtherRows.set(
+                        r.sourceCostCenterId,
+                        (usedByOtherRows.get(r.sourceCostCenterId) ?? 0) + amt,
+                      );
+                    }
+                    const rowSourceOptions: SearchableCcOption[] = eligibleSourceCcs
+                      .map(({ cc, remaining, isSelf }) => {
+                        const remLeft = Math.max(0, remaining - (usedByOtherRows.get(cc.id) ?? 0));
+                        return { cc, remLeft, isSelf };
+                      })
+                      .filter((item) => item.remLeft > 0)
+                      .map(({ cc, remLeft, isSelf }) => ({
+                        id: cc.id,
+                        code: cc.code,
+                        name: cc.name,
+                        levelType: cc.levelType,
+                        sublabel: isSelf
+                          ? `Prioritas #1 · Ad-hoc Sendiri ${formatIDR(remLeft)}`
+                          : `Ad-hoc 1 Lingkup ${formatIDR(remLeft)}`,
+                      }));
                     const chosen = eligibleSourceCcs.find((item) => item.cc.id === src.sourceCostCenterId);
-                    const chosenRem = chosen?.remaining ?? 0;
+                    const chosenRem = chosen
+                      ? Math.max(0, chosen.remaining - (usedByOtherRows.get(chosen.cc.id) ?? 0))
+                      : 0;
                     const amtNum = Number(src.amount || 0);
                     const overSource = chosen && amtNum > chosenRem;
 
@@ -5007,7 +5042,7 @@ export function BudgetingConsole() {
                             </label>
                             <SearchableCostCenterSelect
                               value={src.sourceCostCenterId}
-                              options={sourceOptions}
+                              options={rowSourceOptions}
                               onChange={(nextId) =>
                                 setReallocSources((prev) =>
                                   prev.map((r) =>
@@ -5016,7 +5051,7 @@ export function BudgetingConsole() {
                                 )
                               }
                               placeholder="Pilih sumber Ad-hoc..."
-                              emptyMessage={`Tidak ada dana Ad-hoc tersedia pada lingkup ${selectedTargetCc?.unitName ?? "Unit ini"}.`}
+                              emptyMessage={`Tidak ada sisa dana Ad-hoc tersedia pada lingkup ${selectedTargetCc?.unitName ?? "Unit ini"}.`}
                             />
                           </div>
                           <div className="sm:col-span-4">
@@ -5356,16 +5391,25 @@ export function BudgetingConsole() {
                     </p>
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
+                        const usedMap = new Map<string, number>();
+                        for (const r of budgetReallocSources) {
+                          if (!r.sourceAllocationId) continue;
+                          const amt = Number.isFinite(Number(r.amount)) ? Math.max(0, Number(r.amount)) : 0;
+                          usedMap.set(r.sourceAllocationId, (usedMap.get(r.sourceAllocationId) ?? 0) + amt);
+                        }
+                        const nextAvailable = eligibleSourceAllocs.find(
+                          (item) => item.remaining - (usedMap.get(item.alloc.id) ?? 0) > 0,
+                        );
                         setBudgetReallocSources((prev) => [
                           ...prev,
                           {
                             key: makeKey(),
-                            sourceAllocationId: eligibleSourceAllocs[0]?.alloc.id ?? "",
+                            sourceAllocationId: nextAvailable?.alloc.id ?? "",
                             amount: "",
                           },
-                        ])
-                      }
+                        ]);
+                      }}
                       className="btn-secondary h-8 px-3 text-xs"
                     >
                       <Plus size={14} weight="bold" aria-hidden="true" />
@@ -5374,10 +5418,34 @@ export function BudgetingConsole() {
                   </div>
 
                   {budgetReallocSources.map((src, idx) => {
+                    const usedByOtherRows = new Map<string, number>();
+                    for (const r of budgetReallocSources) {
+                      if (r.key === src.key || !r.sourceAllocationId) continue;
+                      const amt = Number.isFinite(Number(r.amount)) ? Math.max(0, Number(r.amount)) : 0;
+                      usedByOtherRows.set(
+                        r.sourceAllocationId,
+                        (usedByOtherRows.get(r.sourceAllocationId) ?? 0) + amt,
+                      );
+                    }
+                    const rowAllocOptions: SearchableCcOption[] = eligibleSourceAllocs
+                      .map(({ alloc, cc, remaining }) => {
+                        const remLeft = Math.max(0, remaining - (usedByOtherRows.get(alloc.id) ?? 0));
+                        return { alloc, cc, remLeft };
+                      })
+                      .filter((item) => item.remLeft > 0)
+                      .map(({ alloc, cc, remLeft }) => ({
+                        id: alloc.id,
+                        code: `${cc.code} · ${alloc.budgetType}`,
+                        name: `${alloc.budgetName} (${cc.ownName} · ${alloc.implementationQuarter ?? "Q1"})`,
+                        levelType: cc.levelType,
+                        sublabel: `Sisa ${formatIDR(remLeft)}`,
+                      }));
                     const chosen = eligibleSourceAllocs.find(
                       (item) => item.alloc.id === src.sourceAllocationId,
                     );
-                    const chosenRem = chosen?.remaining ?? 0;
+                    const chosenRem = chosen
+                      ? Math.max(0, chosen.remaining - (usedByOtherRows.get(chosen.alloc.id) ?? 0))
+                      : 0;
                     const amtNum = Number(src.amount || 0);
                     const overSource = chosen && amtNum > chosenRem;
 
@@ -5408,7 +5476,7 @@ export function BudgetingConsole() {
                             <label className="field-label">Pos Anggaran Sumber *</label>
                             <SearchableCostCenterSelect
                               value={src.sourceAllocationId}
-                              options={sourceAllocOptions}
+                              options={rowAllocOptions}
                               onChange={(nextAllocId) =>
                                 setBudgetReallocSources((prev) =>
                                   prev.map((r) =>
@@ -5419,7 +5487,7 @@ export function BudgetingConsole() {
                                 )
                               }
                               placeholder="Cari pos anggaran CapEx/OpEx sumber..."
-                              emptyMessage={`Tidak ada pos CapEx/OpEx dengan Sisa > 0 dalam 1 lingkup ${selectedTargetCc?.unitName ?? "Unit ini"}.`}
+                              emptyMessage={`Tidak ada sisa pos CapEx/OpEx tersedia dalam 1 lingkup ${selectedTargetCc?.unitName ?? "Unit ini"}.`}
                             />
                           </div>
                           <div className="sm:col-span-4">

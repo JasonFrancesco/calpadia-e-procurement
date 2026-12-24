@@ -82,25 +82,42 @@ export async function POST(request: Request) {
       };
     }
 
-    const seenSourceCcIds = new Set<string>();
-    const seenSourceAllocIds = new Set<string>();
+    // Agregasi nominal bila user membagi sumber yang sama pada lebih dari 1 baris (selama akumulasi <= sisa tersedia)
+    const mergedSources: typeof input.sources = [];
+    const ccIdxMap = new Map<string, number>();
+    const allocIdxMap = new Map<string, number>();
+    for (const s of input.sources) {
+      if (s.sourceCostCenterId) {
+        const existingIdx = ccIdxMap.get(s.sourceCostCenterId);
+        if (existingIdx !== undefined) {
+          mergedSources[existingIdx] = {
+            ...mergedSources[existingIdx],
+            amount: mergedSources[existingIdx].amount + s.amount,
+          };
+        } else {
+          ccIdxMap.set(s.sourceCostCenterId, mergedSources.length);
+          mergedSources.push({ ...s });
+        }
+      } else if (s.sourceAllocationId) {
+        const existingIdx = allocIdxMap.get(s.sourceAllocationId);
+        if (existingIdx !== undefined) {
+          mergedSources[existingIdx] = {
+            ...mergedSources[existingIdx],
+            amount: mergedSources[existingIdx].amount + s.amount,
+          };
+        } else {
+          allocIdxMap.set(s.sourceAllocationId, mergedSources.length);
+          mergedSources.push({ ...s });
+        }
+      }
+    }
+
     const resolvedSources: BudgetReallocationSourceItem[] = [];
 
-    for (let i = 0; i < input.sources.length; i++) {
-      const s = input.sources[i];
+    for (let i = 0; i < mergedSources.length; i++) {
+      const s = mergedSources[i];
 
       if (s.sourceCostCenterId) {
-        if (seenSourceCcIds.has(s.sourceCostCenterId)) {
-          return {
-            status: 400 as const,
-            body: {
-              ok: false,
-              error: `Sumber #${i + 1}: Cost Center sumber yang sama tidak boleh dipilih lebih dari sekali.`,
-            },
-          };
-        }
-        seenSourceCcIds.add(s.sourceCostCenterId);
-
         const srcCc = data.costCenters.find((c) => c.id === s.sourceCostCenterId);
         if (!srcCc) {
           return {
@@ -168,16 +185,6 @@ export async function POST(request: Request) {
 
       // Realokasi Anggaran (CapEx/OpEx) atau fallback sourceAllocationId
       const allocId = s.sourceAllocationId!;
-      if (seenSourceAllocIds.has(allocId)) {
-        return {
-          status: 400 as const,
-          body: {
-            ok: false,
-            error: `Sumber #${i + 1}: Pos anggaran sumber yang sama tidak boleh dipilih lebih dari sekali.`,
-          },
-        };
-      }
-      seenSourceAllocIds.add(allocId);
 
       const alloc = data.budgetAllocations.find(
         (a) => a.id === allocId && a.fiscalYear === input.fiscalYear,
