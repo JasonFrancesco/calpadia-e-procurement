@@ -1364,11 +1364,14 @@ export function BudgetingConsole() {
   };
 
   const showMasterActions = activeTab === "cost-centers";
-  const totalCompanyBudgetShown = data.budgetAllocations
-    .filter((a) => a.fiscalYear === rollupYear)
-    .reduce((sum, a) => sum + a.allocatedAmount, 0);
-  const totalAdhocPerusahaan = data.budgetAllocations
-    .filter((a) => a.fiscalYear === rollupYear && isAdhocAllocation(a))
+  const yearAllocs = data.budgetAllocations.filter((a) => a.fiscalYear === rollupYear);
+  const totalPaguAnggaran = yearAllocs.reduce((sum, a) => sum + a.allocatedAmount, 0);
+  const totalPaguAnggaranTersisa = yearAllocs.reduce(
+    (sum, a) => sum + Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount),
+    0,
+  );
+  const totalAdhocPerusahaan = yearAllocs
+    .filter((a) => isAdhocAllocation(a))
     .reduce((sum, a) => sum + Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount), 0);
 
   const companyRollupSection = (
@@ -1388,18 +1391,18 @@ export function BudgetingConsole() {
           <div className="flex shrink-0 flex-wrap items-center gap-5 lg:justify-end">
             <div className="lg:text-right">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted whitespace-nowrap">
-                Total Sisa Ad-hoc Perusahaan
+                Total Pagu Anggaran
               </p>
               <p className="mt-0.5 font-mono text-lg font-bold text-success tabular-nums-strict whitespace-nowrap">
-                <AnimatedIDR value={totalAdhocPerusahaan} />
+                <AnimatedIDR value={totalPaguAnggaran} />
               </p>
             </div>
             <div className="border-l border-border pl-5 lg:text-right">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted whitespace-nowrap">
-                Total Anggaran Perusahaan ({companyRollup.unitCount} Unit)
+                Total Pagu Anggaran Tersisa
               </p>
               <p className="mt-0.5 font-mono text-lg font-bold text-brand tabular-nums-strict whitespace-nowrap">
-                <AnimatedIDR value={totalCompanyBudgetShown} />
+                <AnimatedIDR value={totalPaguAnggaranTersisa} />
               </p>
             </div>
           </div>
