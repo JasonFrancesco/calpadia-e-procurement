@@ -161,6 +161,7 @@ interface ApprovalItem {
     totalAllocatedAmount?: number;
     items?: BudgetImportItemRow[];
     reallocationCode?: string;
+    reallocationType?: "PAGU" | "BUDGET";
     reallocationSources?: {
       sourceCostCenterCode: string;
       sourceCostCenterName: string;
@@ -213,7 +214,7 @@ const ENTITY_LABEL: Record<ApprovalEntityType, string> = {
   COST_CENTER_BATCH: "Batch Cost Center",
   COST_CENTER_EDIT: "Edit Cost Center",
   BUDGET_IMPORT: "Import Anggaran",
-  BUDGET_REALLOCATION: "Realokasi Pagu",
+  BUDGET_REALLOCATION: "Realokasi Pagu / Anggaran",
   PR_INTERNAL: "PR Internal",
   PR_MATRIX: "PR Matrix",
   HPS: "Approval HPS",
@@ -812,11 +813,18 @@ export function ApprovalConsole() {
                   )}
 
                 {activeSelected.entityType === "BUDGET_REALLOCATION" &&
-                  activeSelected.detail.reallocationTarget && (
+                  activeSelected.detail.reallocationTarget && (() => {
+                    const isBudgetRealloc = activeSelected.detail.reallocationType === "BUDGET";
+                    return (
                     <div className="space-y-3">
                       <div className="rounded-[6px] border border-brand/30 bg-brand-subtle/60 px-3.5 py-2.5 text-xs text-ink">
-                        <span className="font-semibold text-brand">Realokasi Pagu (Zero-Sum):</span>{" "}
-                        Total Pagu Perusahaan <strong>tetap</strong> (tidak bertambah/berkurang). Dana diambil dari Sisa Pagu Cost Center sumber dan dipindahkan ke Cost Center tujuan.
+                        <span className="font-semibold text-brand">
+                          {isBudgetRealloc ? "Realokasi Anggaran CapEx/OpEx (Zero-Sum):" : "Realokasi Pagu (Zero-Sum):"}
+                        </span>{" "}
+                        Total Pagu Perusahaan <strong>tetap</strong> (tidak bertambah/berkurang).{" "}
+                        {isBudgetRealloc
+                          ? "Dana diambil dari sisa pos anggaran CapEx/OpEx sumber dalam 1 lingkup dan dipindahkan ke pos anggaran tujuan."
+                          : "Dana diambil dari dana Ad-hoc sumber (prioritas sendiri → 1 lingkup) dan dipindahkan ke tujuan."}
                       </div>
 
                       {activeSelected.detail.changeNotes && (
@@ -826,13 +834,24 @@ export function ApprovalConsole() {
                       )}
 
                       <div className="rounded-[6px] border border-success/40 bg-success-bg/60 p-3 text-xs">
-                        <p className="font-semibold text-success">1. Cost Center Tujuan Penerima</p>
+                        <p className="font-semibold text-success">
+                          1. {isBudgetRealloc ? "Anggaran Tujuan Penerima" : "Cost Center Tujuan Penerima"}
+                        </p>
                         <p className="mt-1 text-ink">
                           <span className="font-mono font-semibold text-brand">
                             {activeSelected.detail.reallocationTarget.costCenterCode}
                           </span>{" "}
                           — {activeSelected.detail.reallocationTarget.costCenterName}
                         </p>
+                        {isBudgetRealloc && (
+                          <p className="mt-0.5 text-ink">
+                            Pos Tujuan:{" "}
+                            <span className="font-mono font-semibold text-brand">
+                              {activeSelected.detail.reallocationTarget.budgetType} · {activeSelected.detail.reallocationTarget.quarter}
+                            </span>{" "}
+                            — <span className="font-semibold">{activeSelected.detail.reallocationTarget.budgetName}</span>
+                          </p>
+                        )}
                         <p className="mt-0.5 text-ink-secondary">
                           Tahun Fiskal <span className="font-mono font-semibold text-ink">{activeSelected.detail.fiscalYear}</span> →{" "}
                           <strong className="font-mono text-success">
@@ -843,13 +862,15 @@ export function ApprovalConsole() {
 
                       <div className="space-y-1.5">
                         <p className="text-xs font-semibold text-ink">
-                          2. Cost Center Sumber Pemotongan ({activeSelected.detail.reallocationSources?.length ?? 0} sumber)
+                          2. {isBudgetRealloc ? "Pos Anggaran Sumber Pemotongan" : "Cost Center Sumber Pemotongan"} ({activeSelected.detail.reallocationSources?.length ?? 0} sumber)
                         </p>
                         <div className="overflow-x-auto rounded-[6px] border border-border">
                           <table className="w-full border-collapse text-left text-xs">
                             <thead>
                               <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
-                                <th className="px-3 py-2">Cost Center Sumber</th>
+                                <th className="px-3 py-2">
+                                  {isBudgetRealloc ? "Cost Center & Pos Sumber" : "Cost Center Sumber"}
+                                </th>
                                 <th className="px-3 py-2 text-right">Nominal Dipotong</th>
                               </tr>
                             </thead>
@@ -859,6 +880,11 @@ export function ApprovalConsole() {
                                   <td className="px-3 py-2">
                                     <span className="font-mono font-semibold text-brand">{src.sourceCostCenterCode}</span>{" "}
                                     <span className="text-ink-secondary">{src.sourceCostCenterName}</span>
+                                    {isBudgetRealloc && (
+                                      <p className="mt-0.5 text-[11px] text-ink">
+                                        <span className="font-mono font-semibold text-brand">{src.sourceBudgetType}</span> — {src.sourceBudgetName}
+                                      </p>
+                                    )}
                                   </td>
                                   <td className="px-3 py-2 text-right font-mono font-semibold text-danger whitespace-nowrap">
                                     -{formatIDR(src.amount)}
@@ -870,7 +896,8 @@ export function ApprovalConsole() {
                         </div>
                       </div>
                     </div>
-                  )}
+                    );
+                  })()}
 
                 {activeSelected.entityType === "BUDGET_IMPORT" && activeSelected.detail.items && (
                   <div className="space-y-3">

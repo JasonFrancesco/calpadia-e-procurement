@@ -161,16 +161,19 @@ export async function GET() {
     }
 
     for (const realloc of data.budgetReallocations ?? []) {
+      const isBudgetMode = realloc.reallocationType === "BUDGET";
       items.push({
         queueKey: `BUDGET_REALLOCATION:${realloc.id}`,
         id: realloc.id,
         entityType: "BUDGET_REALLOCATION",
         referenceNo: realloc.reallocationCode,
-        title: `Realokasi Pagu → ${realloc.targetCostCenterCode} (${realloc.targetCostCenterName})`,
+        title: `${isBudgetMode ? "Realokasi Anggaran" : "Realokasi Pagu"} → ${realloc.targetCostCenterCode} (${realloc.targetCostCenterName})`,
         submittedByName: realloc.submittedByName,
         nominal: realloc.totalAmount,
         status: realloc.status,
-        stageLabel: "Approval Realokasi Pagu (Total Perusahaan Tetap)",
+        stageLabel: isBudgetMode
+          ? "Approval Realokasi Anggaran CapEx/OpEx (Total Perusahaan Tetap)"
+          : "Approval Realokasi Pagu (Total Perusahaan Tetap)",
         createdAt: realloc.createdAt,
         decidedAt: realloc.decidedAt,
         decidedByName: realloc.decidedByName,
@@ -178,6 +181,7 @@ export async function GET() {
         detail: {
           fiscalYear: realloc.fiscalYear,
           reallocationCode: realloc.reallocationCode,
+          reallocationType: realloc.reallocationType ?? "PAGU",
           reallocationSources: realloc.sources,
           reallocationTarget: {
             costCenterCode: realloc.targetCostCenterCode,

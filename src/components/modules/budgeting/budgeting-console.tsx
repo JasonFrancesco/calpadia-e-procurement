@@ -144,13 +144,14 @@ interface LedgerRow {
 interface BudgetReallocationItem {
   id: string;
   reallocationCode: string;
+  reallocationType?: "PAGU" | "BUDGET";
   fiscalYear: number;
   sources: {
     sourceAllocationId: string;
     sourceCostCenterCode: string;
     sourceCostCenterName: string;
     sourceBudgetName: string;
-    sourceBudgetType: "CAPEX" | "OPEX";
+    sourceBudgetType: "CAPEX" | "OPEX" | "ADHOC";
     amount: number;
   }[];
   targetCostCenterCode: string;
@@ -487,6 +488,22 @@ export function BudgetingConsole() {
   const [reallocError, setReallocError] = useState<string | null>(null);
   const [reallocSubmitting, setReallocSubmitting] = useState(false);
   const [deletingReallocId, setDeletingReallocId] = useState<string | null>(null);
+
+  // Bagian C5: Realokasi Anggaran (CapEx/OpEx antar pos dalam 1 lingkup Unit/Divisi)
+  const [budgetReallocOpen, setBudgetReallocOpen] = useState(false);
+  const [budgetReallocYear, setBudgetReallocYear] = useState(new Date().getFullYear());
+  const [budgetReallocTargetCcId, setBudgetReallocTargetCcId] = useState("");
+  const [budgetReallocTargetMode, setBudgetReallocTargetMode] = useState<"EXISTING" | "NEW">("EXISTING");
+  const [budgetReallocTargetAllocId, setBudgetReallocTargetAllocId] = useState("");
+  const [budgetReallocTargetType, setBudgetReallocTargetType] = useState<"CAPEX" | "OPEX">("CAPEX");
+  const [budgetReallocTargetQuarter, setBudgetReallocTargetQuarter] = useState<"Q1" | "Q2" | "Q3" | "Q4">("Q1");
+  const [budgetReallocTargetName, setBudgetReallocTargetName] = useState("");
+  const [budgetReallocSources, setBudgetReallocSources] = useState<
+    { key: string; sourceAllocationId: string; amount: string }[]
+  >([]);
+  const [budgetReallocNotes, setBudgetReallocNotes] = useState("");
+  const [budgetReallocError, setBudgetReallocError] = useState<string | null>(null);
+  const [budgetReallocSubmitting, setBudgetReallocSubmitting] = useState(false);
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
@@ -1175,6 +1192,121 @@ export function BudgetingConsole() {
       setReallocError("Gangguan jaringan saat mengirim pengajuan realokasi.");
     } finally {
       setReallocSubmitting(false);
+    }
+  };
+
+  const openBudgetReallocModal = () => {
+    const yr = impYear;
+    const defaultTarget = usableCostCenters[0] ?? null;
+    const targetRegular = defaultTarget
+      ? data.budgetAllocations.filter(
+          (a) =>
+            a.costCenterId === defaultTarget.id &&
+            a.fiscalYear === yr &&
+            !isAdhocAllocation(a),
+        )
+      : [];
+    const defaultTargetAllocId = targetRegular[0]?.id ?? "";
+    const eligibleSrcAllocs = defaultTarget
+      ? data.budgetAllocations.filter((a) => {
+          if (a.fiscalYear !== yr || isAdhocAllocation(a)) return false;
+          if (defaultTargetAllocId && a.id === defaultTargetAllocId) return false;
+          const rem = Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount);
+          if (rem <= 0) return false;
+          const srcCc = data.costCenters.find((c) => c.id === a.costCenterId);
+          return Boolean(srcCc && isEligibleReallocationSource(srcCc, defaultTarget));
+        })
+      : [];
+
+    setBudgetReallocYear(yr);
+    setBudgetReallocError(null);
+    setBudgetReallocTargetCcId(defaultTarget?.id ?? "");
+    setBudgetReallocTargetMode(targetRegular.length > 0 ? "EXISTING" : "NEW");
+    setBudgetReallocTargetAllocId(defaultTargetAllocId);
+    setBudgetReallocTargetType("CAPEX");
+    setBudgetReallocTargetQuarter("Q1");
+    setBudgetReallocTargetName("");
+    setBudgetReallocSources([
+      {
+        key: makeKey(),
+        sourceAllocationId: eligibleSrcAllocs[0]?.id ?? "",
+        amount: "",
+      },
+    ]);
+    setBudgetReallocNotes("");
+    setBudgetReallocOpen(true);
+  };
+
+  const handleBudgetReallocSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBudgetReallocError(null);
+    setNotice(null);
+    if (!budgetReallocTargetCcId) {
+      setBudgetReallocError("Pilih Cost Center tujuan terlebih dahulu.");
+      return;
+    }
+    if (budgetReallocTargetMode === "EXISTING" && !budgetReallocTargetAllocId) {
+      setBudgetReallocError("Pilih Pos Anggaran tujuan atau beralih ke Buat Pos Baru.");
+      return;
+    }
+    if (budgetReallocTargetMode === "NEW" && budgetReallocTargetName.trim().length < 2) {
+      setBudgetReallocError("Nama Anggaran tujuan baru wajib diisi (minimal 2 karakter).");
+      return;
+    }
+    if (budgetReallocSources.length === 0) {
+      setBudgetReallocError("Minimal pilih 1 Pos Anggaran sumber.");
+      return;
+    }
+    const payloadSources = [];
+    for (let i = 0; i < budgetReallocSources.length; i++) {
+      const s = budgetReallocSources[i];
+      const amt = Number(s.amount);
+      if (!s.sourceAllocationId) {
+        setBudgetReallocError(`Sumber #${i + 1}: Pilih Pos Anggaran sumber terlebih dahulu.`);
+        return;
+      }
+      if (!Number.isFinite(amt) || amt <= 0) {
+        setBudgetReallocError(`Sumber #${i + 1}: Nominal pemotongan wajib lebih dari 0.`);
+        return;
+      }
+      payloadSources.push({ sourceAllocationId: s.sourceAllocationId, amount: amt });
+    }
+
+    setBudgetReallocSubmitting(true);
+    try {
+      const res = await fetch("/api/budgeting/reallocations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reallocationType: "BUDGET",
+          fiscalYear: budgetReallocYear,
+          sources: payloadSources,
+          targetCostCenterId: budgetReallocTargetCcId,
+          targetAllocationId:
+            budgetReallocTargetMode === "EXISTING" ? budgetReallocTargetAllocId : undefined,
+          targetBudgetType: budgetReallocTargetType,
+          targetBudgetName:
+            budgetReallocTargetMode === "NEW" ? budgetReallocTargetName.trim() : "",
+          targetQuarter: budgetReallocTargetQuarter,
+          notes: budgetReallocNotes.trim(),
+        }),
+      });
+      const json = (await res.json()) as { ok: boolean; error?: string; message?: string };
+      if (!json.ok) {
+        setBudgetReallocError(json.error ?? "Gagal mengirim pengajuan realokasi anggaran.");
+        return;
+      }
+      setBudgetReallocOpen(false);
+      setTab("imports");
+      setNotice({
+        type: "ok",
+        text: json.message ?? "Pengajuan Realokasi Anggaran dikirim ke List Approval Finance Head.",
+      });
+      await loadOverview();
+    } catch {
+      setBudgetReallocError("Gangguan jaringan saat mengirim pengajuan realokasi anggaran.");
+    } finally {
+      setBudgetReallocSubmitting(false);
     }
   };
 
@@ -2403,8 +2535,8 @@ export function BudgetingConsole() {
         <div className="space-y-6">
           {companyRollupSection}
 
-          {/* Riwayat Realokasi / Transfer Anggaran */}
-          {(data.budgetReallocations ?? []).length > 0 && (
+          {/* Riwayat Realokasi Pagu (Ad-hoc) */}
+          {(data.budgetReallocations ?? []).filter((r) => (r.reallocationType ?? "PAGU") === "PAGU").length > 0 && (
             <section className="rounded-[6px] border border-border bg-panel">
               <div className="border-b border-border px-5 py-3.5">
                 <h2 className="text-sm font-semibold text-ink">
@@ -2426,7 +2558,9 @@ export function BudgetingConsole() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {(data.budgetReallocations ?? []).map((r) => (
+                    {(data.budgetReallocations ?? [])
+                      .filter((r) => (r.reallocationType ?? "PAGU") === "PAGU")
+                      .map((r) => (
                       <tr key={r.id}>
                         <td className="px-4 py-3 font-mono font-semibold text-brand whitespace-nowrap">
                           {r.reallocationCode}
@@ -2622,6 +2756,22 @@ export function BudgetingConsole() {
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
+                          disabled={
+                            yearAllocs.filter(
+                              (a) =>
+                                !isAdhocAllocation(a) &&
+                                a.allocatedAmount - a.realizedAmount - a.heldAmount > 0,
+                            ).length === 0
+                          }
+                          title="Realokasi dana antar pos anggaran CapEx/OpEx dalam 1 lingkup Unit/Divisi (Total Perusahaan tetap)"
+                          onClick={openBudgetReallocModal}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <ArrowsLeftRight size={14} weight="bold" aria-hidden="true" />
+                          <span>Realokasi Anggaran</span>
+                        </button>
+                        <button
+                          type="button"
                           disabled={activeCostCenterCount === 0}
                           title={
                             activeCostCenterCount > 0
@@ -2799,6 +2949,93 @@ export function BudgetingConsole() {
               </section>
             );
           })()}
+
+          {/* Riwayat Realokasi Anggaran (CapEx/OpEx) */}
+          {(data.budgetReallocations ?? []).filter((r) => r.reallocationType === "BUDGET").length > 0 && (
+            <section className="rounded-[6px] border border-border bg-panel">
+              <div className="border-b border-border px-5 py-3.5">
+                <h2 className="text-sm font-semibold text-ink">
+                  Riwayat Realokasi Anggaran CapEx / OpEx (Total Perusahaan Tetap)
+                </h2>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[680px] border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                      <th className="px-4 py-2.5">Kode</th>
+                      <th className="px-4 py-2.5">Pos Anggaran Sumber</th>
+                      <th className="px-4 py-2.5">Pos Anggaran Tujuan</th>
+                      <th className="px-4 py-2.5 text-right">Nominal Transfer</th>
+                      <th className="px-4 py-2.5">Status</th>
+                      {(isFinanceTeam || isSuperAdmin) && (
+                        <th className="px-4 py-2.5 text-right">Aksi</th>
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {(data.budgetReallocations ?? [])
+                      .filter((r) => r.reallocationType === "BUDGET")
+                      .map((r) => (
+                        <tr key={r.id}>
+                          <td className="px-4 py-3 font-mono font-semibold text-brand whitespace-nowrap">
+                            {r.reallocationCode}
+                          </td>
+                          <td className="px-4 py-3 text-ink-secondary">
+                            {r.sources.map((s, idx) => (
+                              <div key={`${s.sourceAllocationId}-${idx}`}>
+                                <span className="font-mono font-semibold text-ink">{s.sourceCostCenterCode}</span>{" "}
+                                · <span className="font-mono text-brand">{s.sourceBudgetType}</span> ({s.sourceBudgetName}):{" "}
+                                <span className="font-mono text-danger">-{formatIDR(s.amount)}</span>
+                              </div>
+                            ))}
+                          </td>
+                          <td className="px-4 py-3 text-ink">
+                            <span className="font-mono font-semibold text-brand">{r.targetCostCenterCode}</span>{" "}
+                            · <span className="font-mono text-brand">{r.targetBudgetType} {r.targetQuarter}</span> — {r.targetBudgetName}
+                            {r.decisionNotes && r.status === "REJECTED" && (
+                              <p className="mt-0.5 text-danger">Alasan reject: {r.decisionNotes}</p>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono font-semibold text-ink tabular-nums-strict whitespace-nowrap">
+                            {formatIDR(r.totalAmount)}
+                          </td>
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            <span
+                              className={
+                                r.status === "APPROVED"
+                                  ? "inline-flex rounded-[4px] bg-success-bg px-2 py-0.5 text-xs font-semibold text-success"
+                                  : r.status === "REJECTED"
+                                    ? "inline-flex rounded-[4px] bg-danger-bg px-2 py-0.5 text-xs font-semibold text-danger"
+                                    : "inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 text-xs font-semibold text-warning"
+                              }
+                            >
+                              {r.status === "APPROVED"
+                                ? "Disetujui"
+                                : r.status === "REJECTED"
+                                  ? "Ditolak"
+                                  : "Menunggu Approval"}
+                            </span>
+                          </td>
+                          {(isFinanceTeam || isSuperAdmin) && (
+                            <td className="px-4 py-3 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                disabled={deletingReallocId === r.id}
+                                onClick={() => void handleDeleteReallocation(r.id, r.reallocationCode)}
+                                className="inline-flex items-center gap-1 rounded-[4px] border border-danger/40 px-2.5 py-1 text-xs font-semibold text-danger hover:bg-danger-bg disabled:opacity-50"
+                              >
+                                <Trash size={13} aria-hidden="true" />
+                                <span>{deletingReallocId === r.id ? "Menghapus..." : "Hapus"}</span>
+                              </button>
+                            </td>
+                          )}
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
 
           <section className="rounded-[6px] border border-border bg-panel">
             <div className="border-b border-border px-5 py-3.5">
@@ -4866,6 +5103,407 @@ export function BudgetingConsole() {
                       className="btn-primary h-9 px-4 text-xs disabled:opacity-50"
                     >
                       {reallocSubmitting ? "Mengirim..." : "Submit Realokasi ke Finance Head"}
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* MODAL REALOKASI ANGGARAN CAPEX/OPEX (ANTAR POS DALAM 1 LINGKUP UNIT/DIVISI) */}
+      {budgetReallocOpen && (() => {
+        const selectedTargetCc = usableCostCenters.find((c) => c.id === budgetReallocTargetCcId) ?? null;
+        const targetRegularAllocs = selectedTargetCc
+          ? data.budgetAllocations.filter(
+              (a) =>
+                a.costCenterId === selectedTargetCc.id &&
+                a.fiscalYear === budgetReallocYear &&
+                !isAdhocAllocation(a),
+            )
+          : [];
+
+        const excludeTargetAllocId =
+          budgetReallocTargetMode === "EXISTING" ? budgetReallocTargetAllocId : "";
+
+        const eligibleSourceAllocs = data.budgetAllocations
+          .filter((a) => {
+            if (a.fiscalYear !== budgetReallocYear || isAdhocAllocation(a)) return false;
+            if (excludeTargetAllocId && a.id === excludeTargetAllocId) return false;
+            const rem = Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount);
+            if (rem <= 0) return false;
+            const srcCc = data.costCenters.find((c) => c.id === a.costCenterId);
+            return Boolean(srcCc && (!selectedTargetCc || isEligibleReallocationSource(srcCc, selectedTargetCc)));
+          })
+          .map((a) => {
+            const srcCc = data.costCenters.find((c) => c.id === a.costCenterId)!;
+            const rem = Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount);
+            return { alloc: a, cc: srcCc, remaining: rem };
+          });
+
+        const targetCcOptions: SearchableCcOption[] = usableCostCenters.map((cc) => ({
+          id: cc.id,
+          code: cc.code,
+          name: cc.name,
+          levelType: cc.levelType,
+        }));
+
+        const sourceAllocOptions: SearchableCcOption[] = eligibleSourceAllocs.map(
+          ({ alloc, cc, remaining }) => ({
+            id: alloc.id,
+            code: `${cc.code} · ${alloc.budgetType}`,
+            name: `${alloc.budgetName} (${cc.ownName} · ${alloc.implementationQuarter ?? "Q1"})`,
+            levelType: cc.levelType,
+            sublabel: `Sisa ${formatIDR(remaining)}`,
+          }),
+        );
+
+        const handleBudgetTargetCcChange = (nextCcId: string) => {
+          setBudgetReallocTargetCcId(nextCcId);
+          const nextCc = usableCostCenters.find((c) => c.id === nextCcId) ?? null;
+          const nextTargetAllocs = nextCc
+            ? data.budgetAllocations.filter(
+                (a) =>
+                  a.costCenterId === nextCc.id &&
+                  a.fiscalYear === budgetReallocYear &&
+                  !isAdhocAllocation(a),
+              )
+            : [];
+          const nextAllocId = nextTargetAllocs[0]?.id ?? "";
+          setBudgetReallocTargetMode(nextTargetAllocs.length > 0 ? "EXISTING" : "NEW");
+          setBudgetReallocTargetAllocId(nextAllocId);
+
+          const validSrcIds = new Set(
+            data.budgetAllocations
+              .filter((a) => {
+                if (a.fiscalYear !== budgetReallocYear || isAdhocAllocation(a)) return false;
+                if (nextAllocId && a.id === nextAllocId) return false;
+                if (Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount) <= 0) return false;
+                const srcCc = data.costCenters.find((c) => c.id === a.costCenterId);
+                return Boolean(srcCc && (!nextCc || isEligibleReallocationSource(srcCc, nextCc)));
+              })
+              .map((a) => a.id),
+          );
+          const firstValidId = Array.from(validSrcIds)[0] ?? "";
+          setBudgetReallocSources((prev) =>
+            prev.map((row) =>
+              validSrcIds.has(row.sourceAllocationId)
+                ? row
+                : { ...row, sourceAllocationId: firstValidId },
+            ),
+          );
+        };
+
+        const totalBudgetTransfer = budgetReallocSources.reduce(
+          (sum, s) => sum + (Number.isFinite(Number(s.amount)) ? Math.max(0, Number(s.amount)) : 0),
+          0,
+        );
+
+        return (
+          <div
+            className="calpadia-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Realokasi Anggaran CapEx / OpEx"
+          >
+            <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-[8px] border border-border bg-panel p-6 shadow-xl">
+              <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
+                <div>
+                  <h2 className="text-base font-semibold text-ink">
+                    Realokasi Anggaran CapEx / OpEx (Total Perusahaan Tetap)
+                  </h2>
+                  <p className="mt-0.5 text-xs text-ink-secondary">
+                    Pindahkan sisa anggaran dari pos CapEx/OpEx lain dalam 1 lingkup Unit/Divisi (pos sendiri, teman selevel, di atas, maupun di bawahnya) ke pos anggaran tujuan. Wajib approval Finance Head.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setBudgetReallocOpen(false)}
+                  aria-label="Tutup modal realokasi anggaran"
+                  className="text-ink-muted hover:text-ink"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <form onSubmit={(e) => void handleBudgetReallocSubmit(e)} className="mt-4 space-y-4">
+                {budgetReallocError && (
+                  <div className="rounded-[6px] border border-danger/40 bg-danger-bg px-3.5 py-2.5 text-xs text-danger">
+                    {budgetReallocError}
+                  </div>
+                )}
+
+                <div className="w-40">
+                  <label htmlFor="budget-realloc-year" className="field-label">
+                    Tahun Fiskal *
+                  </label>
+                  <input
+                    id="budget-realloc-year"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={4}
+                    required
+                    value={budgetReallocYear ? String(budgetReallocYear) : ""}
+                    onChange={(e) => {
+                      const d = e.target.value.replace(/\D/g, "").slice(0, 4);
+                      setBudgetReallocYear(d ? Number(d) : 0);
+                    }}
+                    className="field-control-sm font-mono"
+                  />
+                </div>
+
+                {/* 1. Anggaran Tujuan */}
+                <div className="rounded-[6px] border border-brand/30 bg-brand-subtle/30 p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-brand">
+                      1. Anggaran Tujuan (Menerima {formatIDR(totalBudgetTransfer)})
+                    </p>
+                    <div className="inline-flex rounded-[5px] border border-border bg-panel p-0.5 text-[11px] font-semibold">
+                      <button
+                        type="button"
+                        onClick={() => setBudgetReallocTargetMode("EXISTING")}
+                        disabled={targetRegularAllocs.length === 0}
+                        className={`rounded-[4px] px-2.5 py-1 disabled:opacity-40 ${
+                          budgetReallocTargetMode === "EXISTING"
+                            ? "bg-brand text-brand-fg"
+                            : "text-ink-secondary hover:text-ink"
+                        }`}
+                      >
+                        Tambah Pos Eksisting
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBudgetReallocTargetMode("NEW")}
+                        className={`rounded-[4px] px-2.5 py-1 ${
+                          budgetReallocTargetMode === "NEW"
+                            ? "bg-brand text-brand-fg"
+                            : "text-ink-secondary hover:text-ink"
+                        }`}
+                      >
+                        + Buat Pos Baru
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                    <div className="sm:col-span-6">
+                      <label className="field-label">Cost Center Tujuan *</label>
+                      <SearchableCostCenterSelect
+                        value={budgetReallocTargetCcId}
+                        options={targetCcOptions}
+                        onChange={handleBudgetTargetCcChange}
+                        placeholder="Pilih Cost Center tujuan..."
+                        emptyMessage="Cost Center tujuan tidak ditemukan."
+                      />
+                    </div>
+
+                    {budgetReallocTargetMode === "EXISTING" ? (
+                      <div className="sm:col-span-6">
+                        <label className="field-label">Pos Anggaran Tujuan *</label>
+                        <select
+                          value={budgetReallocTargetAllocId}
+                          onChange={(e) => setBudgetReallocTargetAllocId(e.target.value)}
+                          className="field-control-sm"
+                          required
+                        >
+                          {targetRegularAllocs.length === 0 && (
+                            <option value="">Belum ada pos CapEx/OpEx di CC ini</option>
+                          )}
+                          {targetRegularAllocs.map((a) => (
+                            <option key={a.id} value={a.id}>
+                              [{a.budgetType} · {a.implementationQuarter ?? "Q1"}] {a.budgetName} (Sisa{" "}
+                              {formatIDR(Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount))})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="sm:col-span-3">
+                          <label className="field-label">Tipe *</label>
+                          <select
+                            value={budgetReallocTargetType}
+                            onChange={(e) =>
+                              setBudgetReallocTargetType(e.target.value as "CAPEX" | "OPEX")
+                            }
+                            className="field-control-sm font-mono"
+                          >
+                            <option value="CAPEX">CapEx</option>
+                            <option value="OPEX">OpEx</option>
+                          </select>
+                        </div>
+                        <div className="sm:col-span-3">
+                          <label className="field-label">Kuartal *</label>
+                          <select
+                            value={budgetReallocTargetQuarter}
+                            onChange={(e) =>
+                              setBudgetReallocTargetQuarter(
+                                e.target.value as "Q1" | "Q2" | "Q3" | "Q4",
+                              )
+                            }
+                            className="field-control-sm font-mono"
+                          >
+                            <option value="Q1">Q1</option>
+                            <option value="Q2">Q2</option>
+                            <option value="Q3">Q3</option>
+                            <option value="Q4">Q4</option>
+                          </select>
+                        </div>
+                        <div className="sm:col-span-12">
+                          <label className="field-label">Nama Anggaran Tujuan Baru *</label>
+                          <input
+                            type="text"
+                            required
+                            value={budgetReallocTargetName}
+                            onChange={(e) => setBudgetReallocTargetName(e.target.value)}
+                            placeholder="Contoh: Tambahan Server Infra"
+                            className="field-control-sm"
+                          />
+                        </div>
+                      </>
+                    )}
+
+                    <div className="sm:col-span-12">
+                      <label className="field-label">Alasan / Catatan Realokasi (Opsional)</label>
+                      <input
+                        type="text"
+                        value={budgetReallocNotes}
+                        onChange={(e) => setBudgetReallocNotes(e.target.value)}
+                        placeholder="Contoh: Tambah anggaran CapEx Server dari sisa pos 1 lingkup"
+                        className="field-control-sm"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 2. Pos Anggaran Sumber (CapEx / OpEx 1 Lingkup) */}
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-ink">
+                      2. Pos Anggaran Sumber (CapEx / OpEx dalam 1 Lingkup {selectedTargetCc?.unitName ?? "-"} · Sisa &gt; 0)
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setBudgetReallocSources((prev) => [
+                          ...prev,
+                          {
+                            key: makeKey(),
+                            sourceAllocationId: eligibleSourceAllocs[0]?.alloc.id ?? "",
+                            amount: "",
+                          },
+                        ])
+                      }
+                      className="btn-secondary h-8 px-3 text-xs"
+                    >
+                      <Plus size={14} weight="bold" aria-hidden="true" />
+                      <span>Tambah Pos Sumber</span>
+                    </button>
+                  </div>
+
+                  {budgetReallocSources.map((src, idx) => {
+                    const chosen = eligibleSourceAllocs.find(
+                      (item) => item.alloc.id === src.sourceAllocationId,
+                    );
+                    const chosenRem = chosen?.remaining ?? 0;
+                    const amtNum = Number(src.amount || 0);
+                    const overSource = chosen && amtNum > chosenRem;
+
+                    return (
+                      <div
+                        key={src.key}
+                        className="rounded-[6px] border border-border bg-subtle/40 p-3 space-y-2"
+                      >
+                        <div className="flex items-center justify-between text-xs font-semibold text-ink-secondary">
+                          <span>Sumber #{idx + 1}</span>
+                          {budgetReallocSources.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setBudgetReallocSources((prev) =>
+                                  prev.filter((r) => r.key !== src.key),
+                                )
+                              }
+                              className="inline-flex items-center gap-1 text-danger hover:underline"
+                            >
+                              <Trash size={13} aria-hidden="true" />
+                              <span>Hapus</span>
+                            </button>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                          <div className="sm:col-span-8">
+                            <label className="field-label">Pos Anggaran Sumber *</label>
+                            <SearchableCostCenterSelect
+                              value={src.sourceAllocationId}
+                              options={sourceAllocOptions}
+                              onChange={(nextAllocId) =>
+                                setBudgetReallocSources((prev) =>
+                                  prev.map((r) =>
+                                    r.key === src.key
+                                      ? { ...r, sourceAllocationId: nextAllocId }
+                                      : r,
+                                  ),
+                                )
+                              }
+                              placeholder="Cari pos anggaran CapEx/OpEx sumber..."
+                              emptyMessage={`Tidak ada pos CapEx/OpEx dengan Sisa > 0 dalam 1 lingkup ${selectedTargetCc?.unitName ?? "Unit ini"}.`}
+                            />
+                          </div>
+                          <div className="sm:col-span-4">
+                            <label className="field-label">Nominal Diambil (Rp) *</label>
+                            <NominalInput
+                              required
+                              value={src.amount}
+                              onValueChange={(v) =>
+                                setBudgetReallocSources((prev) =>
+                                  prev.map((r) =>
+                                    r.key === src.key ? { ...r, amount: v } : r,
+                                  ),
+                                )
+                              }
+                              placeholder="Contoh: 100.000.000"
+                              className="field-control-sm font-mono"
+                            />
+                            {overSource && (
+                              <p className="mt-1 text-[11px] font-semibold text-danger">
+                                Melebihi Sisa Tersedia ({formatIDR(chosenRem)})
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+                  <div className="text-xs text-ink-secondary">
+                    Total Dipindahkan:{" "}
+                    <span className="font-mono text-sm font-semibold text-brand tabular-nums-strict">
+                      {formatIDR(totalBudgetTransfer)}
+                    </span>{" "}
+                    <span className="rounded-[4px] bg-success-bg px-1.5 py-0.5 text-[10px] font-semibold text-success">
+                      Total Perusahaan Tetap
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setBudgetReallocOpen(false)}
+                      className="btn-secondary h-9 px-4 text-xs"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={budgetReallocSubmitting || totalBudgetTransfer <= 0}
+                      className="btn-primary h-9 px-4 text-xs disabled:opacity-50"
+                    >
+                      {budgetReallocSubmitting
+                        ? "Mengirim..."
+                        : "Submit Realokasi Anggaran ke Finance Head"}
                     </button>
                   </div>
                 </div>

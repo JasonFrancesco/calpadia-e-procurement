@@ -769,22 +769,34 @@ export async function POST(
         }
 
         if (allocatedTransferAmount > 0) {
+          const isBudgetRealloc = realloc.reallocationType === "BUDGET";
+          const targetNorm = realloc.targetBudgetName.trim().toLowerCase();
           let targetAlloc = realloc.targetAllocationId
             ? data.budgetAllocations.find((a) => a.id === realloc.targetAllocationId)
-            : data.budgetAllocations.find(
-                (a) =>
-                  a.costCenterId === realloc.targetCostCenterId &&
-                  a.fiscalYear === realloc.fiscalYear &&
-                  a.budgetType === "ADHOC",
-              );
+            : isBudgetRealloc
+              ? data.budgetAllocations.find(
+                  (a) =>
+                    a.costCenterId === realloc.targetCostCenterId &&
+                    a.fiscalYear === realloc.fiscalYear &&
+                    a.budgetType === realloc.targetBudgetType &&
+                    a.budgetName.trim().toLowerCase() === targetNorm &&
+                    (a.implementationQuarter ?? "Q1") === realloc.targetQuarter,
+                )
+              : data.budgetAllocations.find(
+                  (a) =>
+                    a.costCenterId === realloc.targetCostCenterId &&
+                    a.fiscalYear === realloc.fiscalYear &&
+                    a.budgetType === "ADHOC",
+                );
           if (!targetAlloc) {
+            const createAsRegular = Boolean(realloc.targetAllocationId) || isBudgetRealloc;
             targetAlloc = {
               id: crypto.randomUUID(),
               costCenterId: realloc.targetCostCenterId,
               fiscalYear: realloc.fiscalYear,
-              budgetName: realloc.targetAllocationId ? realloc.targetBudgetName : "",
-              budgetType: realloc.targetAllocationId ? realloc.targetBudgetType : "ADHOC",
-              implementationQuarter: realloc.targetAllocationId ? realloc.targetQuarter : null,
+              budgetName: createAsRegular ? realloc.targetBudgetName : "",
+              budgetType: createAsRegular ? realloc.targetBudgetType : "ADHOC",
+              implementationQuarter: createAsRegular ? realloc.targetQuarter : null,
               annualAmount: allocatedTransferAmount,
               allocatedAmount: allocatedTransferAmount,
               realizedAmount: 0,
@@ -808,7 +820,7 @@ export async function POST(
             movementType: "REALLOCATE_IN",
             amountDelta: allocatedTransferAmount,
             balanceAfter: targetBalanceAfter,
-            notes: `Realokasi Masuk [${realloc.reallocationCode}] dari ${realloc.sources.length} sumber Ad-hoc (Total Perusahaan tetap)`,
+            notes: `Realokasi Masuk [${realloc.reallocationCode}] dari ${realloc.sources.length} sumber ${isBudgetRealloc ? "Anggaran" : "Ad-hoc"} (Total Perusahaan tetap)`,
             actorUsername: session.username,
             createdAt: now,
           });

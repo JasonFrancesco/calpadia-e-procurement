@@ -29,8 +29,9 @@ const sourceSchema = z
   });
 
 const createReallocationSchema = z.object({
+  reallocationType: z.enum(["PAGU", "BUDGET"]).optional().default("PAGU"),
   fiscalYear: z.coerce.number().int().min(2020).max(2100),
-  sources: z.array(sourceSchema).min(1, "Minimal 1 Cost Center sumber wajib dipilih.").max(50),
+  sources: z.array(sourceSchema).min(1, "Minimal 1 sumber wajib dipilih.").max(50),
   targetCostCenterId: z.string().min(1, "Cost Center tujuan wajib dipilih."),
   targetAllocationId: z.string().trim().optional().nullable(),
   targetBudgetType: z.enum(["CAPEX", "OPEX"]).optional().default("OPEX"),
@@ -165,14 +166,14 @@ export async function POST(request: Request) {
         continue;
       }
 
-      // Fallback backward-compatible jika sourceAllocationId dikirim
+      // Realokasi Anggaran (CapEx/OpEx) atau fallback sourceAllocationId
       const allocId = s.sourceAllocationId!;
       if (seenSourceAllocIds.has(allocId)) {
         return {
           status: 400 as const,
           body: {
             ok: false,
-            error: `Sumber #${i + 1}: Sumber anggaran yang sama tidak boleh dipilih lebih dari sekali.`,
+            error: `Sumber #${i + 1}: Pos anggaran sumber yang sama tidak boleh dipilih lebih dari sekali.`,
           },
         };
       }
@@ -186,12 +187,52 @@ export async function POST(request: Request) {
           status: 404 as const,
           body: {
             ok: false,
-            error: `Sumber #${i + 1}: Anggaran sumber untuk tahun ${input.fiscalYear} tidak ditemukan.`,
+            error: `Sumber #${i + 1}: Pos anggaran sumber untuk tahun ${input.fiscalYear} tidak ditemukan.`,
+          },
+        };
+      }
+
+      if (input.reallocationType === "BUDGET" && isAdhocAllocation(alloc)) {
+        return {
+          status: 400 as const,
+          body: {
+            ok: false,
+            error: `Sumber #${i + 1}: Realokasi Anggaran hanya boleh mengambil dari pos CapEx atau OpEx (bukan Ad-hoc).`,
+          },
+        };
+      }
+
+      if (input.targetAllocationId && alloc.id === input.targetAllocationId) {
+        return {
+          status: 400 as const,
+          body: {
+            ok: false,
+            error: `Sumber #${i + 1} (${alloc.budgetName}): Pos anggaran sumber tidak boleh sama dengan pos anggaran tujuan.`,
+          },
+        };
+      }
+
+      const srcCc = data.costCenters.find((c) => c.id === alloc.costCenterId);
+      if (!srcCc || !isEligibleReallocationSource(srcCc, targetCc)) {
+        return {
+          status: 400 as const,
+          body: {
+            ok: false,
+            error: `Sumber #${i + 1} (${srcCc?.code ?? "-"} — ${alloc.budgetName}): Pos anggaran sumber harus berada dalam 1 lingkup Unit/Divisi dengan Cost Center tujuan (${targetCc.unitName}).`,
           },
         };
       }
 
       const remaining = computeRemainingBudget(alloc);
+      if (remaining <= 0) {
+        return {
+          status: 400 as const,
+          body: {
+            ok: false,
+            error: `Sumber #${i + 1} (${alloc.budgetName}): Tidak memiliki Sisa Tersedia pada tahun ${input.fiscalYear}.`,
+          },
+        };
+      }
       if (s.amount > remaining) {
         return {
           status: 400 as const,
@@ -202,44 +243,47 @@ export async function POST(request: Request) {
         };
       }
 
-      const srcCc = data.costCenters.find((c) => c.id === alloc.costCenterId);
       resolvedSources.push({
         sourceAllocationId: alloc.id,
         sourceCostCenterId: alloc.costCenterId,
-        sourceCostCenterCode: srcCc?.code ?? "-",
-        sourceCostCenterName: srcCc?.name ?? "-",
+        sourceCostCenterCode: srcCc.code,
+        sourceCostCenterName: srcCc.name,
         sourceBudgetName: alloc.budgetName,
         sourceBudgetType: alloc.budgetType,
         amount: s.amount,
       });
     }
 
-    // Validasi Prioritas #1: Wajib menghabiskan Sisa Ad-hoc milik diri sendiri dulu sebelum ambil Ad-hoc 1 lingkup
-    const ownAdhocRemaining = computeCostCenterAdhocRemaining(
-      data.budgetAllocations,
-      targetCc.id,
-      input.fiscalYear,
-    );
-    const ownAdhocTaken = resolvedSources
-      .filter((x) => x.sourceCostCenterId === targetCc.id)
-      .reduce((sum, x) => sum + x.amount, 0);
-    const usesOtherCcAdhoc = resolvedSources.some((x) => x.sourceCostCenterId !== targetCc.id);
+    const isBudgetMode = input.reallocationType === "BUDGET";
 
-    if (usesOtherCcAdhoc && ownAdhocRemaining > 0 && ownAdhocTaken < ownAdhocRemaining) {
-      return {
-        status: 400 as const,
-        body: {
-          ok: false,
-          error: `Prioritas Ad-hoc Sendiri: ${targetCc.code} (${targetCc.ownName}) masih memiliki Sisa Ad-hoc sendiri sebesar ${formatIDR(ownAdhocRemaining)}. Wajib mengambil habis Ad-hoc sendiri terlebih dahulu sebelum mengambil dari Ad-hoc Cost Center lain dalam satu lingkup.`,
-        },
-      };
+    // Validasi Prioritas #1 khusus Realokasi Pagu (Ad-hoc)
+    if (!isBudgetMode) {
+      const ownAdhocRemaining = computeCostCenterAdhocRemaining(
+        data.budgetAllocations,
+        targetCc.id,
+        input.fiscalYear,
+      );
+      const ownAdhocTaken = resolvedSources
+        .filter((x) => x.sourceCostCenterId === targetCc.id)
+        .reduce((sum, x) => sum + x.amount, 0);
+      const usesOtherCcAdhoc = resolvedSources.some((x) => x.sourceCostCenterId !== targetCc.id);
+
+      if (usesOtherCcAdhoc && ownAdhocRemaining > 0 && ownAdhocTaken < ownAdhocRemaining) {
+        return {
+          status: 400 as const,
+          body: {
+            ok: false,
+            error: `Prioritas Ad-hoc Sendiri: ${targetCc.code} (${targetCc.ownName}) masih memiliki Sisa Ad-hoc sendiri sebesar ${formatIDR(ownAdhocRemaining)}. Wajib mengambil habis Ad-hoc sendiri terlebih dahulu sebelum mengambil dari Ad-hoc Cost Center lain dalam satu lingkup.`,
+          },
+        };
+      }
     }
 
-    // Validasi Pos Anggaran tujuan (opsional; wajib dipilih jika sumber mencakup Ad-hoc diri sendiri)
+    // Validasi Pos Anggaran tujuan
     let resolvedTargetAllocId: string | null = null;
     let resolvedTargetBudgetType: "CAPEX" | "OPEX" = input.targetBudgetType;
     let resolvedTargetBudgetName =
-      input.targetBudgetName.trim() || `Realokasi Ad-hoc — ${targetCc.ownName}`;
+      input.targetBudgetName.trim() || `Realokasi ${isBudgetMode ? "Anggaran" : "Pagu"} — ${targetCc.ownName}`;
     let resolvedTargetQuarter: "Q1" | "Q2" | "Q3" | "Q4" = input.targetQuarter;
 
     if (input.targetAllocationId) {
@@ -263,24 +307,41 @@ export async function POST(request: Request) {
       resolvedTargetBudgetType = tAlloc.budgetType === "CAPEX" ? "CAPEX" : "OPEX";
       resolvedTargetBudgetName = tAlloc.budgetName;
       resolvedTargetQuarter = tAlloc.implementationQuarter ?? "Q1";
-    } else if (ownAdhocTaken > 0) {
-      return {
-        status: 400 as const,
-        body: {
-          ok: false,
-          error: "Jika mengambil dari Ad-hoc diri sendiri, silakan pilih Pos Anggaran (CapEx/OpEx) tujuan yang ingin ditambah dananya.",
-        },
-      };
+    } else if (isBudgetMode) {
+      if (input.targetBudgetName.trim().length < 2) {
+        return {
+          status: 400 as const,
+          body: {
+            ok: false,
+            error: "Pilih Pos Anggaran tujuan yang sudah ada atau isi Nama Anggaran baru (min. 2 karakter).",
+          },
+        };
+      }
+    } else {
+      const ownAdhocTaken = resolvedSources
+        .filter((x) => x.sourceCostCenterId === targetCc.id)
+        .reduce((sum, x) => sum + x.amount, 0);
+      if (ownAdhocTaken > 0) {
+        return {
+          status: 400 as const,
+          body: {
+            ok: false,
+            error: "Jika mengambil dari Ad-hoc diri sendiri, silakan pilih Pos Anggaran (CapEx/OpEx) tujuan yang ingin ditambah dananya.",
+          },
+        };
+      }
     }
 
     const totalAmount = resolvedSources.reduce((sum, s) => sum + s.amount, 0);
-    const reallocationCode = `REAL-${input.fiscalYear}-${String(
+    const codePrefix = isBudgetMode ? "REAL-ANG" : "REAL";
+    const reallocationCode = `${codePrefix}-${input.fiscalYear}-${String(
       (data.budgetReallocations?.length ?? 0) + 1,
     ).padStart(4, "0")}`;
 
     const record: BudgetReallocationRecord = {
       id: crypto.randomUUID(),
       reallocationCode,
+      reallocationType: input.reallocationType,
       fiscalYear: input.fiscalYear,
       sources: resolvedSources,
       targetCostCenterId: targetCc.id,

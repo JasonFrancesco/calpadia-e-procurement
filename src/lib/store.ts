@@ -362,6 +362,7 @@ export interface BudgetReallocationSourceItem {
 export interface BudgetReallocationRecord {
   id: string;
   reallocationCode: string;
+  reallocationType?: "PAGU" | "BUDGET";
   fiscalYear: number;
   sources: BudgetReallocationSourceItem[];
   targetCostCenterId: string;
