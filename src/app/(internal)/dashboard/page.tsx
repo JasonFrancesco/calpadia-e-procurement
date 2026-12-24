@@ -105,15 +105,22 @@ export default async function DashboardPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <div className="border-b border-border pb-5">
-        <h1 className="text-2xl font-semibold tracking-tight text-ink">
-          Dashboard Operasional
-        </h1>
-        <p className="mt-1 text-sm text-ink-secondary">
-          Selamat datang,{" "}
-          <span className="font-semibold text-ink">{session?.fullName ?? "Pengguna"}</span>.
-          Ringkasan antrean yang memerlukan tindak lanjut hari ini.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
+        <div>
+          <span className="page-eyebrow mb-2">Workspace Internal</span>
+          <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-[26px]">
+            Dashboard Operasional
+          </h1>
+          <p className="mt-1 text-sm text-ink-secondary">
+            Selamat datang kembali,{" "}
+            <span className="font-semibold text-ink">{session?.fullName ?? "Pengguna"}</span>.
+            Berikut ringkasan antrean yang memerlukan tindak lanjut hari ini.
+          </p>
+        </div>
+        <div className="inline-flex items-center gap-2 rounded-full border border-border bg-panel px-3 py-1.5 text-xs font-medium text-ink-secondary shadow-2xs">
+          <span className="h-2 w-2 rounded-full bg-success" aria-hidden="true" />
+          <span>Sistem Aktif · {roles.length} role</span>
+        </div>
       </div>
 
       {/* Clickable Action Strip Berbasis Role & Data Riil */}
@@ -121,18 +128,21 @@ export default async function DashboardPage() {
         {canApprovals && (
           <Link
             href="/approvals"
-            className="surface-card group flex flex-col justify-between border-l-[3px] border-l-brand p-4 transition-colors duration-150 hover:bg-subtle/60"
+            className="surface-card group flex flex-col justify-between p-5 transition-all duration-150 hover:-translate-y-0.5 hover:border-brand/40"
           >
-            <div className="flex items-center justify-between text-xs font-semibold text-ink-secondary">
-              <span>Menunggu Approval</span>
-              <CheckSquareOffset size={17} className="text-brand" aria-hidden="true" />
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-ink-secondary">Menunggu Approval</span>
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-[9px] bg-brand-subtle text-brand">
+                <CheckSquareOffset size={17} weight="duotone" aria-hidden="true" />
+              </span>
             </div>
-            <div className="mt-3 flex items-baseline justify-between">
-              <span className="font-mono text-2xl font-semibold text-ink tabular-nums-strict">
+            <div className="mt-4 flex items-baseline justify-between">
+              <span className="font-mono text-3xl font-bold tracking-tight text-ink tabular-nums-strict">
                 {totalPendingApprovals}
               </span>
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-brand group-hover:underline">
-                Tinjau <ArrowRight size={13} aria-hidden="true" />
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-brand">
+                Tinjau
+                <ArrowRight size={13} className="transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true" />
               </span>
             </div>
           </Link>
@@ -141,18 +151,21 @@ export default async function DashboardPage() {
         {canPr && (
           <Link
             href="/pr"
-            className="surface-card group flex flex-col justify-between border-l-[3px] border-l-warning p-4 transition-colors duration-150 hover:bg-subtle/60"
+            className="surface-card group flex flex-col justify-between p-5 transition-all duration-150 hover:-translate-y-0.5 hover:border-warning/40"
           >
-            <div className="flex items-center justify-between text-xs font-semibold text-ink-secondary">
-              <span>PR Review E-Proc</span>
-              <FileText size={17} className="text-warning" aria-hidden="true" />
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-ink-secondary">PR Review E-Proc</span>
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-[9px] bg-warning-bg text-warning">
+                <FileText size={17} weight="duotone" aria-hidden="true" />
+              </span>
             </div>
-            <div className="mt-3 flex items-baseline justify-between">
-              <span className="font-mono text-2xl font-semibold text-ink tabular-nums-strict">
+            <div className="mt-4 flex items-baseline justify-between">
+              <span className="font-mono text-3xl font-bold tracking-tight text-ink tabular-nums-strict">
                 {waitingEprocPr}
               </span>
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-brand group-hover:underline">
-                Buka PR <ArrowRight size={13} aria-hidden="true" />
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-brand">
+                Buka PR
+                <ArrowRight size={13} className="transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true" />
               </span>
             </div>
           </Link>
@@ -161,18 +174,21 @@ export default async function DashboardPage() {
         {canHps && (
           <Link
             href="/hps"
-            className="surface-card group flex flex-col justify-between border-l-[3px] border-l-success p-4 transition-colors duration-150 hover:bg-subtle/60"
+            className="surface-card group flex flex-col justify-between p-5 transition-all duration-150 hover:-translate-y-0.5 hover:border-success/40"
           >
-            <div className="flex items-center justify-between text-xs font-semibold text-ink-secondary">
-              <span>HPS Dalam Penyusunan</span>
-              <Calculator size={17} className="text-success" aria-hidden="true" />
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-ink-secondary">HPS Dalam Penyusunan</span>
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-[9px] bg-success-bg text-success">
+                <Calculator size={17} weight="duotone" aria-hidden="true" />
+              </span>
             </div>
-            <div className="mt-3 flex items-baseline justify-between">
-              <span className="font-mono text-2xl font-semibold text-ink tabular-nums-strict">
+            <div className="mt-4 flex items-baseline justify-between">
+              <span className="font-mono text-3xl font-bold tracking-tight text-ink tabular-nums-strict">
                 {activeHpsDrafts}
               </span>
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-brand group-hover:underline">
-                Buka HPS <ArrowRight size={13} aria-hidden="true" />
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-brand">
+                Buka HPS
+                <ArrowRight size={13} className="transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true" />
               </span>
             </div>
           </Link>
@@ -181,18 +197,21 @@ export default async function DashboardPage() {
         {canVendors && (
           <Link
             href="/vendors"
-            className="surface-card group flex flex-col justify-between border-l-[3px] border-l-accent p-4 transition-colors duration-150 hover:bg-subtle/60"
+            className="surface-card group flex flex-col justify-between p-5 transition-all duration-150 hover:-translate-y-0.5 hover:border-accent/40"
           >
-            <div className="flex items-center justify-between text-xs font-semibold text-ink-secondary">
-              <span>Verifikasi Vendor</span>
-              <Buildings size={17} className="text-accent" aria-hidden="true" />
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-ink-secondary">Verifikasi Vendor</span>
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-[9px] bg-warning-bg text-accent">
+                <Buildings size={17} weight="duotone" aria-hidden="true" />
+              </span>
             </div>
-            <div className="mt-3 flex items-baseline justify-between">
-              <span className="font-mono text-2xl font-semibold text-ink tabular-nums-strict">
+            <div className="mt-4 flex items-baseline justify-between">
+              <span className="font-mono text-3xl font-bold tracking-tight text-ink tabular-nums-strict">
                 {waitingVendors.length}
               </span>
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-brand group-hover:underline">
-                Validasi <ArrowRight size={13} aria-hidden="true" />
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-brand">
+                Validasi
+                <ArrowRight size={13} className="transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true" />
               </span>
             </div>
           </Link>
@@ -201,18 +220,21 @@ export default async function DashboardPage() {
         {canBudgeting && !canVendors && (
           <Link
             href="/budgeting"
-            className="surface-card group flex flex-col justify-between border-l-[3px] border-l-brand p-4 transition-colors duration-150 hover:bg-subtle/60"
+            className="surface-card group flex flex-col justify-between p-5 transition-all duration-150 hover:-translate-y-0.5 hover:border-brand/40"
           >
-            <div className="flex items-center justify-between text-xs font-semibold text-ink-secondary">
-              <span>Budget Hold Aktif</span>
-              <Calculator size={17} className="text-brand" aria-hidden="true" />
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-ink-secondary">Budget Hold Aktif</span>
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-[9px] bg-brand-subtle text-brand">
+                <Calculator size={17} weight="duotone" aria-hidden="true" />
+              </span>
             </div>
-            <div className="mt-3 flex items-baseline justify-between">
-              <span className="font-mono text-2xl font-semibold text-ink tabular-nums-strict">
+            <div className="mt-4 flex items-baseline justify-between">
+              <span className="font-mono text-3xl font-bold tracking-tight text-ink tabular-nums-strict">
                 {activeBudgetHolds}
               </span>
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-brand group-hover:underline">
-                Buka Budgeting <ArrowRight size={13} aria-hidden="true" />
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-brand">
+                Buka Budgeting
+                <ArrowRight size={13} className="transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true" />
               </span>
             </div>
           </Link>
@@ -396,20 +418,31 @@ export default async function DashboardPage() {
           <p className="py-6 text-xs text-ink-secondary">Belum ada aktivitas tercatat.</p>
         ) : (
           <ul className="mt-3 divide-y divide-border text-xs">
-            {recentAudit.map((entry) => (
-              <li
-                key={entry.id}
-                className="flex flex-wrap items-baseline justify-between gap-2 py-2.5"
-              >
-                <div>
-                  <span className="font-mono font-semibold text-brand">{entry.action}</span>
-                  <span className="ml-2 text-ink">{entry.notes}</span>
-                </div>
-                <span className="font-mono text-[11px] text-ink-muted">
-                  {entry.actorUsername} / {entry.eventTimestamp.slice(0, 19).replace("T", " ")}
-                </span>
-              </li>
-            ))}
+            {recentAudit.map((entry) => {
+              const badgeTone = entry.action.includes("APPROVE")
+                ? "bg-success-bg text-success"
+                : entry.action.includes("REJECT") || entry.action.includes("DELETE")
+                  ? "bg-danger-bg text-danger"
+                  : entry.action.includes("LOGIN") || entry.action.includes("LOGOUT")
+                    ? "bg-subtle text-ink-secondary"
+                    : "bg-brand-subtle text-brand";
+              return (
+                <li
+                  key={entry.id}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2.5"
+                >
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <span className={`inline-flex rounded-[5px] px-2 py-0.5 font-mono text-[10px] font-semibold ${badgeTone}`}>
+                      {entry.action}
+                    </span>
+                    <span className="text-ink">{entry.notes}</span>
+                  </div>
+                  <span className="font-mono text-[11px] text-ink-muted whitespace-nowrap">
+                    {entry.actorUsername} · {entry.eventTimestamp.slice(0, 19).replace("T", " ")}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>

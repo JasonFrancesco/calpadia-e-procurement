@@ -56,13 +56,16 @@ export default function LoginPage() {
             </p>
           </div>
 
-          <ul className="calpadia-stagger space-y-4 border-t border-white/10 pt-7">
+          <ul className="calpadia-stagger space-y-3 border-t border-white/10 pt-7">
             {HIGHLIGHTS.map((item) => {
               const Icon = item.icon;
               return (
-                <li key={item.title} className="group flex items-start gap-3.5 transition-transform duration-150 hover:translate-x-1">
-                  <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-white/15 bg-white/8 text-[#7EC4F8] transition-colors duration-150 group-hover:border-[#7EC4F8]/40 group-hover:bg-white/12">
-                    <Icon size={17} weight="duotone" aria-hidden="true" />
+                <li
+                  key={item.title}
+                  className="group flex items-start gap-3.5 rounded-[12px] border border-white/10 bg-white/[0.04] p-3.5 backdrop-blur-sm transition-all duration-150 hover:border-blue-400/35 hover:bg-white/[0.08]"
+                >
+                  <span className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] border border-blue-400/25 bg-blue-500/15 text-blue-300 transition-colors duration-150 group-hover:bg-blue-500/25">
+                    <Icon size={18} weight="duotone" aria-hidden="true" />
                   </span>
                   <div>
                     <p className="text-sm font-semibold text-white">{item.title}</p>
@@ -81,8 +84,8 @@ export default function LoginPage() {
       </aside>
 
       {/* Sisi Kanan (50%): Form Login Fokus Bersih */}
-      <section className="flex flex-col justify-between bg-panel lg:col-span-6">
-        <header className="flex h-16 items-center justify-between border-b border-border px-5 lg:border-b-0 lg:px-10">
+      <section className="flex flex-col justify-between bg-canvas lg:col-span-6">
+        <header className="flex h-16 items-center justify-between border-b border-border bg-panel/80 px-5 backdrop-blur-sm lg:border-b-0 lg:bg-transparent lg:px-10">
           <div className="lg:hidden">
             <BrandLogo />
           </div>
@@ -90,17 +93,20 @@ export default function LoginPage() {
           <ThemeToggle />
         </header>
 
-        <main className="mx-auto flex w-full max-w-[420px] flex-1 flex-col justify-center px-6 py-8">
-          <div className="mb-7">
-            <h2 className="text-2xl font-semibold tracking-tight text-ink">
-              Masuk ke Akun
-            </h2>
-            <p className="mt-1.5 text-sm text-ink-secondary">
-              Silakan masuk dengan akun internal perusahaan atau akun vendor Anda.
-            </p>
-          </div>
+        <main className="mx-auto flex w-full max-w-[440px] flex-1 flex-col justify-center px-6 py-8">
+          <div className="surface-card p-7 sm:p-8">
+            <div className="mb-7">
+              <span className="page-eyebrow mb-3">Akses Terverifikasi</span>
+              <h2 className="text-2xl font-bold tracking-tight text-ink">
+                Masuk ke Akun
+              </h2>
+              <p className="mt-1.5 text-sm text-ink-secondary">
+                Silakan masuk dengan akun internal perusahaan atau akun vendor Anda.
+              </p>
+            </div>
 
-          <LoginForm />
+            <LoginForm />
+          </div>
         </main>
 
         <footer className="px-6 py-4 text-center text-xs text-ink-muted lg:text-left lg:px-10">
