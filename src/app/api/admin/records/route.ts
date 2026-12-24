@@ -12,6 +12,7 @@ const entityTypeEnum = z.enum([
   "COST_CENTER_BATCH",
   "BUDGET_PLAN",
   "BUDGET_IMPORT_BATCH",
+  "BUDGET_REALLOCATION",
   "CATALOG_ITEM",
   "VENDOR",
   "VENDOR_REGISTRATION",
@@ -285,6 +286,27 @@ export async function DELETE(request: Request) {
         notes: `Super Admin menghapus riwayat import anggaran ${removed.fileName}.`,
       });
       return { status: 200 as const, body: { ok: true, message: `Batch import ${removed.fileName} berhasil dihapus.` } };
+    }
+
+    if (entityType === "BUDGET_REALLOCATION") {
+      const list = data.budgetReallocations ?? [];
+      const idx = list.findIndex((r) => r.id === id);
+      if (idx === -1) return { status: 404 as const, body: { ok: false, error: "Riwayat realokasi pagu tidak ditemukan." } };
+      const [removed] = list.splice(idx, 1);
+      data.budgetReallocations = list;
+      appendAuditLog(data, {
+        actorUserId: session.id,
+        actorUsername: session.username,
+        actorRole: session.roles.join(","),
+        ipAddress,
+        module: "ADMIN_CRUD",
+        action: "ADMIN_DELETE_BUDGET_REALLOCATION",
+        entityType: "BUDGET_REALLOCATION",
+        entityId: removed.id,
+        oldValues: { reallocationCode: removed.reallocationCode, totalAmount: removed.totalAmount },
+        notes: `Super Admin menghapus riwayat realokasi pagu ${removed.reallocationCode}.`,
+      });
+      return { status: 200 as const, body: { ok: true, message: `Riwayat realokasi ${removed.reallocationCode} berhasil dihapus.` } };
     }
 
     if (entityType === "CATALOG_ITEM") {

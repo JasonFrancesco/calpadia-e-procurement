@@ -1177,6 +1177,29 @@ export function BudgetingConsole() {
     }
   };
 
+  const [deletingReallocId, setDeletingReallocId] = useState<string | null>(null);
+  const handleDeleteReallocation = async (id: string, code: string) => {
+    if (!window.confirm(`Hapus riwayat realokasi pagu ${code}? (Saldo anggaran saat ini tidak berubah)`)) {
+      return;
+    }
+    setDeletingReallocId(id);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/budgeting/reallocations/${id}`, { method: "DELETE" });
+      const json = (await res.json()) as { ok: boolean; error?: string; message?: string };
+      if (!json.ok) {
+        setNotice({ type: "err", text: json.error ?? "Gagal menghapus riwayat realokasi." });
+        return;
+      }
+      setNotice({ type: "ok", text: json.message ?? `Riwayat ${code} berhasil dihapus.` });
+      await loadOverview();
+    } catch {
+      setNotice({ type: "err", text: "Gangguan jaringan saat menghapus riwayat realokasi." });
+    } finally {
+      setDeletingReallocId(null);
+    }
+  };
+
   const handleBudgetImport = async (mode: "preview" | "submit") => {
     if (!impFile) {
       setImpFormError("Pilih file Excel (.xlsx) atau CSV anggaran terlebih dahulu.");
@@ -2394,6 +2417,9 @@ export function BudgetingConsole() {
                       <th className="px-4 py-2.5">Tujuan Penerima</th>
                       <th className="px-4 py-2.5 text-right">Nominal Transfer</th>
                       <th className="px-4 py-2.5">Status</th>
+                      {(isFinanceTeam || isSuperAdmin) && (
+                        <th className="px-4 py-2.5 text-right">Aksi</th>
+                      )}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
@@ -2438,6 +2464,19 @@ export function BudgetingConsole() {
                                 : "Menunggu Approval"}
                           </span>
                         </td>
+                        {(isFinanceTeam || isSuperAdmin) && (
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              disabled={deletingReallocId === r.id}
+                              onClick={() => void handleDeleteReallocation(r.id, r.reallocationCode)}
+                              className="inline-flex items-center gap-1 rounded-[4px] border border-danger/40 px-2.5 py-1 text-xs font-semibold text-danger hover:bg-danger-bg disabled:opacity-50"
+                            >
+                              <Trash size={13} aria-hidden="true" />
+                              <span>{deletingReallocId === r.id ? "Menghapus..." : "Hapus"}</span>
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
