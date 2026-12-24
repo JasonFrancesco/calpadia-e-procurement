@@ -46,7 +46,7 @@ function escapeCsvCell(value: string): string {
 export function generateBudgetTemplateCsv(
   activeCostCenters: BudgetTemplateCostCenterRow[] = [],
 ): string {
-  const header = "Kode CC,Nama Unit,Tipe Anggaran,Nama Anggaran,Kuartal Implementasi,Nominal,Ad-hoc";
+  const header = "Kode Cost Center,Nama Path,Tipe Anggaran,Nama Anggaran,Nominal,Ad-hoc,Kuartal Implementasi";
   const rows = activeCostCenters.map(
     (cc) => `${escapeCsvCell(cc.code)},${escapeCsvCell(cc.name)},,,,,`,
   );
@@ -60,28 +60,30 @@ export async function generateBudgetTemplateBuffer(
   const ws = wb.addWorksheet("Anggaran_Tahunan");
 
   ws.columns = [
-    { header: "Kode CC", key: "kode_cc", width: 20 },
-    { header: "Nama Unit", key: "nama_unit", width: 34 },
+    { header: "Kode Cost Center", key: "kode_cost_center", width: 22 },
+    { header: "Nama Path", key: "nama_path", width: 38 },
     { header: "Tipe Anggaran", key: "tipe_anggaran", width: 16 },
     { header: "Nama Anggaran", key: "nama_anggaran", width: 28 },
-    { header: "Kuartal Implementasi", key: "kuartal_implementasi", width: 22 },
     { header: "Nominal", key: "nominal", width: 20 },
     { header: "Ad-hoc", key: "adhoc", width: 20 },
+    { header: "Kuartal Implementasi", key: "kuartal_implementasi", width: 22 },
   ];
 
   for (const cc of activeCostCenters) {
     ws.addRow({
-      kode_cc: cc.code,
-      nama_unit: cc.name,
+      kode_cost_center: cc.code,
+      nama_path: cc.name,
       tipe_anggaran: "",
       nama_anggaran: "",
-      kuartal_implementasi: "",
       nominal: "",
       adhoc: "",
+      kuartal_implementasi: "",
     });
   }
 
   ws.getRow(1).font = { bold: true };
+  ws.getColumn(5).numFmt = "#,##0";
+  ws.getColumn(6).numFmt = "#,##0";
 
   // Sheet referensi Master Data Cost Center untuk Dropdown Excel (Data Validation)
   const refList =
@@ -90,8 +92,8 @@ export async function generateBudgetTemplateBuffer(
       : [{ code: "CC-01", name: "Contoh Cost Center Aktif" }];
   const refWs = wb.addWorksheet("Master_Cost_Center");
   refWs.columns = [
-    { header: "Kode CC", key: "code", width: 22 },
-    { header: "Nama Unit", key: "name", width: 42 },
+    { header: "Kode Cost Center", key: "code", width: 22 },
+    { header: "Nama Path", key: "name", width: 42 },
   ];
   refWs.getRow(1).font = { bold: true };
   for (const cc of refList) {
@@ -109,8 +111,8 @@ export async function generateBudgetTemplateBuffer(
       allowBlank: true,
       formulae: [ccFormula],
       showErrorMessage: true,
-      errorTitle: "Kode CC Tidak Valid",
-      error: "Pilih Kode CC dari dropdown Master Data Cost Center.",
+      errorTitle: "Kode Cost Center Tidak Valid",
+      error: "Pilih Kode Cost Center dari dropdown Master Data Cost Center.",
     };
     ws.getCell(`C${r}`).dataValidation = {
       type: "list",
@@ -120,7 +122,7 @@ export async function generateBudgetTemplateBuffer(
       errorTitle: "Tipe Anggaran Tidak Valid",
       error: "Pilih CapEx atau OpEx.",
     };
-    ws.getCell(`E${r}`).dataValidation = {
+    ws.getCell(`G${r}`).dataValidation = {
       type: "list",
       allowBlank: true,
       formulae: ['"Q1,Q2,Q3,Q4"'],

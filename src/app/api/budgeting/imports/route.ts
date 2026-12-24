@@ -65,16 +65,26 @@ export async function POST(request: Request) {
     );
   }
 
+  const hasKodeCc =
+    parsedSheet.headers.includes("kode_cost_center") || parsedSheet.headers.includes("kode_cc");
+  const hasNamaPath =
+    parsedSheet.headers.includes("nama_path") || parsedSheet.headers.includes("nama_unit");
   const hasNamaAnggaran =
     parsedSheet.headers.includes("nama_anggaran") || parsedSheet.headers.includes("anggaran");
   const missingCols = REQUIRED_COLUMNS.filter((c) =>
-    c === "nama_anggaran" ? !hasNamaAnggaran : !parsedSheet.headers.includes(c),
+    c === "kode_cc"
+      ? !hasKodeCc
+      : c === "nama_unit"
+        ? !hasNamaPath
+        : c === "nama_anggaran"
+          ? !hasNamaAnggaran
+          : !parsedSheet.headers.includes(c),
   );
   if (missingCols.length > 0) {
     return NextResponse.json(
       {
         ok: false,
-        error: `Kolom wajib tidak ditemukan: ${missingCols.join(", ")}. Gunakan template resmi dengan kolom: Kode CC, Nama Unit, Tipe Anggaran, Nama Anggaran, Kuartal Implementasi, Nominal.`,
+        error: `Kolom wajib tidak ditemukan: ${missingCols.join(", ")}. Gunakan template resmi dari Master Cost Center (Kode Cost Center, Nama Path, Tipe Anggaran, Nama Anggaran, Nominal, Ad-hoc, Kuartal Implementasi).`,
       },
       { status: 400 },
     );
@@ -88,12 +98,18 @@ export async function POST(request: Request) {
   const items: BudgetImportItemRecord[] = [];
 
   for (const row of parsedSheet.rows) {
-    const ccCode = (row.values.kode_cc ?? "").trim().toUpperCase();
+    const ccCode = (row.values.kode_cost_center ?? row.values.kode_cc ?? "").trim().toUpperCase();
     const tipeRaw = (row.values.tipe_anggaran ?? "").trim().toUpperCase();
     const itemName = (row.values.nama_anggaran ?? row.values.anggaran ?? "").trim();
     const quarterRaw = (row.values.kuartal_implementasi ?? "").trim().toUpperCase();
     const nominalRaw = (row.values.nominal ?? "").replace(/[.,\s]/g, "").trim();
-    const adhocRaw = (row.values.ad_hoc ?? row.values.adhoc ?? row.values.anggaran_adhoc ?? "")
+    const adhocRaw = (
+      row.values.ad_hoc ??
+      row.values.adhoc ??
+      row.values.mata_anggaran ??
+      row.values.anggaran_adhoc ??
+      ""
+    )
       .replace(/[.,\s]/g, "")
       .trim();
 

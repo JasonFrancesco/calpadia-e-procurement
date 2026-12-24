@@ -39,13 +39,13 @@ describe("Milestone 2 Business Rules (FR-04 Budgeting & FR-05 Katalog)", () => {
       bgWs?.getRow(1).getCell(6).value,
       bgWs?.getRow(1).getCell(7).value,
     ]).toEqual([
-      "Kode CC",
-      "Nama Unit",
+      "Kode Cost Center",
+      "Nama Path",
       "Tipe Anggaran",
       "Nama Anggaran",
-      "Kuartal Implementasi",
       "Nominal",
       "Ad-hoc",
+      "Kuartal Implementasi",
     ]);
     expect(bgWs?.getRow(2).getCell(1).value).toBe("CC-01");
     expect(bgWs?.getRow(2).getCell(2).value).toEqual({
@@ -57,7 +57,7 @@ describe("Milestone 2 Business Rules (FR-04 Budgeting & FR-05 Katalog)", () => {
     expect(bgWb.getWorksheet("Master_Cost_Center")).toBeDefined();
     expect(bgWs?.getCell("A2").dataValidation?.type).toBe("list");
     expect(bgWs?.getCell("A2").dataValidation?.formulae?.[0]).toBe("=Master_Cost_Center!$A$2:$A$3");
-    expect(bgWs?.getCell("E2").dataValidation?.formulae?.[0]).toBe('"Q1,Q2,Q3,Q4"');
+    expect(bgWs?.getCell("G2").dataValidation?.formulae?.[0]).toBe('"Q1,Q2,Q3,Q4"');
   });
 
   it("menolak file spreadsheet import yang melebihi batas 5 MB", async () => {

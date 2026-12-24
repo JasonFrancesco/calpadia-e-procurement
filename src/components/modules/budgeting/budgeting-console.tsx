@@ -1578,6 +1578,26 @@ export function BudgetingConsole() {
                   <UploadSimple size={14} weight="bold" aria-hidden="true" />
                   <span>Import Cost Center</span>
                 </button>
+                {activeCostCenterCount > 0 ? (
+                  <a
+                    href="/api/templates/budget?format=xlsx"
+                    title="Unduh template Excel Data Anggaran terbaru (Kode Cost Center dropdown & Nama Path auto-fill)"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-success/60 bg-success-bg px-3 text-xs font-semibold text-success hover:bg-success hover:text-white transition-colors"
+                  >
+                    <DownloadSimple size={14} weight="bold" aria-hidden="true" />
+                    <span>Unduh Template Anggaran</span>
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    disabled
+                    title="Aktif setelah minimal 1 Cost Center disetujui oleh Finance Head"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink-muted opacity-50 cursor-not-allowed"
+                  >
+                    <DownloadSimple size={14} weight="bold" aria-hidden="true" />
+                    <span>Unduh Template Anggaran</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={openAddCostCenterModal}
@@ -3187,40 +3207,23 @@ export function BudgetingConsole() {
             </div>
 
             <div className="mt-4 space-y-4">
-              {/* Step 1: Link unduh template (Excel/CSV dengan auto-generate Kode CC & Nama Unit) */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-border bg-subtle/50 px-4 py-3">
-                <div className="text-xs space-y-1">
-                  <p className="font-semibold text-ink">
-                    1. Unduh Template Data Anggaran (Excel / CSV)
-                  </p>
-                  <p className="text-ink-secondary">
-                    Kolom template: <code className="font-mono">Kode CC</code> (Dropdown dari Master Data Cost Center),{" "}
-                    <code className="font-mono">Nama Unit</code> (otomatis),{" "}
-                    <code className="font-mono">Tipe Anggaran</code> (Capex / Opex),{" "}
-                    <code className="font-mono">Nama Anggaran</code>,{" "}
-                    <code className="font-mono">Kuartal Implementasi</code> (Q1–Q4), dan{" "}
-                    <code className="font-mono">Nominal</code>.
-                  </p>
-                  <p className="text-ink-muted">
-                    Contoh: <code className="font-mono">CC-01, IT, Capex, Pengadaan Server, Q2, 1000000000</code>. 1 Sub sub-unit dapat memiliki banyak Nama Anggaran (baris kosong otomatis dilewati).
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <a
-                    href="/api/templates/budget?format=xlsx"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
-                  >
-                    <DownloadSimple size={15} aria-hidden="true" />
-                    <span>Unduh Template Excel (.xlsx)</span>
-                  </a>
-                  <a
-                    href="/api/templates/budget?format=csv"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
-                  >
-                    <DownloadSimple size={15} aria-hidden="true" />
-                    <span>Unduh Template CSV (.csv)</span>
-                  </a>
-                </div>
+              {/* Info format template (diunduh dari tombol Unduh Template Anggaran di tab Master Cost Center) */}
+              <div className="rounded-[6px] border border-border bg-subtle/50 px-4 py-3 text-xs space-y-1">
+                <p className="font-semibold text-ink">
+                  Unggah Template Data Anggaran (Excel / CSV)
+                </p>
+                <p className="text-ink-secondary">
+                  Gunakan file dari tombol <strong className="text-ink">&quot;Unduh Template Anggaran&quot;</strong> pada tab <strong className="text-ink">Master Cost Center</strong> (aktif setelah struktur Cost Center disetujui Finance Head).
+                </p>
+                <p className="text-ink-muted">
+                  Urutan kolom: <code className="font-mono">Kode Cost Center</code> (Dropdown),{" "}
+                  <code className="font-mono">Nama Path</code> (Auto-fill),{" "}
+                  <code className="font-mono">Tipe Anggaran</code> (CapEx/OpEx),{" "}
+                  <code className="font-mono">Nama Anggaran</code>,{" "}
+                  <code className="font-mono">Nominal</code>,{" "}
+                  <code className="font-mono">Ad-hoc</code> (Opsional),{" "}
+                  <code className="font-mono">Kuartal Implementasi</code> (Q1–Q4).
+                </p>
               </div>
 
               {/* Step 2: Pilih Tahun Anggaran dan file import, lalu klik Upload */}
