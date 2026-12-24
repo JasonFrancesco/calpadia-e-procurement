@@ -22,12 +22,12 @@ import { AnimatedIDR } from "@/components/ui/animated-number";
 import { NominalInput } from "@/components/ui/nominal-input";
 import {
   computeBudgetRollupSummary,
-  computeCostCenterAvailablePagu,
+  computeCostCenterAdhocRemaining,
   evaluateBudgetUsageWithAdhoc,
+  getScopedAdhocAllocationsByPriority,
   isAdhocAllocation,
   isAdhocBudgetName,
   isEligibleReallocationSource,
-  validateBudgetItemsAgainstPagu,
   type BudgetRollupNode,
 } from "@/lib/domain/budgeting-rules";
 import { formatDateTimeID, formatIDR } from "@/lib/format";
@@ -458,6 +458,7 @@ export function BudgetingConsole() {
       budgetName: string;
       implementationQuarter: "Q1" | "Q2" | "Q3" | "Q4";
       amount: string;
+      adhocAmount: string;
     }[]
   >([]);
   const [manualError, setManualError] = useState<string | null>(null);
@@ -478,6 +479,7 @@ export function BudgetingConsole() {
     { key: string; sourceCostCenterId: string; amount: string }[]
   >([]);
   const [reallocTargetCcId, setReallocTargetCcId] = useState("");
+  const [reallocTargetAllocId, setReallocTargetAllocId] = useState("");
   const [reallocTargetType, setReallocTargetType] = useState<"CAPEX" | "OPEX">("CAPEX");
   const [reallocTargetName, setReallocTargetName] = useState("");
   const [reallocTargetQuarter, setReallocTargetQuarter] = useState<"Q1" | "Q2" | "Q3" | "Q4">("Q1");
@@ -627,14 +629,15 @@ export function BudgetingConsole() {
   const capexAllocs = data.budgetAllocations.filter(
     (a) => a.costCenterId === selectedCcId && a.fiscalYear === selectedYear && a.budgetType === "CAPEX",
   );
-  const universalAdhocAllocs = selectedRootUnitCc
-    ? data.budgetAllocations.filter(
-        (a) =>
-          a.costCenterId === selectedRootUnitCc.id &&
-          a.fiscalYear === selectedYear &&
-          a.budgetType === "ADHOC",
-      )
-    : [];
+  const scopedAdhocInfo = selectedCcObj
+    ? getScopedAdhocAllocationsByPriority({
+        costCenters: data.costCenters,
+        budgetAllocations: data.budgetAllocations,
+        targetCc: selectedCcObj,
+        fiscalYear: selectedYear,
+      })
+    : null;
+  const universalAdhocAllocs = scopedAdhocInfo?.allOrdered ?? [];
   const opexRegularAllocs = opexAllocs.filter((a) => !isAdhocBudgetName(a.budgetName));
   const opexAdhocAllocs = [
     ...universalAdhocAllocs,
@@ -995,6 +998,7 @@ export function BudgetingConsole() {
         budgetName: "",
         implementationQuarter: "Q1",
         amount: "",
+        adhocAmount: "",
       },
     ]);
     setManualModalOpen(true);
@@ -1024,12 +1028,18 @@ export function BudgetingConsole() {
         setManualError(`Baris #${i + 1}: Nominal wajib angka lebih dari 0.`);
         return;
       }
+      const adhocNum = r.adhocAmount ? Number(r.adhocAmount) : 0;
+      if (!Number.isFinite(adhocNum) || adhocNum < 0) {
+        setManualError(`Baris #${i + 1}: Nominal Ad-hoc harus angka >= 0.`);
+        return;
+      }
       payloadItems.push({
         costCenterId: r.costCenterId,
         budgetType: r.budgetType,
         budgetName: r.budgetName.trim(),
         implementationQuarter: r.implementationQuarter,
         amount: num,
+        adhocAmount: adhocNum,
       });
     }
 
@@ -1062,103 +1072,42 @@ export function BudgetingConsole() {
     }
   };
 
-  const openAdhocModal = () => {
-    const yr = impYear;
-    const ccWithAdhoc = new Set(
-      data.budgetAllocations
-        .filter((a) => a.fiscalYear === yr && isAdhocAllocation(a))
-        .map((a) => a.costCenterId),
-    );
-    const availableUnits = usableCostCenters.filter(
-      (c) =>
-        c.levelType === "UNIT" &&
-        !ccWithAdhoc.has(c.id) &&
-        computeCostCenterAvailablePagu({
-          costCenter: c,
-          allocations: data.budgetAllocations,
-          fiscalYear: yr,
-          excludeAdhoc: true,
-        }) > 0,
-    );
-    setAdhocYear(yr);
-    setAdhocCcId(availableUnits[0]?.id ?? "");
-    setAdhocAmount("");
-    setAdhocError(null);
-    setAdhocModalOpen(true);
-  };
-
-  const handleAdhocSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setAdhocError(null);
-    setNotice(null);
-    if (!adhocCcId) {
-      setAdhocError("Pilih Cost Center terlebih dahulu.");
-      return;
-    }
-    const amt = Number(adhocAmount);
-    if (!Number.isFinite(amt) || amt <= 0) {
-      setAdhocError("Nominal Anggaran Ad-hoc wajib lebih dari 0.");
-      return;
-    }
-    setAdhocSubmitting(true);
-    try {
-      const res = await fetch("/api/budgeting/adhoc", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          fiscalYear: adhocYear,
-          costCenterId: adhocCcId,
-          amount: amt,
-        }),
-      });
-      const json = (await res.json()) as { ok: boolean; error?: string; message?: string };
-      if (!json.ok) {
-        setAdhocError(json.error ?? "Gagal mengirim pengajuan Anggaran Ad-hoc.");
-        return;
-      }
-      setAdhocModalOpen(false);
-      setTab("imports");
-      setNotice({
-        type: "ok",
-        text: json.message ?? "Pengajuan Anggaran Ad-hoc dikirim ke List Approval Finance Head.",
-      });
-      await loadOverview();
-    } catch {
-      setAdhocError("Gangguan jaringan saat mengirim pengajuan Anggaran Ad-hoc.");
-    } finally {
-      setAdhocSubmitting(false);
-    }
-  };
-
   const openReallocModal = (preselectedTargetCcId?: string) => {
     const yr = impYear;
-    const remByCc = new Map<string, number>();
+    const adhocRemByCc = new Map<string, number>();
     for (const c of data.costCenters) {
-      const rem = computeCostCenterAvailablePagu({
-        costCenter: c,
-        allocations: data.budgetAllocations,
-        fiscalYear: yr,
-      });
-      if (rem > 0) remByCc.set(c.id, rem);
+      const rem = computeCostCenterAdhocRemaining(data.budgetAllocations, c.id, yr);
+      if (rem > 0) adhocRemByCc.set(c.id, rem);
     }
     const defaultTarget =
       (preselectedTargetCcId
         ? usableCostCenters.find((c) => c.id === preselectedTargetCcId)
         : undefined) ?? usableCostCenters[0];
-    const eligibleSameUnitCcs = defaultTarget
-      ? data.costCenters.filter(
-          (c) =>
-            isEligibleReallocationSource(c, defaultTarget) &&
-            (remByCc.get(c.id) ?? 0) > 0,
+    const eligibleSources = defaultTarget
+      ? data.costCenters
+          .filter(
+            (c) =>
+              isEligibleReallocationSource(c, defaultTarget) &&
+              (adhocRemByCc.get(c.id) ?? 0) > 0,
+          )
+          .sort((a, b) => (a.id === defaultTarget.id ? -1 : b.id === defaultTarget.id ? 1 : 0))
+      : [];
+    const defaultTargetAllocs = defaultTarget
+      ? data.budgetAllocations.filter(
+          (a) =>
+            a.costCenterId === defaultTarget.id &&
+            a.fiscalYear === yr &&
+            !isAdhocAllocation(a),
         )
       : [];
     setReallocYear(yr);
     setReallocError(null);
     setReallocTargetCcId(defaultTarget?.id ?? "");
+    setReallocTargetAllocId(defaultTargetAllocs[0]?.id ?? "");
     setReallocSources([
       {
         key: makeKey(),
-        sourceCostCenterId: eligibleSameUnitCcs[0]?.id ?? "",
+        sourceCostCenterId: eligibleSources[0]?.id ?? "",
         amount: "",
       },
     ]);
@@ -1205,6 +1154,7 @@ export function BudgetingConsole() {
           fiscalYear: reallocYear,
           sources: payloadSources,
           targetCostCenterId: reallocTargetCcId,
+          targetAllocationId: reallocTargetAllocId || undefined,
           notes: reallocNotes.trim(),
         }),
       });
@@ -1391,13 +1341,12 @@ export function BudgetingConsole() {
   };
 
   const showMasterActions = activeTab === "cost-centers";
-  const totalPaguAwalPerusahaan = data.costCenters
-    .filter((c) => c.approvalStatus === "ACTIVE")
-    .reduce((sum, c) => sum + Math.max(0, Number(c.paguAmount ?? 0)), 0);
   const totalCompanyBudgetShown = data.budgetAllocations
     .filter((a) => a.fiscalYear === rollupYear)
     .reduce((sum, a) => sum + a.allocatedAmount, 0);
-  const totalPaguPerusahaan = Math.max(0, totalPaguAwalPerusahaan - totalCompanyBudgetShown);
+  const totalAdhocPerusahaan = data.budgetAllocations
+    .filter((a) => a.fiscalYear === rollupYear && isAdhocAllocation(a))
+    .reduce((sum, a) => sum + Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount), 0);
 
   const companyRollupSection = (
     <section className="surface-card overflow-hidden">
@@ -1416,10 +1365,10 @@ export function BudgetingConsole() {
           <div className="flex shrink-0 flex-wrap items-center gap-5 lg:justify-end">
             <div className="lg:text-right">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted whitespace-nowrap">
-                Total Pagu Anggaran Perusahaan
+                Total Sisa Ad-hoc Perusahaan
               </p>
               <p className="mt-0.5 font-mono text-lg font-bold text-success tabular-nums-strict whitespace-nowrap">
-                <AnimatedIDR value={totalPaguPerusahaan} />
+                <AnimatedIDR value={totalAdhocPerusahaan} />
               </p>
             </div>
             <div className="border-l border-border pl-5 lg:text-right">
@@ -1452,11 +1401,11 @@ export function BudgetingConsole() {
               <>
                 <button
                   type="button"
-                  disabled={totalPaguPerusahaan <= 0 || activeCostCenterCount === 0}
+                  disabled={totalAdhocPerusahaan <= 0 || activeCostCenterCount === 0}
                   title={
-                    totalPaguPerusahaan > 0
-                      ? "Pindahkan Sisa Pagu dari Cost Center sumber ke Cost Center tujuan (Total Perusahaan tetap)"
-                      : "Belum ada pagu aktif yang bisa direalokasikan"
+                    totalAdhocPerusahaan > 0
+                      ? "Realokasi dana Ad-hoc (prioritas Ad-hoc sendiri → Ad-hoc 1 lingkup, Total Perusahaan tetap)"
+                      : "Belum ada dana Ad-hoc aktif yang bisa direalokasikan"
                   }
                   onClick={() => openReallocModal()}
                   className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
@@ -3385,38 +3334,6 @@ export function BudgetingConsole() {
                       className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 text-sm text-ink"
                     />
                   </div>
-                  <div className="sm:col-span-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div>
-                      <label htmlFor="add-unit-pagu" className="mb-1 block text-xs font-semibold text-ink">
-                        Pagu Anggaran Unit (Rp)
-                      </label>
-                      <NominalInput
-                        id="add-unit-pagu"
-                        value={addUnitPagu}
-                        onValueChange={(v) => setAddUnitPagu(v)}
-                        placeholder="Contoh: 1.000.000.000"
-                        className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 font-mono text-sm text-ink"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="add-unit-adhoc" className="mb-1 block text-xs font-semibold text-ink">
-                        Anggaran Ad-hoc Unit (Rp · Opsional)
-                      </label>
-                      <NominalInput
-                        id="add-unit-adhoc"
-                        value={addUnitAdhoc}
-                        onValueChange={(v) => setAddUnitAdhoc(v)}
-                        placeholder="Contoh: 200.000.000 (opsional, <= Pagu Unit)"
-                        className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 font-mono text-sm text-ink"
-                      />
-                      {Number(addUnitAdhoc || 0) > 0 &&
-                        Number(addUnitAdhoc || 0) > Number(addUnitPagu || 0) && (
-                          <p className="mt-1 text-[11px] font-semibold text-danger">
-                            HARD BLOCK: Ad-hoc tidak boleh melebihi Pagu Anggaran Unit.
-                          </p>
-                        )}
-                    </div>
-                  </div>
                 </div>
               </div>
 
@@ -3512,23 +3429,6 @@ export function BudgetingConsole() {
                           }
                           placeholder="Contoh: Infra"
                           className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 text-xs text-ink"
-                        />
-                      </div>
-                      <div className="sm:col-span-3">
-                        <label className="mb-1 block text-[11px] font-semibold text-ink">
-                          Pagu Anggaran Sub-unit (Rp)
-                        </label>
-                        <NominalInput
-                          value={su.paguAmount ?? ""}
-                          onValueChange={(v) =>
-                            setAddSubUnits((prev) =>
-                              prev.map((item) =>
-                                item.key === su.key ? { ...item, paguAmount: v } : item,
-                              ),
-                            )
-                          }
-                          placeholder="Contoh: 500.000.000"
-                          className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink"
                         />
                       </div>
                     </div>
@@ -3628,32 +3528,6 @@ export function BudgetingConsole() {
                                 }
                                 placeholder="Contoh: Network"
                                 className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 text-xs text-ink"
-                              />
-                            </div>
-                            <div className="sm:col-span-2">
-                              <label className="mb-1 block text-[11px] font-semibold text-ink">
-                                Pagu Anggaran Sub sub-unit (Rp)
-                              </label>
-                              <NominalInput
-                                value={ssu.paguAmount ?? ""}
-                                onValueChange={(v) =>
-                                  setAddSubUnits((prev) =>
-                                    prev.map((item) =>
-                                      item.key === su.key
-                                        ? {
-                                            ...item,
-                                            subSubUnits: item.subSubUnits.map((c) =>
-                                              c.key === ssu.key
-                                                ? { ...c, paguAmount: v }
-                                                : c,
-                                            ),
-                                          }
-                                        : item,
-                                    ),
-                                  )
-                                }
-                                placeholder="Contoh: 250.000.000"
-                                className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink"
                               />
                             </div>
                           </div>
@@ -3765,32 +3639,18 @@ export function BudgetingConsole() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="ec-name" className="mb-1 block text-xs font-semibold text-ink">
-                    Nama {LEVEL_BADGE[editTarget.levelType]} <span className="text-danger">*</span>
-                  </label>
-                  <input
-                    id="ec-name"
-                    type="text"
-                    required
-                    value={editOwnName}
-                    onChange={(e) => setEditOwnName(e.target.value)}
-                    className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 text-sm text-ink"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="ec-pagu" className="mb-1 block text-xs font-semibold text-ink-secondary">
-                    Pagu Anggaran (Read-only)
-                  </label>
-                  <input
-                    id="ec-pagu"
-                    type="text"
-                    readOnly
-                    value={formatIDR(Number(editPaguAmount || 0))}
-                    className="h-9 w-full rounded-[4px] border border-border bg-subtle px-3 font-mono text-sm font-semibold text-ink-secondary"
-                  />
-                </div>
+              <div>
+                <label htmlFor="ec-name" className="mb-1 block text-xs font-semibold text-ink">
+                  Nama {LEVEL_BADGE[editTarget.levelType]} <span className="text-danger">*</span>
+                </label>
+                <input
+                  id="ec-name"
+                  type="text"
+                  required
+                  value={editOwnName}
+                  onChange={(e) => setEditOwnName(e.target.value)}
+                  className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 text-sm text-ink"
+                />
               </div>
 
               {!editIsActive && (
@@ -3910,23 +3770,6 @@ export function BudgetingConsole() {
                             className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 text-xs text-ink"
                           />
                         </div>
-                        <div className="sm:col-span-3">
-                          <label className="mb-1 block text-[11px] font-semibold text-ink">
-                            Pagu Anggaran Sub-unit (Rp)
-                          </label>
-                          <NominalInput
-                            value={su.paguAmount ?? ""}
-                            onValueChange={(v) =>
-                              setEditNewSubUnits((prev) =>
-                                prev.map((item) =>
-                                  item.key === su.key ? { ...item, paguAmount: v } : item,
-                                ),
-                              )
-                            }
-                            placeholder="Contoh: 500.000.000"
-                            className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink"
-                          />
-                        </div>
                       </div>
                       {su.subSubUnits.map((ssu, sIdx) => {
                         const ssuPreviewCode = previewChildCode(subPreviewCode, ssu.name, editUsedCodes);
@@ -4007,32 +3850,6 @@ export function BudgetingConsole() {
                                 }
                                 placeholder={`Nama Sub sub-unit #${sIdx + 1}...`}
                                 className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 text-xs text-ink"
-                              />
-                            </div>
-                            <div className="sm:col-span-2">
-                              <label className="mb-1 block text-[11px] font-semibold text-ink">
-                                Pagu Anggaran Sub sub-unit (Rp)
-                              </label>
-                              <NominalInput
-                                value={ssu.paguAmount ?? ""}
-                                onValueChange={(v) =>
-                                  setEditNewSubUnits((prev) =>
-                                    prev.map((item) =>
-                                      item.key === su.key
-                                        ? {
-                                            ...item,
-                                            subSubUnits: item.subSubUnits.map((c) =>
-                                              c.key === ssu.key
-                                                ? { ...c, paguAmount: v }
-                                                : c,
-                                            ),
-                                          }
-                                        : item,
-                                    ),
-                                  )
-                                }
-                                placeholder="Contoh: 250.000.000"
-                                className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink"
                               />
                             </div>
                           </div>
@@ -4129,25 +3946,6 @@ export function BudgetingConsole() {
                             }
                             placeholder={`Nama Sub sub-unit baru #${idx + 1}...`}
                             className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 text-xs text-ink"
-                          />
-                        </div>
-                        <div className="sm:col-span-2">
-                          <label className="mb-1 block text-[11px] font-semibold text-ink">
-                            Pagu Anggaran Sub sub-unit (Rp)
-                          </label>
-                          <NominalInput
-                            value={ssu.paguAmount ?? ""}
-                            onValueChange={(v) =>
-                              setEditNewSubSubUnits((prev) =>
-                                prev.map((item) =>
-                                  item.key === ssu.key
-                                    ? { ...item, paguAmount: v }
-                                    : item,
-                                ),
-                              )
-                            }
-                            placeholder="Contoh: 250.000.000"
-                            className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink"
                           />
                         </div>
                       </div>
@@ -4387,25 +4185,7 @@ export function BudgetingConsole() {
       })()}
 
       {/* MODAL INPUT DATA ANGGARAN MANUAL */}
-      {manualModalOpen && (() => {
-        const manualIncomingForPagu = manualRows
-          .filter((r) => r.costCenterId && Number(r.amount) > 0)
-          .map((r) => ({
-            costCenterId: r.costCenterId,
-            budgetType: r.budgetType,
-            budgetName: r.budgetName.trim() || `Pos ${r.key}`,
-            implementationQuarter: r.implementationQuarter,
-            allocatedBudget: Number(r.amount),
-          }));
-        const manualPaguViolations = validateBudgetItemsAgainstPagu({
-          fiscalYear: manualYear,
-          costCenters: data.costCenters,
-          existingAllocations: data.budgetAllocations,
-          incomingItems: manualIncomingForPagu,
-        });
-        const manualHardBlocked = manualPaguViolations.length > 0;
-
-        return (
+      {manualModalOpen && (
         <div
           className="calpadia-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
           role="dialog"
@@ -4419,7 +4199,7 @@ export function BudgetingConsole() {
                   Input Data Anggaran Manual
                 </h2>
                 <p className="mt-0.5 text-xs text-ink-secondary">
-                  Tambahkan satu atau beberapa pos anggaran secara manual. Total nominal per Cost Center tidak boleh melebihi Pagu Anggaran Cost Center (Hard Block). Semua baris dikirim sebagai 1 batch ke List Approval Finance Head.
+                  Tambahkan satu atau beberapa pos anggaran secara manual beserta dana Ad-hoc opsional untuk masing-masing Cost Center (Unit, Sub-unit, atau Sub sub-unit). Semua baris dikirim sebagai 1 batch ke List Approval Finance Head.
                 </p>
               </div>
               <button
@@ -4436,25 +4216,6 @@ export function BudgetingConsole() {
               {manualError && (
                 <div className="rounded-[6px] border border-danger/40 bg-danger-bg px-3.5 py-2.5 text-xs text-danger">
                   {manualError}
-                </div>
-              )}
-
-              {manualHardBlocked && (
-                <div
-                  role="alert"
-                  className="rounded-[6px] border border-danger bg-danger-bg px-3.5 py-2.5 text-xs text-danger space-y-1"
-                >
-                  <p className="font-semibold">
-                    HARD BLOCK: Total anggaran melebihi Pagu Anggaran Cost Center
-                  </p>
-                  {manualPaguViolations.map((v) => (
-                    <p key={v.costCenterId}>
-                      • <span className="font-mono font-semibold">{v.costCenterCode}</span> ({v.costCenterName}): Total menjadi{" "}
-                      <span className="font-mono font-semibold">{formatIDR(v.projectedTotal)}</span> melebihi Pagu{" "}
-                      <span className="font-mono font-semibold">{formatIDR(v.paguAmount)}</span> (lebih{" "}
-                      <span className="font-mono font-semibold">{formatIDR(v.excessAmount)}</span>).
-                    </p>
-                  ))}
                 </div>
               )}
 
@@ -4489,6 +4250,7 @@ export function BudgetingConsole() {
                         budgetName: "",
                         implementationQuarter: "Q1",
                         amount: "",
+                        adhocAmount: "",
                       },
                     ])
                   }
@@ -4538,7 +4300,7 @@ export function BudgetingConsole() {
                         >
                           {usableCostCenters.map((cc) => (
                             <option key={cc.id} value={cc.id}>
-                              {cc.code} — {cc.name} (Pagu {formatIDR(cc.paguAmount ?? 0)})
+                              {cc.code} — {cc.name}
                             </option>
                           ))}
                         </select>
@@ -4610,7 +4372,7 @@ export function BudgetingConsole() {
                         />
                       </div>
 
-                      <div className="sm:col-span-12">
+                      <div className="sm:col-span-8">
                         <label className="field-label">Nama Anggaran *</label>
                         <input
                           type="text"
@@ -4623,8 +4385,24 @@ export function BudgetingConsole() {
                               ),
                             )
                           }
-                          placeholder="Contoh: Pengadaan Server Core atau Ad-hoc CapEx"
+                          placeholder="Contoh: Pengadaan Server Core"
                           className="field-control-sm"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-4">
+                        <label className="field-label">Ad-hoc (Rp · Opsional)</label>
+                        <NominalInput
+                          value={row.adhocAmount}
+                          onValueChange={(v) =>
+                            setManualRows((prev) =>
+                              prev.map((r) =>
+                                r.key === row.key ? { ...r, adhocAmount: v } : r,
+                              ),
+                            )
+                          }
+                          placeholder="Contoh: 50.000.000"
+                          className="field-control-sm font-mono"
                         />
                       </div>
                     </div>
@@ -4634,11 +4412,14 @@ export function BudgetingConsole() {
 
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
                 <div className="text-xs text-ink-secondary">
-                  Total Batch ({manualRows.length} baris):{" "}
+                  Total Batch ({manualRows.length} baris, termasuk Ad-hoc):{" "}
                   <span className="font-mono text-sm font-semibold text-brand tabular-nums-strict">
                     {formatIDR(
                       manualRows.reduce(
-                        (sum, r) => sum + (Number.isFinite(Number(r.amount)) ? Math.max(0, Number(r.amount)) : 0),
+                        (sum, r) =>
+                          sum +
+                          (Number.isFinite(Number(r.amount)) ? Math.max(0, Number(r.amount)) : 0) +
+                          (Number.isFinite(Number(r.adhocAmount)) ? Math.max(0, Number(r.adhocAmount)) : 0),
                         0,
                       ),
                     )}
@@ -4654,7 +4435,7 @@ export function BudgetingConsole() {
                   </button>
                   <button
                     type="submit"
-                    disabled={manualSubmitting || manualHardBlocked}
+                    disabled={manualSubmitting}
                     className="btn-primary h-9 px-4 text-xs disabled:opacity-50"
                   >
                     {manualSubmitting ? "Mengirim..." : "Submit ke Approval Finance Head"}
@@ -4664,33 +4445,44 @@ export function BudgetingConsole() {
             </form>
           </div>
         </div>
-        );
-      })()}
+      )}
 
-      {/* MODAL REALOKASI / TRANSFER ANGGARAN (ZERO-SUM: TOTAL PERUSAHAAN TETAP) */}
+      {/* MODAL REALOKASI PAGU BERBASIS PRIORITAS AD-HOC (ZERO-SUM: TOTAL PERUSAHAAN TETAP) */}
       {reallocModalOpen && (() => {
-        const remByCc = new Map<string, number>();
+        const adhocRemByCc = new Map<string, number>();
         for (const c of data.costCenters) {
-          const rem = computeCostCenterAvailablePagu({
-            costCenter: c,
-            allocations: data.budgetAllocations,
-            fiscalYear: reallocYear,
-          });
-          if (rem > 0) remByCc.set(c.id, rem);
+          const rem = computeCostCenterAdhocRemaining(data.budgetAllocations, c.id, reallocYear);
+          if (rem > 0) adhocRemByCc.set(c.id, rem);
         }
         const selectedTargetCc = usableCostCenters.find((c) => c.id === reallocTargetCcId) ?? null;
         const targetLevelType = selectedTargetCc?.levelType ?? null;
         const targetLevelLabel = targetLevelType ? LEVEL_BADGE[targetLevelType] : "-";
+        const ownAdhocRemaining = selectedTargetCc ? (adhocRemByCc.get(selectedTargetCc.id) ?? 0) : 0;
+
+        const targetRegularAllocs = selectedTargetCc
+          ? data.budgetAllocations.filter(
+              (a) =>
+                a.costCenterId === selectedTargetCc.id &&
+                a.fiscalYear === reallocYear &&
+                !isAdhocAllocation(a),
+            )
+          : [];
 
         const eligibleSourceCcs = data.costCenters
           .filter(
             (c) =>
-              (remByCc.get(c.id) ?? 0) > 0 &&
+              (adhocRemByCc.get(c.id) ?? 0) > 0 &&
               (!selectedTargetCc || isEligibleReallocationSource(c, selectedTargetCc)),
           )
+          .sort((a, b) => {
+            if (selectedTargetCc && a.id === selectedTargetCc.id) return -1;
+            if (selectedTargetCc && b.id === selectedTargetCc.id) return 1;
+            return a.code.localeCompare(b.code);
+          })
           .map((c) => ({
             cc: c,
-            remaining: remByCc.get(c.id) ?? 0,
+            remaining: adhocRemByCc.get(c.id) ?? 0,
+            isSelf: selectedTargetCc ? c.id === selectedTargetCc.id : false,
           }));
 
         const targetOptions: SearchableCcOption[] = usableCostCenters.map((cc) => ({
@@ -4698,25 +4490,42 @@ export function BudgetingConsole() {
           code: cc.code,
           name: cc.name,
           levelType: cc.levelType,
+          sublabel:
+            (adhocRemByCc.get(cc.id) ?? 0) > 0
+              ? `Ad-hoc Sendiri ${formatIDR(adhocRemByCc.get(cc.id) ?? 0)}`
+              : "Ad-hoc Sendiri Rp 0",
         }));
 
-        const sourceOptions: SearchableCcOption[] = eligibleSourceCcs.map(({ cc, remaining }) => ({
-          id: cc.id,
-          code: cc.code,
-          name: cc.name,
-          levelType: cc.levelType,
-          sublabel: `Sisa ${formatIDR(remaining)}`,
-        }));
+        const sourceOptions: SearchableCcOption[] = eligibleSourceCcs.map(
+          ({ cc, remaining, isSelf }) => ({
+            id: cc.id,
+            code: cc.code,
+            name: cc.name,
+            levelType: cc.levelType,
+            sublabel: isSelf
+              ? `Prioritas #1 · Ad-hoc Sendiri ${formatIDR(remaining)}`
+              : `Ad-hoc 1 Lingkup ${formatIDR(remaining)}`,
+          }),
+        );
 
         const handleTargetCcChange = (nextTargetId: string) => {
           setReallocTargetCcId(nextTargetId);
           const nextTarget = usableCostCenters.find((c) => c.id === nextTargetId);
           if (!nextTarget) return;
-          const validSources = data.costCenters.filter(
-            (c) =>
-              isEligibleReallocationSource(c, nextTarget) &&
-              (remByCc.get(c.id) ?? 0) > 0,
+          const nextTargetAllocs = data.budgetAllocations.filter(
+            (a) =>
+              a.costCenterId === nextTarget.id &&
+              a.fiscalYear === reallocYear &&
+              !isAdhocAllocation(a),
           );
+          setReallocTargetAllocId(nextTargetAllocs[0]?.id ?? "");
+          const validSources = data.costCenters
+            .filter(
+              (c) =>
+                isEligibleReallocationSource(c, nextTarget) &&
+                (adhocRemByCc.get(c.id) ?? 0) > 0,
+            )
+            .sort((a, b) => (a.id === nextTarget.id ? -1 : b.id === nextTarget.id ? 1 : 0));
           const validIdSet = new Set(validSources.map((c) => c.id));
           setReallocSources((prev) =>
             prev.map((row) =>
@@ -4731,15 +4540,23 @@ export function BudgetingConsole() {
           (sum, s) => sum + (Number.isFinite(Number(s.amount)) ? Math.max(0, Number(s.amount)) : 0),
           0,
         );
-
-        const sourceRuleLabel =
-          targetLevelType === "UNIT"
-            ? "Unit lain (setingkat) atau Sub unit dan sub sub unit dibawahnya (1 lingkup)"
-            : targetLevelType === "SUB_UNIT"
-              ? "Sub-unit selevel (1 Unit), Unit induknya (1 tingkat di atas), atau Sub sub-unit di bawahnya (1 lingkup)"
-              : targetLevelType === "SUB_SUB_UNIT"
-                ? "Sub sub-unit selevel (1 lingkup) atau Sub-unit induknya (1 tingkat di atas)"
-                : "Cost Center sumber";
+        const ownAdhocTaken = selectedTargetCc
+          ? reallocSources
+              .filter((s) => s.sourceCostCenterId === selectedTargetCc.id)
+              .reduce(
+                (sum, s) =>
+                  sum + (Number.isFinite(Number(s.amount)) ? Math.max(0, Number(s.amount)) : 0),
+                0,
+              )
+          : 0;
+        const usesOtherCcAdhoc = selectedTargetCc
+          ? reallocSources.some(
+              (s) => s.sourceCostCenterId && s.sourceCostCenterId !== selectedTargetCc.id,
+            )
+          : false;
+        const violatesOwnAdhocPriority =
+          usesOtherCcAdhoc && ownAdhocRemaining > 0 && ownAdhocTaken < ownAdhocRemaining;
+        const missingTargetAllocForSelf = ownAdhocTaken > 0 && !reallocTargetAllocId;
 
         return (
           <div
@@ -4752,10 +4569,10 @@ export function BudgetingConsole() {
               <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
                 <div>
                   <h2 className="text-base font-semibold text-ink">
-                    Realokasi Pagu (Total Perusahaan Tetap)
+                    Realokasi Pagu (Prioritas Ad-hoc Sendiri → 1 Lingkup)
                   </h2>
                   <p className="mt-0.5 text-xs text-ink-secondary">
-                    Tentukan Cost Center tujuan terlebih dahulu, lalu pilih satu atau beberapa Cost Center sumber yang memiliki anggaran sendiri (Sisa Tersedia &gt; 0) sesuai lingkup level tanpa mengubah Total Anggaran Perusahaan. Wajib approval Finance Head.
+                    Realokasi mengambil dana dari Ad-hoc diri sendiri terlebih dahulu. Jika Ad-hoc diri sendiri sudah habis, baru dapat mengambil Ad-hoc dari Cost Center lain dalam 1 lingkup (contoh: Network → Infra / IT). Wajib approval Finance Head.
                   </p>
                 </div>
                 <button
@@ -4772,6 +4589,20 @@ export function BudgetingConsole() {
                 {reallocError && (
                   <div className="rounded-[6px] border border-danger/40 bg-danger-bg px-3.5 py-2.5 text-xs text-danger">
                     {reallocError}
+                  </div>
+                )}
+
+                {violatesOwnAdhocPriority && selectedTargetCc && (
+                  <div role="alert" className="rounded-[6px] border border-danger bg-danger-bg px-3.5 py-2.5 text-xs text-danger">
+                    <span className="font-semibold">Prioritas Ad-hoc Sendiri:</span>{" "}
+                    {selectedTargetCc.code} masih memiliki Sisa Ad-hoc sendiri{" "}
+                    <span className="font-mono font-semibold">{formatIDR(ownAdhocRemaining)}</span>. Habiskan seluruh Ad-hoc sendiri terlebih dahulu sebelum mengambil Ad-hoc Cost Center lain dalam 1 lingkup.
+                  </div>
+                )}
+
+                {missingTargetAllocForSelf && (
+                  <div role="alert" className="rounded-[6px] border border-warning bg-warning-bg px-3.5 py-2.5 text-xs text-warning">
+                    Pilih <strong>Pos Anggaran Tujuan (CapEx/OpEx)</strong> yang ingin ditambah dananya saat mengambil dari Ad-hoc diri sendiri.
                   </div>
                 )}
 
@@ -4801,13 +4632,24 @@ export function BudgetingConsole() {
                       1. Cost Center Tujuan (Menerima {formatIDR(totalTransfer)})
                     </p>
                     {selectedTargetCc && (
-                      <span className="rounded-[4px] bg-brand-subtle px-2 py-0.5 text-[11px] font-semibold text-brand">
-                        Level: {targetLevelLabel}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="rounded-[4px] bg-brand-subtle px-2 py-0.5 text-[11px] font-semibold text-brand">
+                          Level: {targetLevelLabel}
+                        </span>
+                        <span
+                          className={`rounded-[4px] px-2 py-0.5 text-[11px] font-semibold ${
+                            ownAdhocRemaining > 0
+                              ? "bg-warning-bg text-warning"
+                              : "bg-subtle text-ink-secondary"
+                          }`}
+                        >
+                          Ad-hoc Sendiri: {formatIDR(ownAdhocRemaining)}
+                        </span>
+                      </div>
                     )}
                   </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                    <div className="sm:col-span-12">
+                    <div className="sm:col-span-6">
                       <label className="field-label">Cost Center Tujuan *</label>
                       <SearchableCostCenterSelect
                         value={reallocTargetCcId}
@@ -4817,24 +4659,44 @@ export function BudgetingConsole() {
                         emptyMessage="Cost Center tujuan tidak ditemukan."
                       />
                     </div>
+                    <div className="sm:col-span-6">
+                      <label className="field-label">
+                        Pos Anggaran Tujuan {ownAdhocTaken > 0 ? "*" : "(Opsional)"}
+                      </label>
+                      <select
+                        value={reallocTargetAllocId}
+                        onChange={(e) => setReallocTargetAllocId(e.target.value)}
+                        className="field-control-sm"
+                      >
+                        <option value="">
+                          — Masuk ke Dana Ad-hoc {selectedTargetCc?.ownName ?? "Tujuan"} —
+                        </option>
+                        {targetRegularAllocs.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            [{a.budgetType} · {a.implementationQuarter ?? "Q1"}] {a.budgetName} (Sisa{" "}
+                            {formatIDR(Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount))})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                     <div className="sm:col-span-12">
                       <label className="field-label">Alasan / Catatan Realokasi (Opsional)</label>
                       <input
                         type="text"
                         value={reallocNotes}
                         onChange={(e) => setReallocNotes(e.target.value)}
-                        placeholder="Contoh: Alokasi untuk pembentukan unit baru"
+                        placeholder="Contoh: Tambahan anggaran dari Ad-hoc sendiri / 1 lingkup"
                         className="field-control-sm"
                       />
                     </div>
                   </div>
                 </div>
 
-                {/* 2. Daftar Cost Center Sumber Pemotongan */}
+                {/* 2. Daftar Cost Center Sumber Pemotongan (Ad-hoc) */}
                 <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs font-semibold text-ink">
-                      2. Sumber Pemotongan — {sourceRuleLabel} (Anggaran Sendiri &gt; 0)
+                      2. Sumber Dana Ad-hoc — Prioritas #1 Ad-hoc Sendiri, lalu Ad-hoc 1 Lingkup ({selectedTargetCc?.unitName ?? "-"})
                     </p>
                     <button
                       type="button"
@@ -4851,7 +4713,7 @@ export function BudgetingConsole() {
                       className="btn-secondary h-8 px-3 text-xs"
                     >
                       <Plus size={14} weight="bold" aria-hidden="true" />
-                      <span>Tambah Cost Center Sumber</span>
+                      <span>Tambah Sumber Ad-hoc</span>
                     </button>
                   </div>
                   {reallocSources.map((src, idx) => {
@@ -4866,7 +4728,14 @@ export function BudgetingConsole() {
                         className="rounded-[6px] border border-border bg-subtle/40 p-3 space-y-2"
                       >
                         <div className="flex items-center justify-between text-xs font-semibold text-ink-secondary">
-                          <span>Sumber #{idx + 1}</span>
+                          <span>
+                            Sumber #{idx + 1}
+                            {chosen?.isSelf && (
+                              <span className="ml-2 rounded-[4px] bg-warning-bg px-1.5 py-0.5 text-[10px] font-semibold text-warning">
+                                Prioritas #1 · Ad-hoc Sendiri
+                              </span>
+                            )}
+                          </span>
                           {reallocSources.length > 1 && (
                             <button
                               type="button"
@@ -4883,7 +4752,7 @@ export function BudgetingConsole() {
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
                           <div className="sm:col-span-8">
                             <label className="field-label">
-                              Cost Center Sumber *
+                              Cost Center Sumber Ad-hoc *
                             </label>
                             <SearchableCostCenterSelect
                               value={src.sourceCostCenterId}
@@ -4895,8 +4764,8 @@ export function BudgetingConsole() {
                                   ),
                                 )
                               }
-                              placeholder="Pilih Cost Center sumber..."
-                              emptyMessage={`Tidak ada Cost Center sumber (${sourceRuleLabel}) yang memiliki anggaran sendiri (Sisa Tersedia > 0).`}
+                              placeholder="Pilih sumber Ad-hoc..."
+                              emptyMessage={`Tidak ada dana Ad-hoc tersedia pada lingkup ${selectedTargetCc?.unitName ?? "Unit ini"}.`}
                             />
                           </div>
                           <div className="sm:col-span-4">
@@ -4911,12 +4780,12 @@ export function BudgetingConsole() {
                                   ),
                                 )
                               }
-                              placeholder="Contoh: 250.000.000"
+                              placeholder="Contoh: 50.000.000"
                               className="field-control-sm font-mono"
                             />
                             {overSource && (
                               <p className="mt-1 text-[11px] font-semibold text-danger">
-                                Melebihi Sisa Tersedia ({formatIDR(chosenRem)})
+                                Melebihi Sisa Ad-hoc ({formatIDR(chosenRem)})
                               </p>
                             )}
                           </div>
@@ -4946,7 +4815,12 @@ export function BudgetingConsole() {
                     </button>
                     <button
                       type="submit"
-                      disabled={reallocSubmitting || totalTransfer <= 0}
+                      disabled={
+                        reallocSubmitting ||
+                        totalTransfer <= 0 ||
+                        violatesOwnAdhocPriority ||
+                        missingTargetAllocForSelf
+                      }
                       className="btn-primary h-9 px-4 text-xs disabled:opacity-50"
                     >
                       {reallocSubmitting ? "Mengirim..." : "Submit Realokasi ke Finance Head"}

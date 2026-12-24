@@ -123,46 +123,8 @@ export async function POST(request: Request) {
     const unitName = normalizeHierarchySegment(row.values.unit);
     const subUnitName = normalizeHierarchySegment(row.values.sub_unit) || null;
     const subSubUnitName = normalizeHierarchySegment(row.values.sub_sub_unit) || null;
-    const paguRaw = (row.values.pagu_anggaran ?? row.values.pagu ?? "").replace(/[.,\s]/g, "").trim();
-    const paguNum = paguRaw ? Number(paguRaw) : 0;
-    if (paguRaw && (!/^\d+$/.test(paguRaw) || !Number.isFinite(paguNum) || paguNum < 0)) {
-      rowErrors.push({
-        rowNo: row.rowNo,
-        column: "pagu_anggaran",
-        value: row.values.pagu_anggaran ?? row.values.pagu ?? "",
-        message: "Kolom Pagu Anggaran harus berupa angka numerik >= 0.",
-      });
-      continue;
-    }
-    const adhocRaw = (row.values.adhoc ?? row.values.anggaran_adhoc ?? "").replace(/[.,\s]/g, "").trim();
-    const adhocNum = adhocRaw ? Number(adhocRaw) : 0;
-    if (adhocRaw && (!/^\d+$/.test(adhocRaw) || !Number.isFinite(adhocNum) || adhocNum < 0)) {
-      rowErrors.push({
-        rowNo: row.rowNo,
-        column: "adhoc",
-        value: row.values.adhoc ?? row.values.anggaran_adhoc ?? "",
-        message: "Kolom Ad-hoc harus berupa angka numerik >= 0.",
-      });
-      continue;
-    }
-    if (adhocNum > 0 && (subUnitName || subSubUnitName)) {
-      rowErrors.push({
-        rowNo: row.rowNo,
-        column: "adhoc",
-        value: String(adhocNum),
-        message: "Anggaran Ad-hoc hanya boleh diisi pada baris level Unit (kolom sub_unit & sub_sub_unit kosong).",
-      });
-      continue;
-    }
-    if (adhocNum > 0 && adhocNum > paguNum) {
-      rowErrors.push({
-        rowNo: row.rowNo,
-        column: "adhoc",
-        value: String(adhocNum),
-        message: `HARD BLOCK: Nominal Ad-hoc (${formatIDR(adhocNum)}) melebihi Pagu Anggaran Unit (${formatIDR(paguNum)}).`,
-      });
-      continue;
-    }
+    const paguNum = 0;
+    const adhocNum = 0;
 
     if (!unitName) {
       rowErrors.push({

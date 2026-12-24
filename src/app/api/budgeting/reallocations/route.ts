@@ -2,8 +2,9 @@ import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
-  computeCostCenterAvailablePagu,
+  computeCostCenterAdhocRemaining,
   computeRemainingBudget,
+  isAdhocAllocation,
   isCostCenterUsableForBudget,
   isEligibleReallocationSource,
 } from "@/lib/domain/budgeting-rules";
@@ -31,6 +32,7 @@ const createReallocationSchema = z.object({
   fiscalYear: z.coerce.number().int().min(2020).max(2100),
   sources: z.array(sourceSchema).min(1, "Minimal 1 Cost Center sumber wajib dipilih.").max(50),
   targetCostCenterId: z.string().min(1, "Cost Center tujuan wajib dipilih."),
+  targetAllocationId: z.string().trim().optional().nullable(),
   targetBudgetType: z.enum(["CAPEX", "OPEX"]).optional().default("OPEX"),
   targetBudgetName: z.string().trim().max(160).optional().default(""),
   targetQuarter: z.enum(["Q1", "Q2", "Q3", "Q4"]).optional().default("Q1"),
@@ -108,63 +110,56 @@ export async function POST(request: Request) {
             },
           };
         }
-        if (srcCc.id === targetCc.id) {
-          return {
-            status: 400 as const,
-            body: {
-              ok: false,
-              error: `Sumber #${i + 1} (${srcCc.code}): Cost Center sumber tidak boleh sama dengan Cost Center tujuan.`,
-            },
-          };
-        }
         if (!isEligibleReallocationSource(srcCc, targetCc)) {
-          const ruleHint =
-            targetCc.levelType === "UNIT"
-              ? "Untuk tujuan Unit, sumber hanya boleh dari Unit lain (setingkat) atau Sub-unit di bawah Unit tersebut."
-              : targetCc.levelType === "SUB_UNIT"
-                ? "Untuk tujuan Sub-unit, sumber hanya boleh dari Sub-unit lain dalam 1 Unit, Unit induknya (1 tingkat di atas), atau Sub sub-unit di bawahnya (1 tingkat di bawah)."
-                : "Untuk tujuan Sub sub-unit, sumber hanya boleh dari Sub sub-unit lain dalam 1 lingkup atau Sub-unit induknya (1 tingkat di atas).";
           return {
             status: 400 as const,
             body: {
               ok: false,
-              error: `Sumber #${i + 1} (${srcCc.code} — ${srcCc.name}): Tidak memenuhi aturan lingkup realokasi. ${ruleHint}`,
+              error: `Sumber #${i + 1} (${srcCc.code} — ${srcCc.name}): Tidak berada dalam satu lingkup Unit dengan Cost Center tujuan (${targetCc.unitName}).`,
             },
           };
         }
 
-        const totalCcRemaining = computeCostCenterAvailablePagu({
-          costCenter: srcCc,
-          allocations: data.budgetAllocations,
-          fiscalYear: input.fiscalYear,
-        });
-        if (totalCcRemaining <= 0) {
+        const adhocAllocs = data.budgetAllocations
+          .filter(
+            (a) =>
+              a.costCenterId === srcCc.id &&
+              a.fiscalYear === input.fiscalYear &&
+              isAdhocAllocation(a),
+          )
+          .sort((a, b) => computeRemainingBudget(b) - computeRemainingBudget(a));
+        const totalAdhocRemaining = adhocAllocs.reduce(
+          (sum, a) => sum + Math.max(0, computeRemainingBudget(a)),
+          0,
+        );
+        if (totalAdhocRemaining <= 0 || adhocAllocs.length === 0) {
           return {
             status: 400 as const,
             body: {
               ok: false,
-              error: `Sumber #${i + 1} (${srcCc.code} — ${srcCc.name}): Tidak memiliki Sisa Pagu Tersedia pada tahun ${input.fiscalYear} (seluruh pagu sudah terpakai untuk pos anggaran).`,
+              error: `Sumber #${i + 1} (${srcCc.code} — ${srcCc.name}): Tidak memiliki Sisa Ad-hoc pada tahun ${input.fiscalYear}.`,
             },
           };
         }
-        if (s.amount > totalCcRemaining) {
+        if (s.amount > totalAdhocRemaining) {
           return {
             status: 400 as const,
             body: {
               ok: false,
-              error: `Sumber #${i + 1} (${srcCc.code} — ${srcCc.name}): Nominal pemotongan (${formatIDR(s.amount)}) melebihi Sisa Pagu Tersedia Cost Center (${formatIDR(totalCcRemaining)}). Dana yang sudah dialokasikan ke CapEx/OpEx tidak dapat dipindahkan.`,
+              error: `Sumber #${i + 1} (${srcCc.code} — ${srcCc.name}): Nominal pemotongan (${formatIDR(s.amount)}) melebihi Sisa Ad-hoc tersedia (${formatIDR(totalAdhocRemaining)}).`,
             },
           };
         }
 
-        // Pemotongan realokasi pagu diambil murni dari Sisa Pagu yang belum dipakai pos CapEx/OpEx
+        const primaryAdhoc = adhocAllocs[0];
         resolvedSources.push({
-          sourceAllocationId: "PAGU_UNALLOCATED",
+          sourceAllocationId: primaryAdhoc.id,
           sourceCostCenterId: srcCc.id,
           sourceCostCenterCode: srcCc.code,
           sourceCostCenterName: srcCc.name,
-          sourceBudgetName: "Sisa Pagu Cost Center",
-          sourceBudgetType: input.targetBudgetType,
+          sourceBudgetName:
+            srcCc.id === targetCc.id ? "Ad-hoc Sendiri (Prioritas)" : "Ad-hoc 1 Lingkup",
+          sourceBudgetType: "ADHOC",
           amount: s.amount,
         });
         continue;
@@ -219,9 +214,66 @@ export async function POST(request: Request) {
       });
     }
 
+    // Validasi Prioritas #1: Wajib menghabiskan Sisa Ad-hoc milik diri sendiri dulu sebelum ambil Ad-hoc 1 lingkup
+    const ownAdhocRemaining = computeCostCenterAdhocRemaining(
+      data.budgetAllocations,
+      targetCc.id,
+      input.fiscalYear,
+    );
+    const ownAdhocTaken = resolvedSources
+      .filter((x) => x.sourceCostCenterId === targetCc.id)
+      .reduce((sum, x) => sum + x.amount, 0);
+    const usesOtherCcAdhoc = resolvedSources.some((x) => x.sourceCostCenterId !== targetCc.id);
+
+    if (usesOtherCcAdhoc && ownAdhocRemaining > 0 && ownAdhocTaken < ownAdhocRemaining) {
+      return {
+        status: 400 as const,
+        body: {
+          ok: false,
+          error: `Prioritas Ad-hoc Sendiri: ${targetCc.code} (${targetCc.ownName}) masih memiliki Sisa Ad-hoc sendiri sebesar ${formatIDR(ownAdhocRemaining)}. Wajib mengambil habis Ad-hoc sendiri terlebih dahulu sebelum mengambil dari Ad-hoc Cost Center lain dalam satu lingkup.`,
+        },
+      };
+    }
+
+    // Validasi Pos Anggaran tujuan (opsional; wajib dipilih jika sumber mencakup Ad-hoc diri sendiri)
+    let resolvedTargetAllocId: string | null = null;
+    let resolvedTargetBudgetType: "CAPEX" | "OPEX" = input.targetBudgetType;
+    let resolvedTargetBudgetName =
+      input.targetBudgetName.trim() || `Realokasi Ad-hoc — ${targetCc.ownName}`;
+    let resolvedTargetQuarter: "Q1" | "Q2" | "Q3" | "Q4" = input.targetQuarter;
+
+    if (input.targetAllocationId) {
+      const tAlloc = data.budgetAllocations.find(
+        (a) =>
+          a.id === input.targetAllocationId &&
+          a.costCenterId === targetCc.id &&
+          a.fiscalYear === input.fiscalYear &&
+          !isAdhocAllocation(a),
+      );
+      if (!tAlloc) {
+        return {
+          status: 400 as const,
+          body: {
+            ok: false,
+            error: "Pos Anggaran tujuan tidak ditemukan pada Cost Center dan Tahun Fiskal tersebut.",
+          },
+        };
+      }
+      resolvedTargetAllocId = tAlloc.id;
+      resolvedTargetBudgetType = tAlloc.budgetType === "CAPEX" ? "CAPEX" : "OPEX";
+      resolvedTargetBudgetName = tAlloc.budgetName;
+      resolvedTargetQuarter = tAlloc.implementationQuarter ?? "Q1";
+    } else if (ownAdhocTaken > 0) {
+      return {
+        status: 400 as const,
+        body: {
+          ok: false,
+          error: "Jika mengambil dari Ad-hoc diri sendiri, silakan pilih Pos Anggaran (CapEx/OpEx) tujuan yang ingin ditambah dananya.",
+        },
+      };
+    }
+
     const totalAmount = resolvedSources.reduce((sum, s) => sum + s.amount, 0);
-    const resolvedTargetBudgetName =
-      input.targetBudgetName.trim() || `Realokasi Pagu — ${targetCc.ownName}`;
     const reallocationCode = `REAL-${input.fiscalYear}-${String(
       (data.budgetReallocations?.length ?? 0) + 1,
     ).padStart(4, "0")}`;
@@ -234,9 +286,10 @@ export async function POST(request: Request) {
       targetCostCenterId: targetCc.id,
       targetCostCenterCode: targetCc.code,
       targetCostCenterName: targetCc.name,
-      targetBudgetType: input.targetBudgetType,
+      targetAllocationId: resolvedTargetAllocId,
+      targetBudgetType: resolvedTargetBudgetType,
       targetBudgetName: resolvedTargetBudgetName,
-      targetQuarter: input.targetQuarter,
+      targetQuarter: resolvedTargetQuarter,
       totalAmount,
       notes: input.notes,
       status: "PENDING_APPROVAL",

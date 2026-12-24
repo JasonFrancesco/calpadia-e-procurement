@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   computeRemainingBudget,
   evaluateBudgetUsageWithAdhoc,
+  getScopedAdhocAllocationsByPriority,
   hasPendingDeactivationForCostCenter,
   isAdhocBudgetName,
   normalizeKeySegment,
@@ -104,24 +105,17 @@ export async function POST(request: Request) {
         a.budgetType === input.budgetType,
     );
 
-    const unitAdhocAllocs = rootUnitCc
-      ? data.budgetAllocations.filter(
-          (a) =>
-            a.costCenterId === rootUnitCc.id &&
-            a.fiscalYear === resolvedYear &&
-            a.budgetType === "ADHOC",
-        )
-      : [];
-
+    // Prioritas Ad-hoc: 1) Ad-hoc milik CC sendiri dulu -> 2) Induk Sub-unit -> 3) Induk Unit (1 lingkup)
+    const scopedAdhoc = getScopedAdhocAllocationsByPriority({
+      costCenters: data.costCenters,
+      budgetAllocations: data.budgetAllocations,
+      targetCc: cc,
+      fiscalYear: resolvedYear,
+    });
     const regularAllocs = ccAllocs.filter((a) => !isAdhocBudgetName(a.budgetName));
-    const adhocAllocs = [
-      ...unitAdhocAllocs,
-      ...ccAllocs.filter((a) => isAdhocBudgetName(a.budgetName)),
-    ];
-    const adhocAlloc = adhocAllocs.sort(
-      (a, b) => computeRemainingBudget(b) - computeRemainingBudget(a),
-    )[0];
-    const adhocRemaining = adhocAlloc ? Math.max(0, computeRemainingBudget(adhocAlloc)) : 0;
+    const orderedAdhocAllocs = scopedAdhoc.allOrdered;
+    const adhocAlloc = orderedAdhocAllocs.find((a) => computeRemainingBudget(a) > 0) ?? orderedAdhocAllocs[0];
+    const adhocRemaining = scopedAdhoc.totalRemaining;
 
     // Ad-hoc hanya pelengkap: tidak boleh dipilih langsung sebagai sumber pengajuan.
     if (input.budgetAllocationId === "ADHOC_ONLY") {
@@ -214,26 +208,41 @@ export async function POST(request: Request) {
       });
     }
 
-    if (adhocAlloc && evaluation.adhocHoldAmount > 0) {
-      adhocAlloc.heldAmount += evaluation.adhocHoldAmount;
-      adhocAlloc.updatedAt = now;
-      const adhocBalanceAfter = computeRemainingBudget(adhocAlloc);
-      if (isAdhocOnly || evaluation.regularHoldAmount === 0) {
-        primaryBalanceAfter = adhocBalanceAfter;
+    let primaryAdhocIdUsed: string | null = null;
+    if (evaluation.adhocHoldAmount > 0) {
+      let remainingAdhocToHold = evaluation.adhocHoldAmount;
+      for (const candidateAdhoc of orderedAdhocAllocs) {
+        if (remainingAdhocToHold <= 0) break;
+        const avail = Math.max(0, computeRemainingBudget(candidateAdhoc));
+        if (avail <= 0) continue;
+        const take = Math.min(avail, remainingAdhocToHold);
+        candidateAdhoc.heldAmount += take;
+        candidateAdhoc.updatedAt = now;
+        if (!primaryAdhocIdUsed) primaryAdhocIdUsed = candidateAdhoc.id;
+        const adhocBalanceAfter = computeRemainingBudget(candidateAdhoc);
+        if (isAdhocOnly || evaluation.regularHoldAmount === 0) {
+          primaryBalanceAfter = adhocBalanceAfter;
+        }
+        const sourceOwnerCc = data.costCenters.find((c) => c.id === candidateAdhoc.costCenterId);
+        const adhocScopeLabel =
+          candidateAdhoc.costCenterId === cc.id
+            ? "Ad-hoc Sendiri"
+            : `Ad-hoc 1 Lingkup (${sourceOwnerCc?.code ?? "-"})`;
+        data.budgetLedgerHistories.unshift({
+          id: crypto.randomUUID(),
+          budgetAllocationId: candidateAdhoc.id,
+          budgetPlanId: planId,
+          costCenterCode: sourceOwnerCc?.code ?? cc.code,
+          budgetType: "ADHOC",
+          movementType: "HOLD",
+          amountDelta: -take,
+          balanceAfter: adhocBalanceAfter,
+          notes: `Budget Hold ${adhocScopeLabel} [${planCode} · Approval di PR]: ${input.title}`,
+          actorUsername: session.username,
+          createdAt: now,
+        });
+        remainingAdhocToHold -= take;
       }
-      data.budgetLedgerHistories.unshift({
-        id: crypto.randomUUID(),
-        budgetAllocationId: adhocAlloc.id,
-        budgetPlanId: planId,
-        costCenterCode: cc.code,
-        budgetType: input.budgetType,
-        movementType: "HOLD",
-        amountDelta: -evaluation.adhocHoldAmount,
-        balanceAfter: adhocBalanceAfter,
-        notes: `Budget Hold Ad-hoc [${planCode} · Approval di PR]: ${input.title}`,
-        actorUsername: session.username,
-        createdAt: now,
-      });
     }
 
     const plan = {
@@ -246,7 +255,7 @@ export async function POST(request: Request) {
       title: input.title,
       estimatedAmount: input.estimatedAmount,
       regularHoldAmount: evaluation.regularHoldAmount,
-      adhocAllocationId: evaluation.adhocHoldAmount > 0 ? adhocAlloc!.id : null,
+      adhocAllocationId: evaluation.adhocHoldAmount > 0 ? (primaryAdhocIdUsed ?? adhocAlloc?.id ?? null) : null,
       adhocHoldAmount: evaluation.adhocHoldAmount,
       usesAdhoc: evaluation.usesAdhoc,
       adhocApprovalStage: evaluation.requiresPrAdhocApproval ? ("PR" as const) : null,

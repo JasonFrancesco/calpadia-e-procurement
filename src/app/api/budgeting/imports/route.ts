@@ -93,9 +93,12 @@ export async function POST(request: Request) {
     const itemName = (row.values.nama_anggaran ?? row.values.anggaran ?? "").trim();
     const quarterRaw = (row.values.kuartal_implementasi ?? "").trim().toUpperCase();
     const nominalRaw = (row.values.nominal ?? "").replace(/[.,\s]/g, "").trim();
+    const adhocRaw = (row.values.ad_hoc ?? row.values.adhoc ?? row.values.anggaran_adhoc ?? "")
+      .replace(/[.,\s]/g, "")
+      .trim();
 
     // Lewati baris template pre-generated yang belum diisi anggarannya oleh Tim Finance
-    if (!tipeRaw && !itemName && !quarterRaw && !nominalRaw) {
+    if (!tipeRaw && !itemName && !quarterRaw && !nominalRaw && !adhocRaw) {
       continue;
     }
 
@@ -163,6 +166,17 @@ export async function POST(request: Request) {
       });
     }
 
+    const adhocValid = !adhocRaw || (/^\d+$/.test(adhocRaw) && Number.isFinite(Number(adhocRaw)) && Number(adhocRaw) >= 0);
+    const adhocNum = adhocRaw && adhocValid ? Number(adhocRaw) : 0;
+    if (!adhocValid) {
+      rowErrors.push({
+        rowNo: row.rowNo,
+        column: "Ad-hoc",
+        value: row.values.ad_hoc ?? row.values.adhoc ?? "",
+        message: "Ad-hoc wajib berupa angka numerik >= 0 (atau kosongkan jika 0).",
+      });
+    }
+
     if (
       cc &&
       (tipeRaw === "CAPEX" || tipeRaw === "OPEX") &&
@@ -170,7 +184,8 @@ export async function POST(request: Request) {
       VALID_QUARTERS.has(quarterRaw) &&
       isDigitsOnly &&
       Number.isFinite(nominalNum) &&
-      nominalNum > 0
+      nominalNum > 0 &&
+      adhocValid
     ) {
       items.push({
         costCenterId: cc.id,
@@ -182,6 +197,7 @@ export async function POST(request: Request) {
         itemName,
         annualBudget: nominalNum,
         allocatedBudget: nominalNum,
+        adhocAmount: adhocNum,
       });
     }
   }
@@ -207,33 +223,8 @@ export async function POST(request: Request) {
     );
   }
 
-  // Validasi HARD BLOCK terhadap Pagu Anggaran per Cost Center
-  const paguViolations = validateBudgetItemsAgainstPagu({
-    fiscalYear,
-    costCenters: snapshot.costCenters,
-    existingAllocations: snapshot.budgetAllocations,
-    incomingItems: items,
-  });
-  if (paguViolations.length > 0) {
-    const paguRowErrors: ImportRowError[] = paguViolations.map((v, idx) => ({
-      rowNo: idx + 1,
-      column: "Nominal (Pagu CC)",
-      value: `${v.costCenterCode} (${formatIDR(v.projectedTotal)})`,
-      message: `HARD BLOCK: Total anggaran ${v.costCenterCode} (${formatIDR(v.projectedTotal)}) melebihi Pagu Anggaran Cost Center (${formatIDR(v.paguAmount)}) sebesar ${formatIDR(v.excessAmount)}.`,
-    }));
-    return NextResponse.json(
-      {
-        ok: false,
-        code: "PAGU_EXCEEDED",
-        error: `HARD BLOCK: ${paguViolations.length} Cost Center melebihi batas Pagu Anggaran Cost Center. File tidak dapat diproses.`,
-        rowErrors: paguRowErrors,
-      },
-      { status: 400 },
-    );
-  }
-
-  const totalAnnualAmount = items.reduce((s, i) => s + i.annualBudget, 0);
-  const totalAllocatedAmount = items.reduce((s, i) => s + i.allocatedBudget, 0);
+  const totalAnnualAmount = items.reduce((s, i) => s + i.annualBudget + (i.adhocAmount ?? 0), 0);
+  const totalAllocatedAmount = items.reduce((s, i) => s + i.allocatedBudget + (i.adhocAmount ?? 0), 0);
 
   if (mode === "preview") {
     return NextResponse.json({

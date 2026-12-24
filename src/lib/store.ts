@@ -283,6 +283,7 @@ export interface BudgetImportItemRecord {
   itemName?: string;
   annualBudget: number;
   allocatedBudget: number;
+  adhocAmount?: number;
 }
 
 export interface BudgetImportBatchRecord {
@@ -366,6 +367,7 @@ export interface BudgetReallocationRecord {
   targetCostCenterId: string;
   targetCostCenterCode: string;
   targetCostCenterName: string;
+  targetAllocationId?: string | null;
   targetBudgetType: "CAPEX" | "OPEX";
   targetBudgetName: string;
   targetQuarter: "Q1" | "Q2" | "Q3" | "Q4";

@@ -3,7 +3,6 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
   isCostCenterUsableForBudget,
-  validateBudgetItemsAgainstPagu,
 } from "@/lib/domain/budgeting-rules";
 import { formatIDR } from "@/lib/format";
 import { getCurrentSession, hasAnyRole } from "@/lib/session";
@@ -20,6 +19,7 @@ const manualRowSchema = z.object({
   budgetName: z.string().trim().min(2, "Nama Anggaran minimal 2 karakter.").max(160),
   implementationQuarter: z.enum(["Q1", "Q2", "Q3", "Q4"]),
   amount: z.coerce.number().positive("Nominal anggaran wajib lebih dari 0."),
+  adhocAmount: z.coerce.number().min(0, "Nominal Ad-hoc minimal 0.").optional().default(0),
 });
 
 const manualBudgetSchema = z.object({
@@ -82,29 +82,14 @@ export async function POST(request: Request) {
         itemName: row.budgetName,
         annualBudget: row.amount,
         allocatedBudget: row.amount,
+        adhocAmount: row.adhocAmount ?? 0,
       });
     }
 
-    // Validasi HARD BLOCK terhadap Pagu Anggaran per Cost Center
-    const paguViolations = validateBudgetItemsAgainstPagu({
-      fiscalYear,
-      costCenters: data.costCenters,
-      existingAllocations: data.budgetAllocations,
-      incomingItems: resolvedItems,
-    });
-    if (paguViolations.length > 0) {
-      const first = paguViolations[0];
-      return {
-        status: 400 as const,
-        body: {
-          ok: false,
-          code: "PAGU_EXCEEDED",
-          error: `HARD BLOCK: Total anggaran untuk ${first.costCenterCode} (${first.costCenterName}) menjadi ${formatIDR(first.projectedTotal)}, melebihi Pagu Anggaran Cost Center (${formatIDR(first.paguAmount)}) sebesar ${formatIDR(first.excessAmount)}. Pengajuan diblokir.`,
-        },
-      };
-    }
-
-    const totalAllocatedAmount = resolvedItems.reduce((s, i) => s + i.allocatedBudget, 0);
+    const totalAllocatedAmount = resolvedItems.reduce(
+      (s, i) => s + i.allocatedBudget + (i.adhocAmount ?? 0),
+      0,
+    );
     const record = {
       id: crypto.randomUUID(),
       fiscalYear,

@@ -182,46 +182,6 @@ export async function POST(
             cc.approvalStatus = "ACTIVE";
             cc.isActive = true;
             cc.updatedAt = now;
-
-            // Jika Unit menyertakan Anggaran Ad-hoc opsional, langsung aktifkan kantong Ad-hoc Unit
-            if (cc.levelType === "UNIT" && (cc.adhocAmount ?? 0) > 0) {
-              const adhocAmt = cc.adhocAmount!;
-              const existingAdhoc = data.budgetAllocations.find(
-                (a) =>
-                  a.costCenterId === cc.id &&
-                  a.fiscalYear === currentFiscalYear &&
-                  a.budgetType === "ADHOC",
-              );
-              if (!existingAdhoc) {
-                const adhocAlloc = {
-                  id: crypto.randomUUID(),
-                  costCenterId: cc.id,
-                  fiscalYear: currentFiscalYear,
-                  budgetName: "",
-                  budgetType: "ADHOC" as const,
-                  implementationQuarter: null,
-                  annualAmount: adhocAmt,
-                  allocatedAmount: adhocAmt,
-                  realizedAmount: 0,
-                  heldAmount: 0,
-                  updatedAt: now,
-                };
-                data.budgetAllocations.push(adhocAlloc);
-                data.budgetLedgerHistories.unshift({
-                  id: crypto.randomUUID(),
-                  budgetAllocationId: adhocAlloc.id,
-                  budgetPlanId: null,
-                  costCenterCode: cc.code,
-                  budgetType: "ADHOC",
-                  movementType: "ALLOCATE",
-                  amountDelta: adhocAmt,
-                  balanceAfter: adhocAmt,
-                  notes: `Aktivasi Anggaran Ad-hoc Unit [${currentFiscalYear}] dari batch ${batch.batchCode}`,
-                  actorUsername: session.username,
-                  createdAt: now,
-                });
-              }
-            }
           }
         }
 
@@ -462,47 +422,8 @@ export async function POST(
           );
         };
 
-        // Re-validasi HARD BLOCK terhadap Pagu Cost Center untuk pos reguler (non-Adhoc)
-        const nonAdhocItems = batch.items.filter((it) => it.budgetType !== "ADHOC");
-        if (nonAdhocItems.length > 0) {
-          const paguViolations = validateBudgetItemsAgainstPagu({
-            fiscalYear: batch.fiscalYear,
-            costCenters: data.costCenters,
-            existingAllocations: data.budgetAllocations,
-            incomingItems: nonAdhocItems,
-          });
-          if (paguViolations.length > 0) {
-            const first = paguViolations[0];
-            return {
-              status: 400 as const,
-              body: {
-                ok: false,
-                error: `HARD BLOCK Approve: Total anggaran ${first.costCenterCode} (${formatIDR(first.projectedTotal)}) melebihi Pagu Anggaran Cost Center (${formatIDR(first.paguAmount)}).`,
-              },
-            };
-          }
-        }
-
         for (const item of batch.items) {
           if (item.budgetType === "ADHOC") {
-            const unitCcRec = data.costCenters.find((c) => c.id === item.costCenterId);
-            const unitRegRem = unitCcRec
-              ? computeCostCenterAvailablePagu({
-                  costCenter: unitCcRec,
-                  allocations: data.budgetAllocations,
-                  fiscalYear: batch.fiscalYear,
-                  excludeAdhoc: true,
-                })
-              : 0;
-            if (item.allocatedBudget > unitRegRem) {
-              return {
-                status: 400 as const,
-                body: {
-                  ok: false,
-                  error: `Gagal Approve Ad-hoc: Sisa Pagu Sendiri Unit ${item.costCenterCode} sekarang hanya ${formatIDR(unitRegRem)}, kurang dari nominal Ad-hoc ${formatIDR(item.allocatedBudget)}.`,
-                },
-              };
-            }
             continue;
           }
           const existingAlloc = data.budgetAllocations.find((a) => matchAlloc(a, item));
@@ -595,11 +516,56 @@ export async function POST(
             amountDelta: item.allocatedBudget,
             balanceAfter: remaining,
             notes: isAdhocItem
-              ? `Aktivasi Anggaran Ad-hoc Unit [${batch.fiscalYear}] (Total Pagu Unit tetap, dapat dipakai anak-anaknya)`
+              ? `Aktivasi Anggaran Ad-hoc [${batch.fiscalYear}]`
               : `Aktivasi Anggaran [${bName} · ${bQuarter} ${batch.fiscalYear}] (${batch.fileName})`,
             actorUsername: session.username,
             createdAt: now,
           });
+
+          // Jika baris menyertakan dana Ad-hoc (> 0), aktifkan/tambahkan ke kantong Ad-hoc milik Cost Center tersebut (Unit / Sub-unit / Sub sub-unit)
+          const rowAdhocAmt = Math.max(0, Number(item.adhocAmount ?? 0));
+          if (!isAdhocItem && rowAdhocAmt > 0) {
+            let adhocAlloc = data.budgetAllocations.find(
+              (a) =>
+                a.costCenterId === item.costCenterId &&
+                a.fiscalYear === batch.fiscalYear &&
+                a.budgetType === "ADHOC",
+            );
+            if (adhocAlloc) {
+              adhocAlloc.annualAmount += rowAdhocAmt;
+              adhocAlloc.allocatedAmount += rowAdhocAmt;
+              adhocAlloc.updatedAt = now;
+            } else {
+              adhocAlloc = {
+                id: crypto.randomUUID(),
+                costCenterId: item.costCenterId,
+                fiscalYear: batch.fiscalYear,
+                budgetName: "",
+                budgetType: "ADHOC",
+                implementationQuarter: null,
+                annualAmount: rowAdhocAmt,
+                allocatedAmount: rowAdhocAmt,
+                realizedAmount: 0,
+                heldAmount: 0,
+                updatedAt: now,
+              };
+              data.budgetAllocations.push(adhocAlloc);
+            }
+            const adhocRem = computeRemainingBudget(adhocAlloc);
+            data.budgetLedgerHistories.unshift({
+              id: crypto.randomUUID(),
+              budgetAllocationId: adhocAlloc.id,
+              budgetPlanId: null,
+              costCenterCode: item.costCenterCode,
+              budgetType: "ADHOC",
+              movementType: "ALLOCATE",
+              amountDelta: rowAdhocAmt,
+              balanceAfter: adhocRem,
+              notes: `Aktivasi Dana Ad-hoc ${item.costCenterCode} [${batch.fiscalYear}] (${batch.fileName})`,
+              actorUsername: session.username,
+              createdAt: now,
+            });
+          }
         }
 
         batch.status = "APPROVED";
@@ -803,22 +769,22 @@ export async function POST(
         }
 
         if (allocatedTransferAmount > 0) {
-          const targetNorm = realloc.targetBudgetName.trim().toLowerCase();
-          let targetAlloc = data.budgetAllocations.find(
-            (a) =>
-              a.costCenterId === realloc.targetCostCenterId &&
-              a.fiscalYear === realloc.fiscalYear &&
-              a.budgetType === realloc.targetBudgetType &&
-              a.budgetName.trim().toLowerCase() === targetNorm,
-          );
+          let targetAlloc = realloc.targetAllocationId
+            ? data.budgetAllocations.find((a) => a.id === realloc.targetAllocationId)
+            : data.budgetAllocations.find(
+                (a) =>
+                  a.costCenterId === realloc.targetCostCenterId &&
+                  a.fiscalYear === realloc.fiscalYear &&
+                  a.budgetType === "ADHOC",
+              );
           if (!targetAlloc) {
             targetAlloc = {
               id: crypto.randomUUID(),
               costCenterId: realloc.targetCostCenterId,
               fiscalYear: realloc.fiscalYear,
-              budgetName: realloc.targetBudgetName,
-              budgetType: realloc.targetBudgetType,
-              implementationQuarter: realloc.targetQuarter,
+              budgetName: realloc.targetAllocationId ? realloc.targetBudgetName : "",
+              budgetType: realloc.targetAllocationId ? realloc.targetBudgetType : "ADHOC",
+              implementationQuarter: realloc.targetAllocationId ? realloc.targetQuarter : null,
               annualAmount: allocatedTransferAmount,
               allocatedAmount: allocatedTransferAmount,
               realizedAmount: 0,
@@ -838,11 +804,11 @@ export async function POST(
             budgetAllocationId: targetAlloc.id,
             budgetPlanId: null,
             costCenterCode: realloc.targetCostCenterCode,
-            budgetType: realloc.targetBudgetType,
+            budgetType: targetAlloc.budgetType,
             movementType: "REALLOCATE_IN",
             amountDelta: allocatedTransferAmount,
             balanceAfter: targetBalanceAfter,
-            notes: `Realokasi Masuk [${realloc.reallocationCode}] dari ${realloc.sources.length} sumber (Total Perusahaan tetap)`,
+            notes: `Realokasi Masuk [${realloc.reallocationCode}] dari ${realloc.sources.length} sumber Ad-hoc (Total Perusahaan tetap)`,
             actorUsername: session.username,
             createdAt: now,
           });

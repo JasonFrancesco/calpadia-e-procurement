@@ -15,18 +15,16 @@ export async function generateCostCenterTemplateBuffer(): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet("Cost_Centers");
 
-  // Template sesuai alur Repo Budgeting Bagian A: tanpa kolom kode & nama (kode otomatis oleh sistem)
+  // Template sesuai alur Repo Budgeting Bagian A: hanya unit, sub_unit, sub_sub_unit (kode otomatis oleh sistem)
   ws.columns = [
     { header: "unit", key: "unit", width: 26 },
     { header: "sub_unit", key: "sub_unit", width: 26 },
     { header: "sub_sub_unit", key: "sub_sub_unit", width: 28 },
-    { header: "pagu_anggaran", key: "pagu_anggaran", width: 22 },
-    { header: "adhoc", key: "adhoc", width: 22 },
   ];
 
-  ws.addRow({ unit: "IT", sub_unit: "", sub_sub_unit: "", pagu_anggaran: 1000000000, adhoc: 200000000 });
-  ws.addRow({ unit: "IT", sub_unit: "Infra", sub_sub_unit: "", pagu_anggaran: 500000000, adhoc: "" });
-  ws.addRow({ unit: "IT", sub_unit: "Infra", sub_sub_unit: "Network", pagu_anggaran: 250000000, adhoc: "" });
+  ws.addRow({ unit: "IT", sub_unit: "", sub_sub_unit: "" });
+  ws.addRow({ unit: "IT", sub_unit: "Infra", sub_sub_unit: "" });
+  ws.addRow({ unit: "IT", sub_unit: "Infra", sub_sub_unit: "Network" });
 
   ws.getRow(1).font = { bold: true };
   const arrBuf = await wb.xlsx.writeBuffer();
@@ -48,9 +46,9 @@ function escapeCsvCell(value: string): string {
 export function generateBudgetTemplateCsv(
   activeCostCenters: BudgetTemplateCostCenterRow[] = [],
 ): string {
-  const header = "Kode CC,Nama Unit,Tipe Anggaran,Nama Anggaran,Kuartal Implementasi,Nominal";
+  const header = "Kode CC,Nama Unit,Tipe Anggaran,Nama Anggaran,Kuartal Implementasi,Nominal,Ad-hoc";
   const rows = activeCostCenters.map(
-    (cc) => `${escapeCsvCell(cc.code)},${escapeCsvCell(cc.name)},,,,`,
+    (cc) => `${escapeCsvCell(cc.code)},${escapeCsvCell(cc.name)},,,,,`,
   );
   return [header, ...rows].join("\r\n") + "\r\n";
 }
@@ -68,6 +66,7 @@ export async function generateBudgetTemplateBuffer(
     { header: "Nama Anggaran", key: "nama_anggaran", width: 28 },
     { header: "Kuartal Implementasi", key: "kuartal_implementasi", width: 22 },
     { header: "Nominal", key: "nominal", width: 20 },
+    { header: "Ad-hoc", key: "adhoc", width: 20 },
   ];
 
   for (const cc of activeCostCenters) {
@@ -78,6 +77,7 @@ export async function generateBudgetTemplateBuffer(
       nama_anggaran: "",
       kuartal_implementasi: "",
       nominal: "",
+      adhoc: "",
     });
   }
 

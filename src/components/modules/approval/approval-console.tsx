@@ -32,6 +32,7 @@ interface BudgetImportItemRow {
   itemName?: string;
   annualBudget: number;
   allocatedBudget: number;
+  adhocAmount?: number;
 }
 
 interface PrAttachmentSnap {
@@ -729,8 +730,6 @@ export function ApprovalConsole() {
                                   <th className="px-3 py-2">Unit</th>
                                   <th className="px-3 py-2">Sub Unit</th>
                                   <th className="px-3 py-2">Sub-sub Unit</th>
-                                  <th className="px-3 py-2 text-right">Pagu Anggaran</th>
-                                  <th className="px-3 py-2 text-right">Ad-hoc</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-border">
@@ -741,39 +740,9 @@ export function ApprovalConsole() {
                                     <td className="px-3 py-2 text-ink-secondary">{cc.unitName}</td>
                                     <td className="px-3 py-2 text-ink-secondary">{cc.subUnitName ?? "-"}</td>
                                     <td className="px-3 py-2 text-ink-secondary">{cc.subSubUnitName ?? "-"}</td>
-                                    <td className="px-3 py-2 text-right font-mono font-semibold text-ink tabular-nums-strict whitespace-nowrap">
-                                      {formatIDR(cc.paguAmount ?? 0)}
-                                    </td>
-                                    <td className="px-3 py-2 text-right font-mono text-warning tabular-nums-strict whitespace-nowrap">
-                                      {(cc.adhocAmount ?? 0) > 0 ? formatIDR(cc.adhocAmount ?? 0) : "—"}
-                                    </td>
                                   </tr>
                                 ))}
                               </tbody>
-                              <tfoot>
-                                <tr className="border-t border-border bg-subtle/60 font-semibold">
-                                  <td colSpan={5} className="px-3 py-2 text-right text-ink-secondary">
-                                    Total Nominal Pagu Diajukan
-                                  </td>
-                                  <td className="px-3 py-2 text-right font-mono text-brand tabular-nums-strict whitespace-nowrap">
-                                    {formatIDR(
-                                      activeSelected.detail.createdCostCenters.reduce(
-                                        (s, cc) => s + (cc.paguAmount ?? 0),
-                                        0,
-                                      ),
-                                    )}
-                                  </td>
-                                  <td className="px-3 py-2 text-right font-mono text-warning tabular-nums-strict whitespace-nowrap">
-                                    {(() => {
-                                      const totAdhoc = activeSelected.detail.createdCostCenters.reduce(
-                                        (s, cc) => s + (cc.adhocAmount ?? 0),
-                                        0,
-                                      );
-                                      return totAdhoc > 0 ? formatIDR(totAdhoc) : "—";
-                                    })()}
-                                  </td>
-                                </tr>
-                              </tfoot>
                             </table>
                           </div>
                         </div>
@@ -921,6 +890,7 @@ export function ApprovalConsole() {
                             <th className="px-3 py-2">Nama Anggaran</th>
                             <th className="px-3 py-2">Kuartal</th>
                             <th className="px-3 py-2 text-right">Nominal</th>
+                            <th className="px-3 py-2 text-right">Ad-hoc</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-border">
@@ -935,6 +905,9 @@ export function ApprovalConsole() {
                               <td className="px-3 py-2 font-mono text-ink-secondary">{row.implementationQuarter ?? "Q1"}</td>
                               <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict whitespace-nowrap">
                                 {formatIDR(row.allocatedBudget)}
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono text-warning tabular-nums-strict whitespace-nowrap">
+                                {(row.adhocAmount ?? 0) > 0 ? formatIDR(row.adhocAmount ?? 0) : "—"}
                               </td>
                             </tr>
                           ))}

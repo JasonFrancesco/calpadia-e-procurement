@@ -435,62 +435,129 @@ export function computeCostCenterAvailablePagu(params: {
 }
 
 /**
- * Aturan sumber realokasi anggaran:
- * 1. Bukan Cost Center tujuan itu sendiri.
- * 2. Anggaran sendiri wajib ada / memiliki Sisa Tersedia > 0 (divalidasi terpisah terhadap alokasi CC sumber).
- * 3. Aturan level & lingkup:
- *    - Tujuan = UNIT: boleh dari UNIT lain (setingkat, boleh beda lintas) ATAU SUB_UNIT 1 tingkat di bawahnya (1 lingkup).
- *    - Tujuan = SUB_UNIT: boleh dari UNIT 1 tingkat di atasnya (induknya, 1 lingkup) ATAU SUB_SUB_UNIT 1 tingkat di bawahnya (anak langsungnya, 1 lingkup).
- *    - Tujuan = SUB_SUB_UNIT: boleh dari SUB_SUB_UNIT lain yang selevel dalam 1 lingkup (induk SUB_UNIT sama) ATAU SUB_UNIT 1 tingkat di atasnya (induknya, 1 lingkup).
+ * Aturan sumber realokasi pagu berbasis prioritas Ad-hoc:
+ * 1. Prioritas #1: Ad-hoc milik Cost Center tujuan itu sendiri (wajib dihabiskan dulu sebelum ambil dari CC lain).
+ * 2. Prioritas #2: Ad-hoc milik Cost Center lain dalam 1 lingkup Unit yang sama
+ *    (contoh: Network [Sub sub-unit] -> Infra [Sub-unit] maupun IT [Unit], atau saudara 1 lingkup IT).
+ * 3. Untuk tujuan level UNIT, juga boleh mengambil dari UNIT lain (setingkat) jika diperlukan.
  */
 export function isEligibleReallocationSource(
   sourceCc: Pick<CostCenterRecord, "id" | "levelType" | "unitName" | "parentCostCenterId">,
   targetCc: Pick<CostCenterRecord, "id" | "levelType" | "unitName" | "parentCostCenterId">,
 ): boolean {
-  if (sourceCc.id === targetCc.id) return false;
+  if (sourceCc.id === targetCc.id) return true;
 
-  if (targetCc.levelType === "UNIT") {
-    if (sourceCc.levelType === "UNIT") return true;
-    if (sourceCc.levelType === "SUB_UNIT") {
-      return (
-        sourceCc.parentCostCenterId === targetCc.id ||
-        normalizeKeySegment(sourceCc.unitName) === normalizeKeySegment(targetCc.unitName)
-      );
-    }
-    return false;
+  // Semua Cost Center dalam 1 lingkup Unit yang sama (Unit, Sub-unit, Sub sub-unit)
+  if (
+    sourceCc.unitName &&
+    targetCc.unitName &&
+    normalizeKeySegment(sourceCc.unitName) === normalizeKeySegment(targetCc.unitName)
+  ) {
+    return true;
   }
 
-  if (targetCc.levelType === "SUB_UNIT") {
-    if (sourceCc.levelType === "SUB_UNIT") {
-      return (
-        (targetCc.parentCostCenterId !== null &&
-          sourceCc.parentCostCenterId === targetCc.parentCostCenterId) ||
-        normalizeKeySegment(sourceCc.unitName) === normalizeKeySegment(targetCc.unitName)
-      );
-    }
-    if (sourceCc.levelType === "UNIT") {
-      return (
-        sourceCc.id === targetCc.parentCostCenterId ||
-        normalizeKeySegment(sourceCc.unitName) === normalizeKeySegment(targetCc.unitName)
-      );
-    }
-    if (sourceCc.levelType === "SUB_SUB_UNIT") {
-      return sourceCc.parentCostCenterId === targetCc.id;
-    }
-    return false;
+  // Untuk tujuan level UNIT, boleh juga dari UNIT lain (setingkat)
+  if (targetCc.levelType === "UNIT" && sourceCc.levelType === "UNIT") {
+    return true;
   }
 
-  // targetCc.levelType === "SUB_SUB_UNIT"
-  if (sourceCc.levelType === "SUB_SUB_UNIT") {
-    return (
-      targetCc.parentCostCenterId !== null &&
-      sourceCc.parentCostCenterId === targetCc.parentCostCenterId
-    );
-  }
-  if (sourceCc.levelType === "SUB_UNIT") {
-    return sourceCc.id === targetCc.parentCostCenterId;
-  }
   return false;
+}
+
+type AdhocAllocLike = Pick<
+  BudgetAllocationRecord,
+  "id" | "costCenterId" | "fiscalYear" | "budgetName" | "budgetType" | "allocatedAmount" | "realizedAmount" | "heldAmount"
+>;
+
+type ScopedCcLike = Pick<
+  CostCenterRecord,
+  "id" | "levelType" | "unitName" | "parentCostCenterId" | "approvalStatus" | "isActive"
+>;
+
+/**
+ * Menghitung sisa dana Ad-hoc milik sebuah Cost Center pada tahun fiskal tertentu.
+ */
+export function computeCostCenterAdhocRemaining(
+  budgetAllocations: AdhocAllocLike[],
+  costCenterId: string,
+  fiscalYear: number,
+): number {
+  return budgetAllocations
+    .filter(
+      (a) =>
+        a.costCenterId === costCenterId &&
+        a.fiscalYear === fiscalYear &&
+        isAdhocAllocation(a),
+    )
+    .reduce((sum, a) => sum + Math.max(0, computeRemainingBudget(a)), 0);
+}
+
+/**
+ * Mengumpulkan kantong Ad-hoc yang bisa dipakai oleh sebuah Cost Center pada tahun fiskal tertentu,
+ * diurutkan sesuai prioritas:
+ * 1. Ad-hoc milik Cost Center itu sendiri
+ * 2. Ad-hoc milik induk langsung (misal Sub-unit untuk Sub sub-unit)
+ * 3. Ad-hoc milik Unit induk (1 lingkup)
+ */
+export function getScopedAdhocAllocationsByPriority<
+  TAlloc extends AdhocAllocLike,
+  TCc extends ScopedCcLike,
+>(params: {
+  costCenters: TCc[];
+  budgetAllocations: TAlloc[];
+  targetCc: TCc;
+  fiscalYear: number;
+}): {
+  ownAllocs: TAlloc[];
+  scopeAllocs: TAlloc[];
+  allOrdered: TAlloc[];
+  ownRemaining: number;
+  scopeRemaining: number;
+  totalRemaining: number;
+} {
+  const { costCenters, budgetAllocations, targetCc, fiscalYear } = params;
+  const activeAdhoc = budgetAllocations.filter(
+    (a) => a.fiscalYear === fiscalYear && isAdhocAllocation(a),
+  );
+
+  const ownAllocs = activeAdhoc.filter((a) => a.costCenterId === targetCc.id);
+
+  // Kumpulkan kandidat induk dalam 1 lingkup (direct parent -> root unit)
+  const scopeParentIds: string[] = [];
+  if (targetCc.parentCostCenterId && targetCc.parentCostCenterId !== targetCc.id) {
+    scopeParentIds.push(targetCc.parentCostCenterId);
+  }
+  const rootUnit = costCenters.find(
+    (c) =>
+      c.levelType === "UNIT" &&
+      c.approvalStatus === "ACTIVE" &&
+      c.isActive &&
+      normalizeKeySegment(c.unitName) === normalizeKeySegment(targetCc.unitName),
+  );
+  if (rootUnit && rootUnit.id !== targetCc.id && !scopeParentIds.includes(rootUnit.id)) {
+    scopeParentIds.push(rootUnit.id);
+  }
+
+  const scopeAllocs: TAlloc[] = [];
+  for (const pid of scopeParentIds) {
+    for (const a of activeAdhoc) {
+      if (a.costCenterId === pid) {
+        scopeAllocs.push(a);
+      }
+    }
+  }
+
+  const ownRemaining = ownAllocs.reduce((s, a) => s + Math.max(0, computeRemainingBudget(a)), 0);
+  const scopeRemaining = scopeAllocs.reduce((s, a) => s + Math.max(0, computeRemainingBudget(a)), 0);
+
+  return {
+    ownAllocs,
+    scopeAllocs,
+    allOrdered: [...ownAllocs, ...scopeAllocs],
+    ownRemaining,
+    scopeRemaining,
+    totalRemaining: ownRemaining + scopeRemaining,
+  };
 }
 
 export function getCostCenterDisplayStatus(
@@ -592,12 +659,8 @@ export function computeBudgetRollupSummary(params: {
       }
     }
 
-    const ownPagu = Math.max(0, Number(cc.paguAmount ?? 0));
-    const ownAllocated = Math.max(ownPagu, directAllocated);
-    const ownRemaining =
-      ownPagu > 0
-        ? Math.max(0, ownPagu - directAllocated)
-        : Math.max(0, directAllocated - ownRealized - ownHeld);
+    const ownAllocated = directAllocated;
+    const ownRemaining = Math.max(0, directAllocated - ownRealized - ownHeld);
 
     const childRecords = (childrenMap.get(cc.id) ?? [])
       .filter((c) => !visited.has(c.id))
