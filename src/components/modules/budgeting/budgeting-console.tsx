@@ -486,6 +486,7 @@ export function BudgetingConsole() {
   const [reallocNotes, setReallocNotes] = useState("");
   const [reallocError, setReallocError] = useState<string | null>(null);
   const [reallocSubmitting, setReallocSubmitting] = useState(false);
+  const [deletingReallocId, setDeletingReallocId] = useState<string | null>(null);
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
@@ -1177,7 +1178,6 @@ export function BudgetingConsole() {
     }
   };
 
-  const [deletingReallocId, setDeletingReallocId] = useState<string | null>(null);
   const handleDeleteReallocation = async (id: string, code: string) => {
     if (!window.confirm(`Hapus riwayat realokasi pagu ${code}? (Saldo anggaran saat ini tidak berubah)`)) {
       return;
