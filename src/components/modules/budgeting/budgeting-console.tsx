@@ -1578,7 +1578,7 @@ export function BudgetingConsole() {
                   <UploadSimple size={14} weight="bold" aria-hidden="true" />
                   <span>Import Cost Center</span>
                 </button>
-                {activeCostCenterCount > 0 ? (
+                {usableCostCenters.length > 0 ? (
                   <a
                     href="/api/templates/budget?format=xlsx"
                     title="Unduh template Excel Data Anggaran terbaru (Kode Cost Center dropdown & Nama Path auto-fill)"
@@ -1591,7 +1591,7 @@ export function BudgetingConsole() {
                   <button
                     type="button"
                     disabled
-                    title="Aktif setelah minimal 1 Cost Center disetujui oleh Finance Head"
+                    title="Aktif setelah kerangka Cost Center di-upload dan disetujui Finance Head"
                     className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink-muted opacity-50 cursor-not-allowed"
                   >
                     <DownloadSimple size={14} weight="bold" aria-hidden="true" />
@@ -1607,6 +1607,16 @@ export function BudgetingConsole() {
                   <span>Tambah Cost Center</span>
                 </button>
               </>
+            )}
+            {(isFinanceTeam || isFinanceHead || isSuperAdmin) && data.costCenters.length > 0 && (
+              <a
+                href={`/api/budgeting/export?type=cost-centers&year=${rollupYear}`}
+                title="Ekspor data Master Cost Center & Ringkasan Anggaran terbaru ke Excel (.xlsx)"
+                className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
+              >
+                <DownloadSimple size={14} weight="bold" aria-hidden="true" />
+                <span>Export Excel</span>
+              </a>
             )}
           </div>
         )}
@@ -2767,54 +2777,66 @@ export function BudgetingConsole() {
                         Menampilkan data anggaran aktif sesuai format template Excel beserta sisa anggaran real-time. Klik <strong className="text-ink">&quot;Lihat Detail&quot;</strong> untuk rincian alokasi, hold, dan mutasi.
                       </p>
                     </div>
-                    {isFinanceTeam && (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={
-                            yearAllocs.filter(
-                              (a) =>
-                                !isAdhocAllocation(a) &&
-                                a.allocatedAmount - a.realizedAmount - a.heldAmount > 0,
-                            ).length === 0
-                          }
-                          title="Realokasi dana antar pos anggaran CapEx/OpEx dalam 1 lingkup Unit/Divisi (Total Perusahaan tetap)"
-                          onClick={openBudgetReallocModal}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(isFinanceTeam || isFinanceHead || isSuperAdmin) && yearAllocs.length > 0 && (
+                        <a
+                          href={`/api/budgeting/export?type=budgets&year=${impYear}`}
+                          title="Ekspor seluruh Data Anggaran Aktif terbaru ke Excel (.xlsx)"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
                         >
-                          <ArrowsLeftRight size={14} weight="bold" aria-hidden="true" />
-                          <span>Realokasi Anggaran</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={activeCostCenterCount === 0}
-                          title={
-                            activeCostCenterCount > 0
-                              ? "Import Data Anggaran untuk seluruh unit / Cost Center Aktif sekaligus"
-                              : "Minimal harus ada 1 Cost Center berstatus Aktif sebelum import anggaran"
-                          }
-                          onClick={openImportBudgetModal}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-brand bg-brand-subtle px-3 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          <UploadSimple size={14} weight="bold" aria-hidden="true" />
-                          <span>Import Data Anggaran</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={activeCostCenterCount === 0}
-                          title={
-                            activeCostCenterCount > 0
-                              ? "Input Data Anggaran secara manual melalui form"
-                              : "Minimal harus ada 1 Cost Center berstatus Aktif sebelum input anggaran"
-                          }
-                          onClick={openManualBudgetModal}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-brand px-3 text-xs font-semibold text-brand-fg hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          <Plus size={14} weight="bold" aria-hidden="true" />
-                          <span>Input Anggaran Manual</span>
-                        </button>
-                      </div>
-                    )}
+                          <DownloadSimple size={14} weight="bold" aria-hidden="true" />
+                          <span>Export Excel</span>
+                        </a>
+                      )}
+                      {isFinanceTeam && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={
+                              yearAllocs.filter(
+                                (a) =>
+                                  !isAdhocAllocation(a) &&
+                                  a.allocatedAmount - a.realizedAmount - a.heldAmount > 0,
+                              ).length === 0
+                            }
+                            title="Realokasi dana antar pos anggaran CapEx/OpEx dalam 1 lingkup Unit/Divisi (Total Perusahaan tetap)"
+                            onClick={openBudgetReallocModal}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <ArrowsLeftRight size={14} weight="bold" aria-hidden="true" />
+                            <span>Realokasi Anggaran</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={usableCostCenters.length === 0}
+                            title={
+                              usableCostCenters.length > 0
+                                ? "Import Data Anggaran untuk seluruh unit / Cost Center Aktif sekaligus"
+                                : "Aktif setelah kerangka Cost Center di-upload dan disetujui Finance Head"
+                            }
+                            onClick={openImportBudgetModal}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-brand bg-brand-subtle px-3 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <UploadSimple size={14} weight="bold" aria-hidden="true" />
+                            <span>Import Data Anggaran</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={usableCostCenters.length === 0}
+                            title={
+                              usableCostCenters.length > 0
+                                ? "Input Data Anggaran secara manual melalui form"
+                                : "Aktif setelah kerangka Cost Center di-upload dan disetujui Finance Head"
+                            }
+                            onClick={openManualBudgetModal}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-brand px-3 text-xs font-semibold text-brand-fg hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <Plus size={14} weight="bold" aria-hidden="true" />
+                            <span>Input Anggaran Manual</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 text-xs">
                     <label htmlFor="imp-table-year" className="sr-only">
