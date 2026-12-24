@@ -2563,9 +2563,6 @@ export function BudgetingConsole() {
                       <th className="px-4 py-2.5">Tujuan Penerima</th>
                       <th className="px-4 py-2.5 text-right">Nominal Transfer</th>
                       <th className="px-4 py-2.5">Status</th>
-                      {(isFinanceTeam || isSuperAdmin) && (
-                        <th className="px-4 py-2.5 text-right">Aksi</th>
-                      )}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
@@ -2612,19 +2609,6 @@ export function BudgetingConsole() {
                                 : "Menunggu Approval"}
                           </span>
                         </td>
-                        {(isFinanceTeam || isSuperAdmin) && (
-                          <td className="px-4 py-3 text-right whitespace-nowrap">
-                            <button
-                              type="button"
-                              disabled={deletingReallocId === r.id}
-                              onClick={() => void handleDeleteReallocation(r.id, r.reallocationCode)}
-                              className="inline-flex items-center gap-1 rounded-[4px] border border-danger/40 px-2.5 py-1 text-xs font-semibold text-danger hover:bg-danger-bg disabled:opacity-50"
-                            >
-                              <Trash size={13} aria-hidden="true" />
-                              <span>{deletingReallocId === r.id ? "Menghapus..." : "Hapus"}</span>
-                            </button>
-                          </td>
-                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -2978,9 +2962,6 @@ export function BudgetingConsole() {
                       <th className="px-4 py-2.5">Pos Anggaran Tujuan</th>
                       <th className="px-4 py-2.5 text-right">Nominal Transfer</th>
                       <th className="px-4 py-2.5">Status</th>
-                      {(isFinanceTeam || isSuperAdmin) && (
-                        <th className="px-4 py-2.5 text-right">Aksi</th>
-                      )}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
@@ -3027,19 +3008,6 @@ export function BudgetingConsole() {
                                   : "Menunggu Approval"}
                             </span>
                           </td>
-                          {(isFinanceTeam || isSuperAdmin) && (
-                            <td className="px-4 py-3 text-right whitespace-nowrap">
-                              <button
-                                type="button"
-                                disabled={deletingReallocId === r.id}
-                                onClick={() => void handleDeleteReallocation(r.id, r.reallocationCode)}
-                                className="inline-flex items-center gap-1 rounded-[4px] border border-danger/40 px-2.5 py-1 text-xs font-semibold text-danger hover:bg-danger-bg disabled:opacity-50"
-                              >
-                                <Trash size={13} aria-hidden="true" />
-                                <span>{deletingReallocId === r.id ? "Menghapus..." : "Hapus"}</span>
-                              </button>
-                            </td>
-                          )}
                         </tr>
                       ))}
                   </tbody>
