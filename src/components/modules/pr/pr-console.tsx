@@ -760,28 +760,43 @@ export function PrConsole() {
         </div>
       </section>
 
-      {/* Split-Pane Detail & Review Tim E-Proc (SCR-22) */}
+      {/* Modal Pop-up Detail & Review Tim E-Proc (SCR-22) */}
       {selectedPr && (
-        <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div className="space-y-4 rounded-[6px] border border-border bg-panel p-5 lg:col-span-8">
-            <div className="flex items-start justify-between border-b border-border pb-3">
-              <div>
-                <p className="font-mono text-xs text-brand">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pr-detail-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSelectedPrId(null);
+          }}
+          className="calpadia-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+        >
+          <div className="surface-modal flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden">
+            <div className="flex items-start justify-between gap-4 border-b border-border bg-subtle/50 px-6 py-4">
+              <div className="min-w-0">
+                <p className="font-mono text-xs font-semibold text-brand">
                   {selectedPr.prNumber ?? "DRAFT"} / v{selectedPr.currentVersion} / {selectedPr.budgetPlanCode}
                 </p>
-                <h2 className="text-lg font-semibold text-ink">{selectedPr.title}</h2>
-                <p className="text-xs text-ink-secondary">
+                <h2 id="pr-detail-modal-title" className="mt-0.5 text-lg font-bold tracking-tight text-ink">
+                  {selectedPr.title}
+                </h2>
+                <p className="mt-0.5 text-xs text-ink-secondary">
                   Pemohon: {selectedPr.createdByName} | Unit: {selectedPr.orgUnitLabel} | Cost Center: {selectedPr.costCenterCode}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedPrId(null)}
-                className="text-xs font-medium text-ink-secondary hover:text-ink"
+                aria-label="Tutup detail PR"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] text-ink-secondary hover:bg-subtle hover:text-ink"
               >
-                Tutup
+                <X size={18} aria-hidden="true" />
               </button>
             </div>
+
+            <div className="flex-1 overflow-y-auto p-6">
+              <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                <div className="space-y-4 lg:col-span-8">
 
             <PrWorkflowStepper
               status={selectedPr.status}
@@ -1067,6 +1082,9 @@ export function PrConsole() {
             )}
           </aside>
         </section>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Modal 1: Pilih Rencana Belanja (Relasi ketat 1:1) */}
