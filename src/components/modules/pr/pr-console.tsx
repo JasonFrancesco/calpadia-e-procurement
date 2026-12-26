@@ -213,7 +213,30 @@ export function PrConsole() {
   const [pickerSearch, setPickerSearch] = useState("");
   const [title, setTitle] = useState("");
   const [specification, setSpecification] = useState("");
-  const [volumeDescription, setVolumeDescription] = useState("");
+  const [volumeAmount, setVolumeAmount] = useState("");
+  const [volumeUnit, setVolumeUnit] = useState("Unit");
+  const QUANTITY_UNIT_OPTIONS = [
+    "Unit",
+    "Pcs",
+    "Paket",
+    "Set",
+    "Lot",
+    "Box",
+    "Lisensi",
+    "Bulan",
+    "Tahun",
+    "Mandays",
+    "Meter",
+  ];
+  const parseVolumeText = (raw: string): { amount: string; unit: string } => {
+    const trimmed = (raw ?? "").trim();
+    if (!trimmed) return { amount: "", unit: "Unit" };
+    const m = trimmed.match(/^(\d+)\s*(.*)$/);
+    if (m) {
+      return { amount: m[1], unit: m[2].trim() || "Unit" };
+    }
+    return { amount: trimmed, unit: "Unit" };
+  };
   const [neededDate, setNeededDate] = useState("");
   const [needStartDate, setNeedStartDate] = useState("");
   const [needEndDate, setNeedEndDate] = useState("");
@@ -340,7 +363,8 @@ export function PrConsole() {
     setPrBudgetType(plan.budgetType);
     setTitle(plan.title);
     setSpecification("");
-    setVolumeDescription("");
+    setVolumeAmount("");
+    setVolumeUnit("Unit");
     const today = new Date().toISOString().slice(0, 10);
     setNeededDate(today);
     setNeedStartDate("");
@@ -373,7 +397,9 @@ export function PrConsole() {
     setPrBudgetType(pr.budgetType);
     setTitle(pr.title);
     setSpecification(pr.userRequirement.specification);
-    setVolumeDescription(pr.userRequirement.volumeDescription);
+    const parsedVol = parseVolumeText(pr.userRequirement.volumeDescription);
+    setVolumeAmount(parsedVol.amount);
+    setVolumeUnit(parsedVol.unit);
     setNeededDate(
       (pr.userRequirement as { neededDate?: string }).neededDate ??
         pr.userRequirement.needStartDate,
@@ -421,7 +447,10 @@ export function PrConsole() {
         return `${trimmed}\n${line}`;
       });
     }
-    setVolumeDescription((prev) => (prev.trim() ? prev : `1 ${cat.uom}`));
+    if (!volumeAmount.trim()) {
+      setVolumeAmount("1");
+      setVolumeUnit(cat.uom || "Unit");
+    }
   };
 
   const updatePrItem = (idx: number, patch: Partial<PrItemRow>) => {
@@ -456,7 +485,10 @@ export function PrConsole() {
       fd.set("budgetType", prBudgetType);
       fd.set("title", title);
       fd.set("specification", specification);
-      fd.set("volumeDescription", volumeDescription);
+      const combinedVolume = volumeAmount.trim()
+        ? `${volumeAmount.trim()} ${volumeUnit}`
+        : "";
+      fd.set("volumeDescription", combinedVolume);
       fd.set("neededDate", neededDate);
       fd.set("needStartDate", needStartDate);
       fd.set("needEndDate", needEndDate);
@@ -1220,18 +1252,41 @@ export function PrConsole() {
                 </div>
 
                 <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor="ur-vol" className="field-label">
-                      Volume / Kuantitas <span className="text-danger">*</span>
-                    </label>
-                    <input
-                      id="ur-vol"
-                      type="text"
-                      value={volumeDescription}
-                      onChange={(e) => setVolumeDescription(e.target.value)}
-                      placeholder="Contoh: 10 Unit / 1 Paket"
-                      className="field-control-sm"
-                    />
+                  <div className="grid grid-cols-12 gap-2.5">
+                    <div className="col-span-5">
+                      <label htmlFor="ur-vol-num" className="field-label">
+                        Volume <span className="text-danger">*</span>
+                      </label>
+                      <input
+                        id="ur-vol-num"
+                        type="text"
+                        inputMode="numeric"
+                        value={volumeAmount}
+                        onChange={(e) => setVolumeAmount(e.target.value.replace(/\D/g, ""))}
+                        placeholder="Contoh: 10"
+                        className="field-control-sm font-mono"
+                      />
+                    </div>
+                    <div className="col-span-7">
+                      <label htmlFor="ur-vol-unit" className="field-label">
+                        Kuantitas / Satuan <span className="text-danger">*</span>
+                      </label>
+                      <select
+                        id="ur-vol-unit"
+                        value={volumeUnit}
+                        onChange={(e) => setVolumeUnit(e.target.value)}
+                        className="field-control-sm"
+                      >
+                        {!QUANTITY_UNIT_OPTIONS.includes(volumeUnit) && volumeUnit && (
+                          <option value={volumeUnit}>{volumeUnit}</option>
+                        )}
+                        {QUANTITY_UNIT_OPTIONS.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
                   <div>
                     <label htmlFor="ur-needed" className="field-label">
