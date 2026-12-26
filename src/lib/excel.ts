@@ -59,29 +59,96 @@ export async function generateBudgetTemplateBuffer(
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet("Anggaran_Tahunan");
 
+  // Atur lebar kolom (tanpa menulis header di baris 1 karena baris 1-3 dipakai untuk Ringkasan Otomatis)
   ws.columns = [
-    { header: "Kode Cost Center", key: "kode_cost_center", width: 22 },
-    { header: "Nama Path", key: "nama_path", width: 38 },
-    { header: "Tipe Anggaran", key: "tipe_anggaran", width: 16 },
-    { header: "Nama Anggaran", key: "nama_anggaran", width: 28 },
-    { header: "Nominal", key: "nominal", width: 20 },
-    { header: "Ad-hoc", key: "adhoc", width: 20 },
-    { header: "Kuartal Implementasi", key: "kuartal_implementasi", width: 22 },
+    { key: "kode_cost_center", width: 22 },
+    { key: "nama_path", width: 38 },
+    { key: "tipe_anggaran", width: 18 },
+    { key: "nama_anggaran", width: 28 },
+    { key: "nominal", width: 22 },
+    { key: "adhoc", width: 20 },
+    { key: "kuartal_implementasi", width: 22 },
   ];
 
-  for (const cc of activeCostCenters) {
-    ws.addRow({
-      kode_cost_center: cc.code,
-      nama_path: cc.name,
-      tipe_anggaran: "",
-      nama_anggaran: "",
-      nominal: "",
-      adhoc: "",
-      kuartal_implementasi: "",
-    });
-  }
+  // Baris 1-3: Ringkasan Otomatis Live Formula (otomatis berubah saat Tim Finance mengetik di baris 6+)
+  const DATA_START_ROW = 6;
+  const maxDataRow = Math.max(500, activeCostCenters.length + 200);
 
-  ws.getRow(1).font = { bold: true };
+  ws.mergeCells("A1:G1");
+  const titleCell = ws.getCell("A1");
+  titleCell.value = "RINGKASAN ANGGARAN TAHUNAN (OTOMATIS TERHITUNG DARI INPUTAN DI BAWAH)";
+  titleCell.font = { bold: true, size: 11, color: { argb: "FF0F172A" } };
+  titleCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEFF6FF" } };
+
+  // Baris 2: Total CapEx | Total OpEx | Total Ad-hoc
+  ws.getCell("A2").value = "Total CapEx";
+  ws.getCell("A2").font = { bold: true };
+  ws.getCell("B2").value = {
+    formula: `SUMIF($C$${DATA_START_ROW}:$C$${maxDataRow},"CapEx",$E$${DATA_START_ROW}:$E$${maxDataRow})`,
+    result: 0,
+  };
+  ws.getCell("B2").numFmt = "#,##0";
+  ws.getCell("B2").font = { bold: true, color: { argb: "FF1D4ED8" } };
+
+  ws.getCell("C2").value = "Total OpEx";
+  ws.getCell("C2").font = { bold: true };
+  ws.getCell("D2").value = {
+    formula: `SUMIF($C$${DATA_START_ROW}:$C$${maxDataRow},"OpEx",$E$${DATA_START_ROW}:$E$${maxDataRow})`,
+    result: 0,
+  };
+  ws.getCell("D2").numFmt = "#,##0";
+  ws.getCell("D2").font = { bold: true, color: { argb: "FF1D4ED8" } };
+
+  ws.getCell("E2").value = "Total Ad-hoc";
+  ws.getCell("E2").font = { bold: true };
+  ws.getCell("F2").value = {
+    formula: `SUM($F$${DATA_START_ROW}:$F$${maxDataRow})`,
+    result: 0,
+  };
+  ws.getCell("F2").numFmt = "#,##0";
+  ws.getCell("F2").font = { bold: true, color: { argb: "FFB45309" } };
+
+  // Baris 3: Total Anggaran Tersisa (CapEx + OpEx + Ad-hoc)
+  ws.getCell("A3").value = "Total Anggaran Tersisa";
+  ws.getCell("A3").font = { bold: true };
+  ws.getCell("B3").value = {
+    formula: `SUM($E$${DATA_START_ROW}:$E$${maxDataRow})+SUM($F$${DATA_START_ROW}:$F$${maxDataRow})`,
+    result: 0,
+  };
+  ws.getCell("B3").numFmt = "#,##0";
+  ws.getCell("B3").font = { bold: true, size: 11, color: { argb: "FF047857" } };
+
+  // Baris 5: Header Tabel Data Anggaran
+  const HEADER_ROW = 5;
+  const headerValues = [
+    "Kode Cost Center",
+    "Nama Path",
+    "Tipe Anggaran",
+    "Nama Anggaran",
+    "Nominal",
+    "Ad-hoc",
+    "Kuartal Implementasi",
+  ];
+  const headerRow = ws.getRow(HEADER_ROW);
+  headerValues.forEach((label, idx) => {
+    const cell = headerRow.getCell(idx + 1);
+    cell.value = label;
+    cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E3A8A" } };
+  });
+
+  // Baris 6+: Prefill Cost Center aktif
+  activeCostCenters.forEach((cc, idx) => {
+    const row = ws.getRow(DATA_START_ROW + idx);
+    row.getCell(1).value = cc.code;
+    row.getCell(2).value = cc.name;
+    row.getCell(3).value = "";
+    row.getCell(4).value = "";
+    row.getCell(5).value = "";
+    row.getCell(6).value = "";
+    row.getCell(7).value = "";
+  });
+
   ws.getColumn(5).numFmt = "#,##0";
   ws.getColumn(6).numFmt = "#,##0";
 
@@ -102,10 +169,10 @@ export async function generateBudgetTemplateBuffer(
 
   const lastRefRow = refList.length + 1;
   const ccFormula = `=Master_Cost_Center!$A$2:$A$${lastRefRow}`;
-  const prefilledEndRow = activeCostCenters.length + 1;
+  const prefilledEndRow = DATA_START_ROW + activeCostCenters.length - 1;
   const maxValidationRow = Math.max(200, prefilledEndRow + 100);
 
-  for (let r = 2; r <= maxValidationRow; r++) {
+  for (let r = DATA_START_ROW; r <= maxValidationRow; r++) {
     ws.getCell(`A${r}`).dataValidation = {
       type: "list",
       allowBlank: true,
@@ -132,7 +199,7 @@ export async function generateBudgetTemplateBuffer(
     };
     const vlookupFormula = `IF(A${r}="","",IFERROR(VLOOKUP(A${r},Master_Cost_Center!$A$2:$B$${lastRefRow},2,FALSE),""))`;
     if (r <= prefilledEndRow) {
-      const prefilledCc = activeCostCenters[r - 2];
+      const prefilledCc = activeCostCenters[r - DATA_START_ROW];
       ws.getCell(`B${r}`).value = {
         formula: vlookupFormula,
         result: prefilledCc?.name ?? "",
@@ -262,7 +329,34 @@ export async function parseSpreadsheetRows(
     throw new Error("Worksheet Excel kosong atau tidak memiliki baris data.");
   }
 
-  const headerRow = ws.getRow(1);
+  // Auto-detect baris header (mendukung header di baris 1 maupun template dengan blok Ringkasan di baris 1-4)
+  const KNOWN_HEADER_MARKERS = new Set([
+    "unit",
+    "sub_unit",
+    "kode_cost_center",
+    "kode_cc",
+    "tipe_anggaran",
+    "nama_anggaran",
+  ]);
+  let headerRowNumber = 1;
+  const maxScanRow = Math.min(ws.rowCount, 15);
+  for (let r = 1; r <= maxScanRow; r++) {
+    const candidateRow = ws.getRow(r);
+    const normalizedCells: string[] = [];
+    candidateRow.eachCell({ includeEmpty: false }, (cell) => {
+      normalizedCells.push(
+        cellToString(cell.value)
+          .toLowerCase()
+          .replace(/[\s-]+/g, "_"),
+      );
+    });
+    if (normalizedCells.some((h) => KNOWN_HEADER_MARKERS.has(h))) {
+      headerRowNumber = r;
+      break;
+    }
+  }
+
+  const headerRow = ws.getRow(headerRowNumber);
   const headers: string[] = [];
   headerRow.eachCell({ includeEmpty: false }, (cell, colNum) => {
     headers[colNum - 1] = cellToString(cell.value)
@@ -271,7 +365,7 @@ export async function parseSpreadsheetRows(
   });
 
   const rows: ParsedSpreadsheetRow[] = [];
-  for (let r = 2; r <= ws.rowCount; r++) {
+  for (let r = headerRowNumber + 1; r <= ws.rowCount; r++) {
     const row = ws.getRow(r);
     const values: Record<string, string> = {};
     let hasAnyValue = false;

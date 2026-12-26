@@ -199,23 +199,6 @@ export async function GET(request: Request) {
       return codeA.localeCompare(codeB);
     });
 
-  const ws = wb.addWorksheet("Data_Anggaran_Aktif");
-  ws.columns = [
-    { header: "Kode Cost Center", key: "code", width: 20 },
-    { header: "Nama Path", key: "name", width: 40 },
-    { header: "Tipe Anggaran", key: "type", width: 16 },
-    { header: "Nama Anggaran", key: "budgetName", width: 30 },
-    { header: "Kuartal Implementasi", key: "quarter", width: 20 },
-    { header: "Total Alokasi", key: "allocated", width: 20 },
-    { header: "Realisasi (PR)", key: "realized", width: 20 },
-    { header: "Sedang Di-hold", key: "held", width: 20 },
-    { header: "Sisa Tersedia", key: "remaining", width: 20 },
-  ];
-  ws.getRow(1).font = { bold: true };
-  for (const colIdx of [6, 7, 8, 9]) {
-    ws.getColumn(colIdx).numFmt = "#,##0";
-  }
-
   const budgetExportRows = yearAllocs.map((alloc) => {
     const cc = ccById.get(alloc.costCenterId);
     const isAdhoc = isAdhocAllocation(alloc);
@@ -261,9 +244,109 @@ export async function GET(request: Request) {
     });
   }
 
-  for (const row of budgetExportRows) {
-    ws.addRow(row);
+  const ws = wb.addWorksheet("Data_Anggaran_Aktif");
+  ws.columns = [
+    { key: "code", width: 20 },
+    { key: "name", width: 40 },
+    { key: "type", width: 16 },
+    { key: "budgetName", width: 30 },
+    { key: "quarter", width: 20 },
+    { key: "allocated", width: 20 },
+    { key: "realized", width: 20 },
+    { key: "held", width: 20 },
+    { key: "remaining", width: 20 },
+  ];
+
+  const EXPORT_DATA_START = 6;
+  const exportDataEnd = Math.max(EXPORT_DATA_START, EXPORT_DATA_START + budgetExportRows.length - 1);
+
+  ws.mergeCells("A1:I1");
+  ws.getCell("A1").value = `RINGKASAN DATA ANGGARAN AKTIF TAHUN ${fiscalYear} (OTOMATIS TERHITUNG)`;
+  ws.getCell("A1").font = { bold: true, size: 11, color: { argb: "FF0F172A" } };
+  ws.getCell("A1").fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEFF6FF" } };
+
+  const totalCapexVal = budgetExportRows
+    .filter((r) => r.type === "CAPEX")
+    .reduce((s, r) => s + r.allocated, 0);
+  const totalOpexVal = budgetExportRows
+    .filter((r) => r.type === "OPEX")
+    .reduce((s, r) => s + r.allocated, 0);
+  const totalAdhocVal = budgetExportRows
+    .filter((r) => r.type === "AD-HOC")
+    .reduce((s, r) => s + r.allocated, 0);
+  const totalRemVal = budgetExportRows.reduce((s, r) => s + r.remaining, 0);
+
+  ws.getCell("A2").value = "Total CapEx";
+  ws.getCell("A2").font = { bold: true };
+  ws.getCell("B2").value = {
+    formula: `SUMIF($C$${EXPORT_DATA_START}:$C$${exportDataEnd},"CAPEX",$F$${EXPORT_DATA_START}:$F$${exportDataEnd})`,
+    result: totalCapexVal,
+  };
+  ws.getCell("B2").numFmt = "#,##0";
+  ws.getCell("B2").font = { bold: true, color: { argb: "FF1D4ED8" } };
+
+  ws.getCell("C2").value = "Total OpEx";
+  ws.getCell("C2").font = { bold: true };
+  ws.getCell("D2").value = {
+    formula: `SUMIF($C$${EXPORT_DATA_START}:$C$${exportDataEnd},"OPEX",$F$${EXPORT_DATA_START}:$F$${exportDataEnd})`,
+    result: totalOpexVal,
+  };
+  ws.getCell("D2").numFmt = "#,##0";
+  ws.getCell("D2").font = { bold: true, color: { argb: "FF1D4ED8" } };
+
+  ws.getCell("E2").value = "Total Ad-hoc";
+  ws.getCell("E2").font = { bold: true };
+  ws.getCell("F2").value = {
+    formula: `SUMIF($C$${EXPORT_DATA_START}:$C$${exportDataEnd},"AD-HOC",$F$${EXPORT_DATA_START}:$F$${exportDataEnd})`,
+    result: totalAdhocVal,
+  };
+  ws.getCell("F2").numFmt = "#,##0";
+  ws.getCell("F2").font = { bold: true, color: { argb: "FFB45309" } };
+
+  ws.getCell("A3").value = "Total Anggaran Tersisa";
+  ws.getCell("A3").font = { bold: true };
+  ws.getCell("B3").value = {
+    formula: `SUM($I$${EXPORT_DATA_START}:$I$${exportDataEnd})`,
+    result: totalRemVal,
+  };
+  ws.getCell("B3").numFmt = "#,##0";
+  ws.getCell("B3").font = { bold: true, size: 11, color: { argb: "FF047857" } };
+
+  const exportHeaders = [
+    "Kode Cost Center",
+    "Nama Path",
+    "Tipe Anggaran",
+    "Nama Anggaran",
+    "Kuartal Implementasi",
+    "Total Alokasi",
+    "Realisasi (PR)",
+    "Sedang Di-hold",
+    "Sisa Tersedia",
+  ];
+  const exportHeaderRow = ws.getRow(5);
+  exportHeaders.forEach((label, idx) => {
+    const c = exportHeaderRow.getCell(idx + 1);
+    c.value = label;
+    c.font = { bold: true, color: { argb: "FFFFFFFF" } };
+    c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E3A8A" } };
+  });
+
+  for (const colIdx of [6, 7, 8, 9]) {
+    ws.getColumn(colIdx).numFmt = "#,##0";
   }
+
+  budgetExportRows.forEach((row, idx) => {
+    const r = ws.getRow(EXPORT_DATA_START + idx);
+    r.getCell(1).value = row.code;
+    r.getCell(2).value = row.name;
+    r.getCell(3).value = row.type;
+    r.getCell(4).value = row.budgetName;
+    r.getCell(5).value = row.quarter;
+    r.getCell(6).value = row.allocated;
+    r.getCell(7).value = row.realized;
+    r.getCell(8).value = row.held;
+    r.getCell(9).value = row.remaining;
+  });
 
   const budgetReallocs = (store.budgetReallocations ?? []).filter(
     (r) => r.reallocationType === "BUDGET" && r.fiscalYear === fiscalYear,

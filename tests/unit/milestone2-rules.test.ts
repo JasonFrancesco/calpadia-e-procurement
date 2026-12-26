@@ -30,14 +30,20 @@ describe("Milestone 2 Business Rules (FR-04 Budgeting & FR-05 Katalog)", () => {
     const bgWb = new ExcelJS.Workbook();
     await bgWb.xlsx.load(bgBuf as unknown as ArrayBuffer);
     const bgWs = bgWb.worksheets[0];
+    // Verifikasi blok Ringkasan Otomatis di baris 2-3 (Total CapEx, Total OpEx, Total Ad-hoc, Total Anggaran Tersisa)
+    expect(bgWs?.getCell("A2").value).toBe("Total CapEx");
+    expect(bgWs?.getCell("C2").value).toBe("Total OpEx");
+    expect(bgWs?.getCell("A3").value).toBe("Total Anggaran Tersisa");
+
+    // Verifikasi header tabel pada baris 5
     expect([
-      bgWs?.getRow(1).getCell(1).value,
-      bgWs?.getRow(1).getCell(2).value,
-      bgWs?.getRow(1).getCell(3).value,
-      bgWs?.getRow(1).getCell(4).value,
-      bgWs?.getRow(1).getCell(5).value,
-      bgWs?.getRow(1).getCell(6).value,
-      bgWs?.getRow(1).getCell(7).value,
+      bgWs?.getRow(5).getCell(1).value,
+      bgWs?.getRow(5).getCell(2).value,
+      bgWs?.getRow(5).getCell(3).value,
+      bgWs?.getRow(5).getCell(4).value,
+      bgWs?.getRow(5).getCell(5).value,
+      bgWs?.getRow(5).getCell(6).value,
+      bgWs?.getRow(5).getCell(7).value,
     ]).toEqual([
       "Kode Cost Center",
       "Nama Path",
@@ -47,17 +53,17 @@ describe("Milestone 2 Business Rules (FR-04 Budgeting & FR-05 Katalog)", () => {
       "Ad-hoc",
       "Kuartal Implementasi",
     ]);
-    expect(bgWs?.getRow(2).getCell(1).value).toBe("CC-01");
-    expect(bgWs?.getRow(2).getCell(2).value).toEqual({
-      formula: 'IF(A2="","",IFERROR(VLOOKUP(A2,Master_Cost_Center!$A$2:$B$3,2,FALSE),""))',
+    expect(bgWs?.getRow(6).getCell(1).value).toBe("CC-01");
+    expect(bgWs?.getRow(6).getCell(2).value).toEqual({
+      formula: 'IF(A6="","",IFERROR(VLOOKUP(A6,Master_Cost_Center!$A$2:$B$3,2,FALSE),""))',
       result: "IT",
     });
-    expect(bgWs?.getRow(3).getCell(1).value).toBe("CC-01-INF");
+    expect(bgWs?.getRow(7).getCell(1).value).toBe("CC-01-INF");
     // Verifikasi dropdown Excel dari Master_Cost_Center & Kuartal Implementasi
     expect(bgWb.getWorksheet("Master_Cost_Center")).toBeDefined();
-    expect(bgWs?.getCell("A2").dataValidation?.type).toBe("list");
-    expect(bgWs?.getCell("A2").dataValidation?.formulae?.[0]).toBe("=Master_Cost_Center!$A$2:$A$3");
-    expect(bgWs?.getCell("G2").dataValidation?.formulae?.[0]).toBe('"Q1,Q2,Q3,Q4"');
+    expect(bgWs?.getCell("A6").dataValidation?.type).toBe("list");
+    expect(bgWs?.getCell("A6").dataValidation?.formulae?.[0]).toBe("=Master_Cost_Center!$A$2:$A$3");
+    expect(bgWs?.getCell("G6").dataValidation?.formulae?.[0]).toBe('"Q1,Q2,Q3,Q4"');
   });
 
   it("menolak file spreadsheet import yang melebihi batas 5 MB", async () => {
