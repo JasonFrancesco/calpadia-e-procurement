@@ -7,8 +7,12 @@ import {
   CheckSquareOffset,
   FileText,
 } from "@phosphor-icons/react/dist/ssr";
+import {
+  DashboardActivityFeed,
+  type ActivityFeedEntry,
+} from "@/components/modules/dashboard/activity-feed";
 import { getCurrentSession, hasAnyRole } from "@/lib/session";
-import { getParamInt, readStore } from "@/lib/store";
+import { readStore } from "@/lib/store";
 
 export const metadata: Metadata = {
   title: "Dashboard | E-Procurement Calpadia",
@@ -96,12 +100,46 @@ export default async function DashboardPage() {
   const activeBudgetHolds = data.budgetPlans.filter(
     (p) => p.status === "HOLD_BUDGET_SUBMITTED",
   ).length;
-  const activeCatalogItems = data.catalogItems.filter((i) => i.isActive).length;
 
-  const failedLimit = getParamInt(data, "failed_login_limit", 5);
-  const tempDays = getParamInt(data, "vendor_temp_cred_days", 7);
+  // Saring histori perubahan bisnis (hilangkan log teknis LOGIN/LOGOUT) sesuai kewenangan role aktif
+  const IGNORED_AUTH_ACTIONS = new Set([
+    "LOGIN_SUCCESS",
+    "LOGIN_FAILED",
+    "LOGOUT",
+    "PASSWORD_RESET_REQUEST",
+  ]);
+  const allowedModules = new Set<string>();
+  if (isSuperAdmin) {
+    for (const m of ["BUDGETING", "APPROVAL", "PR", "HPS", "CATALOG", "VENDOR", "ADMIN_CRUD", "ADMIN"]) {
+      allowedModules.add(m);
+    }
+  } else {
+    if (canBudgeting) allowedModules.add("BUDGETING");
+    if (canApprovals || roles.includes("FINANCE_TEAM") || roles.includes("REQUESTOR")) {
+      allowedModules.add("APPROVAL");
+    }
+    if (canPr) allowedModules.add("PR");
+    if (canHps) allowedModules.add("HPS");
+    if (canCatalog) allowedModules.add("CATALOG");
+    if (canVendors) allowedModules.add("VENDOR");
+  }
 
-  const recentAudit = data.auditLogs.slice(0, 8);
+  const activityEntries: ActivityFeedEntry[] = data.auditLogs
+    .filter((entry) => {
+      if (IGNORED_AUTH_ACTIONS.has(entry.action)) return false;
+      if (!isSuperAdmin && !allowedModules.has(entry.module)) return false;
+      return true;
+    })
+    .slice(0, 50)
+    .map((entry) => ({
+      id: entry.id,
+      module: entry.module,
+      action: entry.action,
+      entityType: entry.entityType,
+      notes: entry.notes,
+      actorUsername: entry.actorUsername,
+      eventTimestamp: entry.eventTimestamp,
+    }));
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -241,211 +279,12 @@ export default async function DashboardPage() {
         )}
       </section>
 
-      {/* Antrean Keputusan Nyata (disaring sesuai role aktif) */}
-      <section className="surface-card overflow-hidden">
-        <div className="border-b border-border px-5 py-3.5">
-          <h2 className="text-base font-semibold text-ink">Antrean Operasional Aktif</h2>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] border-collapse text-left text-sm">
-            <thead>
-              <tr className="border-b border-border bg-subtle text-xs font-semibold text-ink-secondary">
-                <th className="px-5 py-3">Modul</th>
-                <th className="px-5 py-3">Status Antrean</th>
-                <th className="px-5 py-3 text-right">Jumlah</th>
-                <th className="px-5 py-3 text-right">Tindakan</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {canApprovals && (
-                <tr className="hover:bg-subtle/60">
-                  <td className="px-5 py-3.5 font-medium text-ink">
-                    List Approval Terpusat
-                  </td>
-                  <td className="px-5 py-3.5 text-xs text-ink-secondary">
-                    {canFinanceApprove && canGeneralApprove
-                      ? `${pendingCcEdits} Cost Center, ${pendingBudgetImports} Anggaran, ${pendingBudgetReallocations} Realokasi, ${pendingPrInternal} PR Internal, ${pendingPrMatrix} PR Matrix, ${pendingHpsApproval} HPS menunggu`
-                      : canFinanceApprove
-                        ? `${pendingCcEdits} Cost Center, ${pendingBudgetImports} Import Anggaran, ${pendingBudgetReallocations} Realokasi menunggu`
-                        : `${pendingPrInternal} PR Internal, ${pendingPrMatrix} PR Matrix, ${pendingHpsApproval} HPS menunggu`}
-                  </td>
-                  <td className="px-5 py-3.5 text-right font-mono font-semibold text-ink tabular-nums-strict">
-                    {totalPendingApprovals}
-                  </td>
-                  <td className="px-5 py-3.5 text-right whitespace-nowrap">
-                    <Link href="/approvals" className="text-xs font-semibold text-brand hover:underline">
-                      Buka List Approval
-                    </Link>
-                  </td>
-                </tr>
-              )}
-
-              {canPr && (
-                <tr className="hover:bg-subtle/60">
-                  <td className="px-5 py-3.5 font-medium text-ink">
-                    Purchase Requisition &amp; Review E-Proc
-                  </td>
-                  <td className="px-5 py-3.5 text-xs text-ink-secondary">
-                    {waitingEprocPr} PR menunggu Review Tim E-Proc ({data.purchaseRequisitions.length}{" "}
-                    total PR, {approvedPrs} disetujui siap HPS)
-                  </td>
-                  <td className="px-5 py-3.5 text-right font-mono font-semibold text-ink tabular-nums-strict">
-                    {waitingEprocPr}
-                  </td>
-                  <td className="px-5 py-3.5 text-right whitespace-nowrap">
-                    <Link href="/pr" className="text-xs font-semibold text-brand hover:underline">
-                      Buka Modul PR
-                    </Link>
-                  </td>
-                </tr>
-              )}
-
-              {canHps && (
-                <tr className="hover:bg-subtle/60">
-                  <td className="px-5 py-3.5 font-medium text-ink">
-                    Repository HPS &amp; Template
-                  </td>
-                  <td className="px-5 py-3.5 text-xs text-ink-secondary">
-                    {activeHpsDrafts} HPS dalam penyusunan QS ({lockedHpsCount} HPS terkunci permanen,{" "}
-                    {data.hpsTemplates.length} template)
-                  </td>
-                  <td className="px-5 py-3.5 text-right font-mono font-semibold text-ink tabular-nums-strict">
-                    {activeHpsDrafts}
-                  </td>
-                  <td className="px-5 py-3.5 text-right whitespace-nowrap">
-                    <Link href="/hps" className="text-xs font-semibold text-brand hover:underline">
-                      Buka Repository HPS
-                    </Link>
-                  </td>
-                </tr>
-              )}
-
-              {canBudgeting && (
-                <tr className="hover:bg-subtle/60">
-                  <td className="px-5 py-3.5 font-medium text-ink">
-                    Budgeting &amp; Budget Hold
-                  </td>
-                  <td className="px-5 py-3.5 text-xs text-ink-secondary">
-                    {data.costCenters.length} Master Cost Center terdaftar ({activeBudgetHolds}{" "}
-                    pengajuan Budget Hold siap dipakai PR)
-                  </td>
-                  <td className="px-5 py-3.5 text-right font-mono font-semibold text-ink tabular-nums-strict">
-                    {activeBudgetHolds}
-                  </td>
-                  <td className="px-5 py-3.5 text-right whitespace-nowrap">
-                    <Link href="/budgeting" className="text-xs font-semibold text-brand hover:underline">
-                      Buka Budgeting
-                    </Link>
-                  </td>
-                </tr>
-              )}
-
-              {canCatalog && (
-                <tr className="hover:bg-subtle/60">
-                  <td className="px-5 py-3.5 font-medium text-ink">
-                    Repository Katalog Aktif
-                  </td>
-                  <td className="px-5 py-3.5 text-xs text-ink-secondary">
-                    Total {data.catalogItems.length} item katalog ({activeCatalogItems} item berstatus
-                    Aktif)
-                  </td>
-                  <td className="px-5 py-3.5 text-right font-mono font-semibold text-ink tabular-nums-strict">
-                    {activeCatalogItems}
-                  </td>
-                  <td className="px-5 py-3.5 text-right whitespace-nowrap">
-                    <Link href="/catalog" className="text-xs font-semibold text-brand hover:underline">
-                      Buka Katalog
-                    </Link>
-                  </td>
-                </tr>
-              )}
-
-              {canVendors && (
-                <tr className="hover:bg-subtle/60">
-                  <td className="px-5 py-3.5 font-medium text-ink">
-                    Validasi Registrasi Vendor
-                  </td>
-                  <td className="px-5 py-3.5 text-xs text-ink-secondary">
-                    Menunggu Verifikasi Tim E-Proc ({revisionVendors.length} menunggu revisi vendor,{" "}
-                    {activeVendorsCount} aktif)
-                  </td>
-                  <td className="px-5 py-3.5 text-right font-mono font-semibold text-ink tabular-nums-strict">
-                    {waitingVendors.length}
-                  </td>
-                  <td className="px-5 py-3.5 text-right whitespace-nowrap">
-                    <Link href="/vendors" className="text-xs font-semibold text-brand hover:underline">
-                      Buka Validasi Vendor
-                    </Link>
-                  </td>
-                </tr>
-              )}
-
-              {isSuperAdmin && (
-                <tr className="hover:bg-subtle/60">
-                  <td className="px-5 py-3.5 font-medium text-ink">
-                    Akun Pengguna Terkunci
-                  </td>
-                  <td className="px-5 py-3.5 text-xs text-ink-secondary">
-                    Akun yang melampaui batas {failedLimit}x gagal login ({data.emailOutbox.length}{" "}
-                    email di outbox, {tempDays} hari masa berlaku token)
-                  </td>
-                  <td className="px-5 py-3.5 text-right font-mono font-semibold text-ink tabular-nums-strict">
-                    {lockedUsers.length}
-                  </td>
-                  <td className="px-5 py-3.5 text-right whitespace-nowrap">
-                    <Link href="/admin" className="text-xs font-semibold text-brand hover:underline">
-                      Kelola User &amp; Outbox
-                    </Link>
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {/* Aktivitas Audit Trail Terbaru */}
-      <section className="surface-card p-5">
-        <div className="flex items-center justify-between border-b border-border pb-3">
-          <h2 className="text-sm font-semibold text-ink">Aktivitas Audit Trail Terbaru</h2>
-          {isSuperAdmin && (
-            <Link href="/admin" className="text-xs font-semibold text-brand hover:underline">
-              Lihat Semua &amp; Export CSV
-            </Link>
-          )}
-        </div>
-        {recentAudit.length === 0 ? (
-          <p className="py-6 text-xs text-ink-secondary">Belum ada aktivitas tercatat.</p>
-        ) : (
-          <ul className="mt-3 divide-y divide-border text-xs">
-            {recentAudit.map((entry) => {
-              const badgeTone = entry.action.includes("APPROVE")
-                ? "bg-success-bg text-success"
-                : entry.action.includes("REJECT") || entry.action.includes("DELETE")
-                  ? "bg-danger-bg text-danger"
-                  : entry.action.includes("LOGIN") || entry.action.includes("LOGOUT")
-                    ? "bg-subtle text-ink-secondary"
-                    : "bg-brand-subtle text-brand";
-              return (
-                <li
-                  key={entry.id}
-                  className="flex flex-wrap items-center justify-between gap-2 py-2.5"
-                >
-                  <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <span className={`inline-flex rounded-[5px] px-2 py-0.5 font-mono text-[10px] font-semibold ${badgeTone}`}>
-                      {entry.action}
-                    </span>
-                    <span className="text-ink">{entry.notes}</span>
-                  </div>
-                  <span className="font-mono text-[11px] text-ink-muted whitespace-nowrap">
-                    {entry.actorUsername} · {entry.eventTimestamp.slice(0, 19).replace("T", " ")}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
+      {/* Riwayat Perubahan & Aktivitas Bisnis Terbaru (disaring per role, tanpa noise login/logout) */}
+      <DashboardActivityFeed
+        entries={activityEntries}
+        currentUsername={session?.username ?? ""}
+        isSuperAdmin={isSuperAdmin}
+      />
     </div>
   );
 }
