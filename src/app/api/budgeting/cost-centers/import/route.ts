@@ -118,6 +118,7 @@ export async function POST(request: Request) {
   }
 
   const candidates: ParsedRowItem[] = [];
+  let skippedExistingCount = 0;
 
   for (const row of parsedSheet.rows) {
     const unitName = normalizeHierarchySegment(row.values.unit);
@@ -173,12 +174,8 @@ export async function POST(request: Request) {
     seenKeys.set(hierarchyKey, row.rowNo);
 
     if (existingByKey.has(hierarchyKey)) {
-      rowErrors.push({
-        rowNo: row.rowNo,
-        column: levelType === "SUB_SUB_UNIT" ? "sub_sub_unit" : levelType === "SUB_UNIT" ? "sub_unit" : "unit",
-        value: fullName,
-        message: `Kombinasi "${fullName}" sudah terdaftar di sistem (import hanya untuk Cost Center baru).`,
-      });
+      // Smart Sync: Cost Center yang sudah terdaftar otomatis dilewati (dipertahankan) tanpa menimpa data/transaksi lama
+      skippedExistingCount += 1;
       continue;
     }
 
@@ -224,6 +221,19 @@ export async function POST(request: Request) {
         ok: false,
         error: `Ditemukan ${rowErrors.length} kesalahan pada file import. File tidak diproses.`,
         rowErrors,
+      },
+      { status: 400 },
+    );
+  }
+
+  if (candidates.length === 0) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          skippedExistingCount > 0
+            ? `Smart Sync: Tidak ada Cost Center baru — seluruh ${skippedExistingCount} Cost Center pada file sudah terdaftar di sistem (data lama tetap aman).`
+            : "Tidak ada baris Cost Center baru yang dapat diproses.",
       },
       { status: 400 },
     );
@@ -276,6 +286,7 @@ export async function POST(request: Request) {
         unitCount: previewRows.filter((r) => r.levelType === "UNIT").length,
         subUnitCount: previewRows.filter((r) => r.levelType === "SUB_UNIT").length,
         subSubUnitCount: previewRows.filter((r) => r.levelType === "SUB_SUB_UNIT").length,
+        skippedExistingCount,
       },
     });
   }
@@ -394,7 +405,10 @@ export async function POST(request: Request) {
       body: {
         ok: true,
         batch,
-        message: `Batch ${batchCode} (${createdIds.length} Cost Center baru) berhasil disimpan dengan status Menunggu Approval dan dikirim ke Finance Head.`,
+        message:
+          skippedExistingCount > 0
+            ? `Smart Sync: Batch ${batchCode} (${createdIds.length} Cost Center baru) berhasil dikirim ke Finance Head (${skippedExistingCount} Cost Center lama dipertahankan utuh).`
+            : `Batch ${batchCode} (${createdIds.length} Cost Center baru) berhasil disimpan dengan status Menunggu Approval dan dikirim ke Finance Head.`,
       },
     };
   });

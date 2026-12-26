@@ -411,6 +411,7 @@ export function BudgetingConsole() {
   const [importCcModalOpen, setImportCcModalOpen] = useState(false);
   const [ccFile, setCcFile] = useState<File | null>(null);
   const [ccPreview, setCcPreview] = useState<CostCenterImportPreviewRow[] | null>(null);
+  const [ccSkippedExistingCount, setCcSkippedExistingCount] = useState(0);
   const [ccRowErrors, setCcRowErrors] = useState<ImportRowError[]>([]);
   const [ccImportError, setCcImportError] = useState<string | null>(null);
   const [ccImporting, setCcImporting] = useState(false);
@@ -820,18 +821,22 @@ export function BudgetingConsole() {
         message?: string;
         rowErrors?: ImportRowError[];
         preview?: CostCenterImportPreviewRow[];
+        summary?: { skippedExistingCount?: number };
       };
       if (!json.ok) {
         setCcImportError(json.error ?? "Validasi file import gagal.");
         setCcRowErrors(json.rowErrors ?? []);
         setCcPreview(null);
+        setCcSkippedExistingCount(0);
         return;
       }
       if (mode === "preview") {
         setCcPreview(json.preview ?? []);
+        setCcSkippedExistingCount(json.summary?.skippedExistingCount ?? 0);
         return;
       }
       setCcPreview(null);
+      setCcSkippedExistingCount(0);
       setCcFile(null);
       setImportCcModalOpen(false);
       setTab("cost-centers");
@@ -3505,9 +3510,16 @@ export function BudgetingConsole() {
               {ccPreview && (
                 <div className="space-y-3 rounded-[6px] border border-brand/40 bg-brand-subtle/40 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-xs font-semibold text-ink">
-                      3. Review Preview Data Import ({ccPreview.length} Cost Center baru — belum tersimpan)
-                    </p>
+                    <div>
+                      <p className="text-xs font-semibold text-ink">
+                        3. Review Preview Data Import ({ccPreview.length} Cost Center baru — belum tersimpan)
+                      </p>
+                      {ccSkippedExistingCount > 0 && (
+                        <p className="mt-0.5 text-[11px] font-medium text-success">
+                          Smart Sync: {ccSkippedExistingCount} Cost Center yang sudah ada otomatis dipertahankan (anggaran &amp; transaksi lama tetap aman).
+                        </p>
+                      )}
+                    </div>
                     <button
                       type="button"
                       disabled={ccImporting}
