@@ -30,10 +30,11 @@ describe("Milestone 2 Business Rules (FR-04 Budgeting & FR-05 Katalog)", () => {
     const bgWb = new ExcelJS.Workbook();
     await bgWb.xlsx.load(bgBuf as unknown as ArrayBuffer);
     const bgWs = bgWb.worksheets[0];
-    // Verifikasi blok Ringkasan Otomatis di baris 2-3 (Total CapEx, Total OpEx, Total Ad-hoc, Total Anggaran Tersisa)
+    // Verifikasi blok Ringkasan Otomatis di baris 2-3 (Total CapEx, Total OpEx, Total Pagu Anggaran, Total Sisa Pagu Anggaran)
     expect(bgWs?.getCell("A2").value).toBe("Total CapEx");
     expect(bgWs?.getCell("C2").value).toBe("Total OpEx");
-    expect(bgWs?.getCell("A3").value).toBe("Total Anggaran Tersisa");
+    expect(bgWs?.getCell("A3").value).toBe("Total Pagu Anggaran");
+    expect(bgWs?.getCell("C3").value).toBe("Total Sisa Pagu Anggaran");
 
     // Verifikasi header tabel pada baris 5
     expect([

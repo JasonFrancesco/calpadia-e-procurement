@@ -39,6 +39,19 @@ export async function GET(request: Request) {
   wb.creator = "Calpadia E-Procurement";
   wb.created = new Date();
 
+  const yearAllocsAll = store.budgetAllocations.filter((a) => a.fiscalYear === fiscalYear);
+  const summaryTotalCapex = yearAllocsAll
+    .filter((a) => a.budgetType === "CAPEX")
+    .reduce((s, a) => s + a.allocatedAmount, 0);
+  const summaryTotalOpex = yearAllocsAll
+    .filter((a) => a.budgetType === "OPEX")
+    .reduce((s, a) => s + a.allocatedAmount, 0);
+  const summaryTotalPagu = yearAllocsAll.reduce((s, a) => s + a.allocatedAmount, 0);
+  const summaryTotalSisaPagu = yearAllocsAll.reduce(
+    (s, a) => s + Math.max(0, computeRemainingBudget(a)),
+    0,
+  );
+
   if (exportType === "cost-centers") {
     const rollup = computeBudgetRollupSummary({
       costCenters: store.costCenters,
@@ -54,26 +67,6 @@ export async function GET(request: Request) {
       }
     };
     indexNodes(rollup.units);
-
-    const ws = wb.addWorksheet("Master_Cost_Center");
-    ws.columns = [
-      { header: "Kode CC", key: "code", width: 18 },
-      { header: "Level", key: "level", width: 14 },
-      { header: "Unit", key: "unit", width: 26 },
-      { header: "Sub-unit", key: "subUnit", width: 24 },
-      { header: "Sub sub-unit", key: "subSubUnit", width: 24 },
-      { header: "Nama Path", key: "name", width: 42 },
-      { header: "Anggaran Sendiri", key: "ownAllocated", width: 20 },
-      { header: "Sisa Ad-hoc", key: "adhocRemaining", width: 18 },
-      { header: "Total dari Bawahan", key: "childrenAllocated", width: 20 },
-      { header: "Total Anggaran", key: "rollupAllocated", width: 20 },
-      { header: "Sisa Tersedia", key: "rollupRemaining", width: 20 },
-      { header: "Status", key: "status", width: 16 },
-    ];
-    ws.getRow(1).font = { bold: true };
-    for (const colIdx of [7, 8, 9, 10, 11]) {
-      ws.getColumn(colIdx).numFmt = "#,##0";
-    }
 
     const sortedCcs = [...store.costCenters].sort((a, b) => a.code.localeCompare(b.code));
     const ccExportRows = sortedCcs.map((cc) => {
@@ -108,6 +101,12 @@ export async function GET(request: Request) {
     });
 
     if (format === "csv") {
+      const summaryLines = [
+        `RINGKASAN MASTER COST CENTER TAHUN ${fiscalYear}`,
+        `Total CapEx,${summaryTotalCapex},Total OpEx,${summaryTotalOpex}`,
+        `Total Pagu Anggaran,${summaryTotalPagu},Total Sisa Pagu Anggaran,${summaryTotalSisaPagu}`,
+        "",
+      ];
       const header =
         "Kode CC,Level,Unit,Sub-unit,Sub sub-unit,Nama Path,Anggaran Sendiri,Sisa Ad-hoc,Total dari Bawahan,Total Anggaran,Sisa Tersedia,Status";
       const lines = ccExportRows.map((r) =>
@@ -128,7 +127,7 @@ export async function GET(request: Request) {
           .map(escapeCsv)
           .join(","),
       );
-      const csv = "\uFEFF" + [header, ...lines].join("\r\n") + "\r\n";
+      const csv = "\uFEFF" + [...summaryLines, header, ...lines].join("\r\n") + "\r\n";
       return new NextResponse(csv, {
         status: 200,
         headers: {
@@ -139,9 +138,101 @@ export async function GET(request: Request) {
       });
     }
 
-    for (const row of ccExportRows) {
-      ws.addRow(row);
+    const ws = wb.addWorksheet("Master_Cost_Center");
+    ws.columns = [
+      { key: "code", width: 18 },
+      { key: "level", width: 14 },
+      { key: "unit", width: 26 },
+      { key: "subUnit", width: 24 },
+      { key: "subSubUnit", width: 24 },
+      { key: "name", width: 42 },
+      { key: "ownAllocated", width: 20 },
+      { key: "adhocRemaining", width: 18 },
+      { key: "childrenAllocated", width: 20 },
+      { key: "rollupAllocated", width: 20 },
+      { key: "rollupRemaining", width: 20 },
+      { key: "status", width: 16 },
+    ];
+
+    const CC_DATA_START = 6;
+    const ccDataEnd = Math.max(CC_DATA_START, CC_DATA_START + ccExportRows.length - 1);
+
+    ws.mergeCells("A1:L1");
+    ws.getCell("A1").value = `RINGKASAN MASTER COST CENTER TAHUN ${fiscalYear}`;
+    ws.getCell("A1").font = { bold: true, size: 11, color: { argb: "FF0F172A" } };
+    ws.getCell("A1").fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEFF6FF" } };
+
+    ws.getCell("A2").value = "Total CapEx";
+    ws.getCell("A2").font = { bold: true };
+    ws.getCell("B2").value = summaryTotalCapex;
+    ws.getCell("B2").numFmt = "#,##0";
+    ws.getCell("B2").font = { bold: true, color: { argb: "FF1D4ED8" } };
+
+    ws.getCell("C2").value = "Total OpEx";
+    ws.getCell("C2").font = { bold: true };
+    ws.getCell("D2").value = summaryTotalOpex;
+    ws.getCell("D2").numFmt = "#,##0";
+    ws.getCell("D2").font = { bold: true, color: { argb: "FF1D4ED8" } };
+
+    ws.getCell("A3").value = "Total Pagu Anggaran";
+    ws.getCell("A3").font = { bold: true };
+    ws.getCell("B3").value = {
+      formula: `SUM($G$${CC_DATA_START}:$G$${ccDataEnd})`,
+      result: summaryTotalPagu,
+    };
+    ws.getCell("B3").numFmt = "#,##0";
+    ws.getCell("B3").font = { bold: true, size: 11, color: { argb: "FF047857" } };
+
+    ws.getCell("C3").value = "Total Sisa Pagu Anggaran";
+    ws.getCell("C3").font = { bold: true };
+    ws.getCell("D3").value = {
+      formula: `SUMIF($B$${CC_DATA_START}:$B$${ccDataEnd},"Unit",$K$${CC_DATA_START}:$K$${ccDataEnd})`,
+      result: summaryTotalSisaPagu,
+    };
+    ws.getCell("D3").numFmt = "#,##0";
+    ws.getCell("D3").font = { bold: true, size: 11, color: { argb: "FF1D4ED8" } };
+
+    const ccHeaders = [
+      "Kode CC",
+      "Level",
+      "Unit",
+      "Sub-unit",
+      "Sub sub-unit",
+      "Nama Path",
+      "Anggaran Sendiri",
+      "Sisa Ad-hoc",
+      "Total dari Bawahan",
+      "Total Anggaran",
+      "Sisa Tersedia",
+      "Status",
+    ];
+    const ccHeaderRow = ws.getRow(5);
+    ccHeaders.forEach((label, idx) => {
+      const c = ccHeaderRow.getCell(idx + 1);
+      c.value = label;
+      c.font = { bold: true, color: { argb: "FFFFFFFF" } };
+      c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E3A8A" } };
+    });
+
+    for (const colIdx of [7, 8, 9, 10, 11]) {
+      ws.getColumn(colIdx).numFmt = "#,##0";
     }
+
+    ccExportRows.forEach((row, idx) => {
+      const r = ws.getRow(CC_DATA_START + idx);
+      r.getCell(1).value = row.code;
+      r.getCell(2).value = row.level;
+      r.getCell(3).value = row.unit;
+      r.getCell(4).value = row.subUnit;
+      r.getCell(5).value = row.subSubUnit;
+      r.getCell(6).value = row.name;
+      r.getCell(7).value = row.ownAllocated;
+      r.getCell(8).value = row.adhocRemaining;
+      r.getCell(9).value = row.childrenAllocated;
+      r.getCell(10).value = row.rollupAllocated;
+      r.getCell(11).value = row.rollupRemaining;
+      r.getCell(12).value = row.status;
+    });
 
     const paguReallocs = (store.budgetReallocations ?? []).filter(
       (r) => (r.reallocationType ?? "PAGU") === "PAGU" && r.fiscalYear === fiscalYear,
@@ -216,6 +307,12 @@ export async function GET(request: Request) {
   });
 
   if (format === "csv") {
+    const summaryLines = [
+      `RINGKASAN DATA ANGGARAN AKTIF TAHUN ${fiscalYear}`,
+      `Total CapEx,${summaryTotalCapex},Total OpEx,${summaryTotalOpex}`,
+      `Total Pagu Anggaran,${summaryTotalPagu},Total Sisa Pagu Anggaran,${summaryTotalSisaPagu}`,
+      "",
+    ];
     const header =
       "Kode Cost Center,Nama Path,Tipe Anggaran,Nama Anggaran,Kuartal Implementasi,Total Alokasi,Realisasi (PR),Sedang Di-hold,Sisa Tersedia";
     const lines = budgetExportRows.map((r) =>
@@ -233,7 +330,7 @@ export async function GET(request: Request) {
         .map(escapeCsv)
         .join(","),
     );
-    const csv = "\uFEFF" + [header, ...lines].join("\r\n") + "\r\n";
+    const csv = "\uFEFF" + [...summaryLines, header, ...lines].join("\r\n") + "\r\n";
     return new NextResponse(csv, {
       status: 200,
       headers: {
@@ -303,14 +400,23 @@ export async function GET(request: Request) {
   ws.getCell("F2").numFmt = "#,##0";
   ws.getCell("F2").font = { bold: true, color: { argb: "FFB45309" } };
 
-  ws.getCell("A3").value = "Total Anggaran Tersisa";
+  ws.getCell("A3").value = "Total Pagu Anggaran";
   ws.getCell("A3").font = { bold: true };
   ws.getCell("B3").value = {
-    formula: `SUM($I$${EXPORT_DATA_START}:$I$${exportDataEnd})`,
-    result: totalRemVal,
+    formula: `SUM($F$${EXPORT_DATA_START}:$F$${exportDataEnd})`,
+    result: summaryTotalPagu,
   };
   ws.getCell("B3").numFmt = "#,##0";
   ws.getCell("B3").font = { bold: true, size: 11, color: { argb: "FF047857" } };
+
+  ws.getCell("C3").value = "Total Sisa Pagu Anggaran";
+  ws.getCell("C3").font = { bold: true };
+  ws.getCell("D3").value = {
+    formula: `SUM($I$${EXPORT_DATA_START}:$I$${exportDataEnd})`,
+    result: totalRemVal,
+  };
+  ws.getCell("D3").numFmt = "#,##0";
+  ws.getCell("D3").font = { bold: true, size: 11, color: { argb: "FF1D4ED8" } };
 
   const exportHeaders = [
     "Kode Cost Center",

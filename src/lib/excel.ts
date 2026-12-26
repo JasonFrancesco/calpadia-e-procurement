@@ -108,8 +108,8 @@ export async function generateBudgetTemplateBuffer(
   ws.getCell("F2").numFmt = "#,##0";
   ws.getCell("F2").font = { bold: true, color: { argb: "FFB45309" } };
 
-  // Baris 3: Total Anggaran Tersisa (CapEx + OpEx + Ad-hoc)
-  ws.getCell("A3").value = "Total Anggaran Tersisa";
+  // Baris 3: Total Pagu Anggaran | Total Sisa Pagu Anggaran
+  ws.getCell("A3").value = "Total Pagu Anggaran";
   ws.getCell("A3").font = { bold: true };
   ws.getCell("B3").value = {
     formula: `SUM($E$${DATA_START_ROW}:$E$${maxDataRow})+SUM($F$${DATA_START_ROW}:$F$${maxDataRow})`,
@@ -117,6 +117,15 @@ export async function generateBudgetTemplateBuffer(
   };
   ws.getCell("B3").numFmt = "#,##0";
   ws.getCell("B3").font = { bold: true, size: 11, color: { argb: "FF047857" } };
+
+  ws.getCell("C3").value = "Total Sisa Pagu Anggaran";
+  ws.getCell("C3").font = { bold: true };
+  ws.getCell("D3").value = {
+    formula: `SUM($E$${DATA_START_ROW}:$E$${maxDataRow})+SUM($F$${DATA_START_ROW}:$F$${maxDataRow})`,
+    result: 0,
+  };
+  ws.getCell("D3").numFmt = "#,##0";
+  ws.getCell("D3").font = { bold: true, size: 11, color: { argb: "FF1D4ED8" } };
 
   // Baris 5: Header Tabel Data Anggaran
   const HEADER_ROW = 5;
@@ -251,16 +260,37 @@ function parseCsvText(rawText: string): ParsedSpreadsheetResult {
     throw new Error("File CSV tidak memiliki baris header atau data.");
   }
 
-  const firstLine = lines[0];
-  const delimiter =
-    firstLine.split(";").length > firstLine.split(",").length ? ";" : ",";
+  const KNOWN_CSV_HEADER_MARKERS = new Set([
+    "unit",
+    "sub_unit",
+    "kode_cost_center",
+    "kode_cc",
+    "tipe_anggaran",
+    "nama_anggaran",
+  ]);
 
-  const headers = parseCsvLine(firstLine, delimiter).map((h) =>
+  let headerLineIdx = 0;
+  let delimiter = ",";
+  const maxScan = Math.min(lines.length, 15);
+  for (let i = 0; i < maxScan; i++) {
+    const candidateDelim =
+      lines[i].split(";").length > lines[i].split(",").length ? ";" : ",";
+    const parsedCols = parseCsvLine(lines[i], candidateDelim).map((h) =>
+      h.toLowerCase().replace(/[\s-]+/g, "_"),
+    );
+    if (parsedCols.some((c) => KNOWN_CSV_HEADER_MARKERS.has(c))) {
+      headerLineIdx = i;
+      delimiter = candidateDelim;
+      break;
+    }
+  }
+
+  const headers = parseCsvLine(lines[headerLineIdx], delimiter).map((h) =>
     h.toLowerCase().replace(/[\s-]+/g, "_"),
   );
 
   const rows: ParsedSpreadsheetRow[] = [];
-  for (let idx = 1; idx < lines.length; idx++) {
+  for (let idx = headerLineIdx + 1; idx < lines.length; idx++) {
     const cells = parseCsvLine(lines[idx], delimiter);
     const values: Record<string, string> = {};
     let hasAnyValue = false;
