@@ -3417,12 +3417,10 @@ export function BudgetingConsole() {
                   Import Cost Center (CSV / Excel)
                 </h2>
                 <p className="mt-0.5 text-xs text-ink-secondary">
-                  Hanya untuk Cost Center baru. Template tidak memiliki kolom kode &amp; nama (kolom:{" "}
+                  Kolom:{" "}
                   <code className="font-mono">unit</code> wajib,{" "}
-                  <code className="font-mono">sub_unit</code>,{" "}
-                  <code className="font-mono">sub_sub_unit</code>,{" "}
-                  <code className="font-mono">pagu_anggaran</code> &amp;{" "}
-                  <code className="font-mono">adhoc</code> opsional). Kode CC dibuat otomatis oleh sistem.
+                  <code className="font-mono">sub_unit</code> &amp;{" "}
+                  <code className="font-mono">sub_sub_unit</code> opsional. Kode CC dibuat otomatis oleh sistem. Mendukung Smart Sync (file hasil Export Excel/CSV yang ditambah baris baru bisa langsung di-upload kembali).
                 </p>
               </div>
               <button

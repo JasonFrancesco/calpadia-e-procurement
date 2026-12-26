@@ -189,7 +189,7 @@ function parseCsvText(rawText: string): ParsedSpreadsheetResult {
     firstLine.split(";").length > firstLine.split(",").length ? ";" : ",";
 
   const headers = parseCsvLine(firstLine, delimiter).map((h) =>
-    h.toLowerCase().replace(/\s+/g, "_"),
+    h.toLowerCase().replace(/[\s-]+/g, "_"),
   );
 
   const rows: ParsedSpreadsheetRow[] = [];
@@ -267,7 +267,7 @@ export async function parseSpreadsheetRows(
   headerRow.eachCell({ includeEmpty: false }, (cell, colNum) => {
     headers[colNum - 1] = cellToString(cell.value)
       .toLowerCase()
-      .replace(/\s+/g, "_");
+      .replace(/[\s-]+/g, "_");
   });
 
   const rows: ParsedSpreadsheetRow[] = [];
