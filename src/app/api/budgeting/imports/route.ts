@@ -63,7 +63,9 @@ export async function POST(request: Request) {
   const hasNamaUnit =
     parsedSheet.headers.includes("nama_unit") || parsedSheet.headers.includes("nama_path");
   const hasMataAnggaran =
-    parsedSheet.headers.includes("mata_anggaran") || parsedSheet.headers.includes("nominal");
+    parsedSheet.headers.includes("mata_anggaran") ||
+    parsedSheet.headers.includes("nominal") ||
+    parsedSheet.headers.includes("total_alokasi");
   const hasNamaAnggaran =
     parsedSheet.headers.includes("nama_anggaran") || parsedSheet.headers.includes("anggaran");
   const hasTipeAnggaran = parsedSheet.headers.includes("tipe_anggaran");
@@ -115,7 +117,12 @@ export async function POST(request: Request) {
     const quarterRaw = (row.values.kuartal ?? row.values.kuartal_implementasi ?? "")
       .trim()
       .toUpperCase();
-    const nominalRaw = (row.values.mata_anggaran ?? row.values.nominal ?? "")
+    const nominalRaw = (
+      row.values.mata_anggaran ??
+      row.values.nominal ??
+      row.values.total_alokasi ??
+      ""
+    )
       .trim()
       .replace(/^rp\s*/i, "")
       .replace(/[.,\s]/g, "")
@@ -204,7 +211,7 @@ export async function POST(request: Request) {
       rowErrors.push({
         rowNo: row.rowNo,
         column: "Mata Anggaran",
-        value: row.values.mata_anggaran ?? row.values.nominal ?? "",
+        value: row.values.mata_anggaran ?? row.values.nominal ?? row.values.total_alokasi ?? "",
         message: isAdhocRow
           ? "Mata Anggaran untuk tipe Adhoc wajib berupa angka numerik >= 0 (atau kosongkan jika 0)."
           : "Mata Anggaran wajib berupa angka numerik lebih dari 0.",

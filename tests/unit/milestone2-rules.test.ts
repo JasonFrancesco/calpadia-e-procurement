@@ -97,6 +97,24 @@ describe("Milestone 2 Business Rules (FR-04 Budgeting & FR-05 Katalog)", () => {
       tipe_anggaran: "Adhoc",
       kuartal: "",
     });
+
+    // Verifikasi parsing CSV hasil Ekspor Data Anggaran untuk Update Data Anggaran (dengan baris ringkasan atas)
+    const exportedSample = [
+      "RINGKASAN DATA ANGGARAN AKTIF TAHUN 2026",
+      "Total CapEx,50000000,Total OpEx,0",
+      "Total Pagu Anggaran,50000000,Total Sisa Pagu Anggaran,50000000",
+      "",
+      "Kode Cost Center,Nama Path,Tipe Anggaran,Nama Anggaran,Kuartal Implementasi,Mata Anggaran,Realisasi (PR),Sedang Di-hold,Sisa Tersedia",
+      "CC-01,IT,CAPEX,Server Core,Q1,75000000,0,0,75000000",
+    ].join("\r\n");
+    const exportedFile = new File([exportedSample], "export-data-anggaran-2026.csv", {
+      type: "text/csv",
+    });
+    const parsedExport = await parseSpreadsheetRows(exportedFile);
+    expect(parsedExport.headers).toContain("kode_cost_center");
+    expect(parsedExport.headers).toContain("mata_anggaran");
+    expect(parsedExport.rows).toHaveLength(1);
+    expect(parsedExport.rows[0].values.mata_anggaran).toBe("75000000");
   });
 
   it("menolak file spreadsheet import yang melebihi batas 5 MB", async () => {

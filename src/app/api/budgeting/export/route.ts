@@ -316,7 +316,7 @@ export async function GET(request: Request) {
       "",
     ];
     const header =
-      "Kode Cost Center,Nama Path,Tipe Anggaran,Nama Anggaran,Kuartal Implementasi,Total Alokasi,Realisasi (PR),Sedang Di-hold,Sisa Tersedia";
+      "Kode Cost Center,Nama Path,Tipe Anggaran,Nama Anggaran,Kuartal Implementasi,Mata Anggaran,Realisasi (PR),Sedang Di-hold,Sisa Tersedia";
     const lines = budgetExportRows.map((r) =>
       [
         r.code,
@@ -426,7 +426,7 @@ export async function GET(request: Request) {
     "Tipe Anggaran",
     "Nama Anggaran",
     "Kuartal Implementasi",
-    "Total Alokasi",
+    "Mata Anggaran",
     "Realisasi (PR)",
     "Sedang Di-hold",
     "Sisa Tersedia",

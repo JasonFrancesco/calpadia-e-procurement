@@ -441,6 +441,7 @@ export function BudgetingConsole() {
 
   // Bagian C: Import Anggaran Modal (1x import merangkap semua unit / Cost Center Aktif)
   const [impModalOpen, setImpModalOpen] = useState(false);
+  const [impModalMode, setImpModalMode] = useState<"import" | "update">("import");
   const [impYear, setImpYear] = useState(new Date().getFullYear());
   const [impFile, setImpFile] = useState<File | null>(null);
   const [impPreview, setImpPreview] = useState<BudgetPreview | null>(null);
@@ -1008,8 +1009,9 @@ export function BudgetingConsole() {
     }
   };
 
-  // Bagian C: Import Anggaran Modal (1x import untuk semua Cost Center berstatus Aktif)
-  const openImportBudgetModal = () => {
+  // Bagian C: Import / Update Anggaran Modal (1x import untuk semua Cost Center berstatus Aktif)
+  const openImportBudgetModal = (mode: "import" | "update" = "import") => {
+    setImpModalMode(mode);
     setImpModalOpen(true);
     setImpFile(null);
     setImpPreview(null);
@@ -3001,55 +3003,8 @@ export function BudgetingConsole() {
                         <span>{allImportExpanded ? "Tutup Semua" : "Buka Semua"}</span>
                       </button>
                     )}
-                    {isFinanceTeam && (
-                      usableCostCenters.length > 0 ? (
-                        <div className="relative z-30">
-                          <button
-                            type="button"
-                            aria-expanded={openImportMenu === "template"}
-                            onClick={() =>
-                              setOpenImportMenu((prev) => (prev === "template" ? null : "template"))
-                            }
-                            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-success/60 bg-success-bg px-3 text-xs font-semibold text-success hover:bg-success hover:text-white transition-colors"
-                          >
-                            <DownloadSimple size={14} weight="bold" aria-hidden="true" />
-                            <span>Download Template Anggaran</span>
-                            <CaretDown size={12} weight="bold" aria-hidden="true" />
-                          </button>
-                          {openImportMenu === "template" && (
-                            <div className="absolute left-0 top-full z-30 mt-1.5 w-56 rounded-[6px] border border-border bg-panel p-1 shadow-lg">
-                              <a
-                                href="/api/templates/budget?format=xlsx"
-                                onClick={() => setOpenImportMenu(null)}
-                                className="flex items-center justify-between rounded-[4px] px-3 py-2 text-xs font-medium text-ink hover:bg-subtle"
-                              >
-                                <span>Template Excel (.xlsx)</span>
-                                <span className="font-mono text-[10px] text-success">Dropdown</span>
-                              </a>
-                              <a
-                                href="/api/templates/budget?format=csv"
-                                onClick={() => setOpenImportMenu(null)}
-                                className="flex items-center justify-between rounded-[4px] px-3 py-2 text-xs font-medium text-ink hover:bg-subtle"
-                              >
-                                <span>Template CSV (.csv)</span>
-                                <span className="font-mono text-[10px] text-ink-muted">Plain</span>
-                              </a>
-                            </div>
-                          )}
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled
-                          title="Aktif setelah kerangka Cost Center di-upload dan disetujui Finance Head"
-                          className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink-muted opacity-50 cursor-not-allowed"
-                        >
-                          <DownloadSimple size={14} weight="bold" aria-hidden="true" />
-                          <span>Download Template Anggaran</span>
-                        </button>
-                      )
-                    )}
-                    {(isFinanceTeam || isFinanceHead || isSuperAdmin) &&
+                    {!isFinanceTeam &&
+                      (isFinanceHead || isSuperAdmin) &&
                       (data.costCenters.length > 0 || yearAllocs.length > 0) && (
                         <div className="relative z-30">
                           <button
@@ -3132,14 +3087,28 @@ export function BudgetingConsole() {
                           disabled={usableCostCenters.length === 0}
                           title={
                             usableCostCenters.length > 0
-                              ? "Import Data Anggaran untuk seluruh unit / Cost Center Aktif sekaligus"
+                              ? "Download template dan import Data Anggaran baru untuk seluruh Cost Center Aktif"
                               : "Aktif setelah kerangka Cost Center di-upload dan disetujui Finance Head"
                           }
-                          onClick={openImportBudgetModal}
+                          onClick={() => openImportBudgetModal("import")}
                           className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-brand bg-brand-subtle px-3 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           <UploadSimple size={14} weight="bold" aria-hidden="true" />
                           <span>Import Data Anggaran</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={usableCostCenters.length === 0}
+                          title={
+                            usableCostCenters.length > 0
+                              ? "Ekspor data anggaran saat ini, edit, lalu upload kembali untuk update"
+                              : "Aktif setelah kerangka Cost Center di-upload dan disetujui Finance Head"
+                          }
+                          onClick={() => openImportBudgetModal("update")}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-success/60 bg-success-bg px-3 text-xs font-semibold text-success hover:bg-success hover:text-white transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <UploadSimple size={14} weight="bold" aria-hidden="true" />
+                          <span>Update Data Anggaran</span>
                         </button>
                         <button
                           type="button"
@@ -3707,28 +3676,32 @@ export function BudgetingConsole() {
         </div>
       )}
 
-      {/* MODAL IMPORT DATA ANGGARAN (1x Import merangkap seluruh unit / Cost Center Aktif) */}
+      {/* MODAL IMPORT / UPDATE DATA ANGGARAN (1x Import merangkap seluruh unit / Cost Center Aktif) */}
       {impModalOpen && (
         <div
           className="calpadia-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="Import Data Anggaran"
+          aria-label={impModalMode === "update" ? "Update Data Anggaran" : "Import Data Anggaran"}
         >
           <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-[8px] border border-border bg-panel p-6 shadow-lg">
             <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
               <div>
                 <h2 className="text-base font-semibold text-ink">
-                  Import Data Anggaran (Semua Unit / Cost Center Aktif)
+                  {impModalMode === "update"
+                    ? "Update Data Anggaran (Ekspor & Upload Revisi)"
+                    : "Import Data Anggaran (Semua Unit / Cost Center Aktif)"}
                 </h2>
                 <p className="mt-0.5 text-xs text-ink-secondary">
-                  Satu kali import merangkap seluruh Cost Center berstatus Aktif ({activeCostCenterCount} unit). Data yang disubmit berstatus Menunggu Approval Finance Head.
+                  {impModalMode === "update"
+                    ? `Ekspor data anggaran aktif tahun ${impYear}, ubah nominal atau tambah baris baru di Excel/CSV, lalu unggah kembali untuk approval Finance Head.`
+                    : `Satu kali import merangkap seluruh Cost Center berstatus Aktif (${activeCostCenterCount} unit). Data yang disubmit berstatus Menunggu Approval Finance Head.`}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setImpModalOpen(false)}
-                aria-label="Tutup modal Import Data Anggaran"
+                aria-label="Tutup modal Import / Update Data Anggaran"
                 className="rounded-[4px] p-1 text-ink-secondary hover:bg-subtle"
               >
                 <X size={18} aria-hidden="true" />
@@ -3736,23 +3709,66 @@ export function BudgetingConsole() {
             </div>
 
             <div className="mt-4 space-y-4">
-              {/* Info format template (diunduh dari tombol Download Template Anggaran di tab Import Data Anggaran) */}
-              <div className="rounded-[6px] border border-border bg-subtle/50 px-4 py-3 text-xs space-y-1">
-                <p className="font-semibold text-ink">
-                  Unggah Template Data Anggaran (Excel / CSV)
-                </p>
-                <p className="text-ink-secondary">
-                  Gunakan file dari tombol <strong className="text-ink">&quot;Download Template Anggaran&quot;</strong> pada tab <strong className="text-ink">Import Data Anggaran</strong> (aktif setelah struktur Cost Center disetujui Finance Head).
-                </p>
-                <p className="text-ink-muted">
-                  Urutan kolom: <code className="font-mono">Kode Unit</code> (Dropdown),{" "}
-                  <code className="font-mono">Nama Unit</code> (Auto-fill),{" "}
-                  <code className="font-mono">Mata Anggaran</code> (Nominal),{" "}
-                  <code className="font-mono">Nama Anggaran</code>,{" "}
-                  <code className="font-mono">Tipe Anggaran</code> (CapEx / OpEx / Adhoc),{" "}
-                  <code className="font-mono">Kuartal</code> (Q1–Q4).
-                </p>
-              </div>
+              {impModalMode === "import" ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-border bg-subtle/50 px-4 py-3">
+                  <div className="text-xs space-y-1">
+                    <p className="font-semibold text-ink">
+                      1. Download Template Anggaran (Excel / CSV)
+                    </p>
+                    <p className="text-ink-muted">
+                      Urutan kolom: <code className="font-mono">Kode Unit</code> (Dropdown),{" "}
+                      <code className="font-mono">Nama Unit</code> (Auto-fill),{" "}
+                      <code className="font-mono">Mata Anggaran</code> (Nominal),{" "}
+                      <code className="font-mono">Nama Anggaran</code>,{" "}
+                      <code className="font-mono">Tipe Anggaran</code> (CapEx / OpEx / Adhoc),{" "}
+                      <code className="font-mono">Kuartal</code> (Q1–Q4).
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <a
+                      href="/api/templates/budget?format=xlsx"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-success/60 bg-success-bg px-3 text-xs font-semibold text-success hover:bg-success hover:text-white transition-colors"
+                    >
+                      <DownloadSimple size={14} weight="bold" aria-hidden="true" />
+                      <span>Download Template (.xlsx)</span>
+                    </a>
+                    <a
+                      href="/api/templates/budget?format=csv"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
+                    >
+                      <DownloadSimple size={14} weight="bold" aria-hidden="true" />
+                      <span>Download Template (.csv)</span>
+                    </a>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-border bg-subtle/50 px-4 py-3">
+                  <div className="text-xs space-y-1">
+                    <p className="font-semibold text-ink">
+                      1. Ekspor Data Anggaran Saat Ini (Tahun {impYear})
+                    </p>
+                    <p className="text-ink-secondary">
+                      Unduh data anggaran aktif terbaru, edit nilai <code className="font-mono">Mata Anggaran</code> atau tambah baris baru di Excel/CSV, lalu unggah kembali di bawah.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <a
+                      href={`/api/budgeting/export?type=budgets&year=${impYear}&format=xlsx`}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-success/60 bg-success-bg px-3 text-xs font-semibold text-success hover:bg-success hover:text-white transition-colors"
+                    >
+                      <DownloadSimple size={14} weight="bold" aria-hidden="true" />
+                      <span>Ekspor Data (.xlsx)</span>
+                    </a>
+                    <a
+                      href={`/api/budgeting/export?type=budgets&year=${impYear}&format=csv`}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
+                    >
+                      <DownloadSimple size={14} weight="bold" aria-hidden="true" />
+                      <span>Ekspor Data (.csv)</span>
+                    </a>
+                  </div>
+                </div>
+              )}
 
               {/* Step 2: Pilih Tahun Anggaran dan file import, lalu klik Upload */}
               <div className="flex flex-wrap items-end gap-3">
@@ -3775,7 +3791,9 @@ export function BudgetingConsole() {
                 </div>
                 <div className="flex-1 min-w-[220px]">
                   <label htmlFor="modal-imp-file" className="mb-1 block text-xs font-semibold text-ink">
-                    File Import Anggaran (Excel/CSV, maks. 5 MB)
+                    {impModalMode === "update"
+                      ? "2. Pilih File Update Anggaran (Excel/CSV, maks. 5 MB)"
+                      : "2. Pilih File Import Anggaran (Excel/CSV, maks. 5 MB)"}
                   </label>
                   <input
                     id="modal-imp-file"
@@ -3833,7 +3851,11 @@ export function BudgetingConsole() {
                       onClick={() => void handleBudgetImport("submit")}
                       className="h-9 rounded-[6px] bg-brand px-4 text-xs font-semibold text-brand-fg hover:bg-brand-hover disabled:opacity-50"
                     >
-                      {impSubmitting ? "Mengirim..." : "Submit untuk Approval"}
+                      {impSubmitting
+                        ? "Mengirim..."
+                        : impModalMode === "update"
+                          ? "Submit Update untuk Approval"
+                          : "Submit untuk Approval"}
                     </button>
                   </div>
                   <div className="overflow-x-auto">
