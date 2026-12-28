@@ -82,7 +82,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ok: false,
-        error: `Kolom wajib tidak ditemukan: ${missingCols.join(", ")}. Gunakan template resmi dari Master Cost Center (Kode Unit, Nama Unit, Mata Anggaran, Nama Anggaran, Tipe Anggaran, Kuartal).`,
+        error: `Kolom wajib tidak ditemukan: ${missingCols.join(", ")}. Gunakan template resmi dari tab Import Data Anggaran (Kode Unit, Nama Unit, Mata Anggaran, Nama Anggaran, Tipe Anggaran, Kuartal).`,
       },
       { status: 400 },
     );
@@ -116,6 +116,8 @@ export async function POST(request: Request) {
       .trim()
       .toUpperCase();
     const nominalRaw = (row.values.mata_anggaran ?? row.values.nominal ?? "")
+      .trim()
+      .replace(/^rp\s*/i, "")
       .replace(/[.,\s]/g, "")
       .trim();
     const legacyAdhocRaw = isLegacySeparateAdhocCol
@@ -163,15 +165,14 @@ export async function POST(request: Request) {
       });
     }
 
-    const quarterValid = isAdhocRow
-      ? !quarterRaw || VALID_QUARTERS.has(quarterRaw)
-      : VALID_QUARTERS.has(quarterRaw);
+    // Adhoc tidak memiliki kuartal (selalu null); CapEx/OpEx wajib Q1-Q4
+    const quarterValid = isAdhocRow ? true : VALID_QUARTERS.has(quarterRaw);
     if (!quarterValid) {
       rowErrors.push({
         rowNo: row.rowNo,
         column: "Kuartal",
         value: row.values.kuartal ?? row.values.kuartal_implementasi ?? "",
-        message: "Kuartal wajib Q1, Q2, Q3, atau Q4.",
+        message: "Kuartal wajib Q1, Q2, Q3, atau Q4 untuk tipe CapEx/OpEx.",
       });
     }
 
@@ -193,14 +194,20 @@ export async function POST(request: Request) {
       seenKeys.add(dupKey);
     }
 
+    // Untuk Adhoc: Mata Anggaran bersifat opsional (boleh kosong / 0 atau > 0). Untuk CapEx/OpEx: wajib > 0.
     const isDigitsOnly = /^\d+$/.test(nominalRaw);
-    const nominalNum = Number(nominalRaw);
-    if (!nominalRaw || !isDigitsOnly || !Number.isFinite(nominalNum) || nominalNum <= 0) {
+    const nominalNum = nominalRaw === "" ? 0 : Number(nominalRaw);
+    const nominalValid = isAdhocRow
+      ? nominalRaw === "" || (isDigitsOnly && Number.isFinite(nominalNum) && nominalNum >= 0)
+      : nominalRaw.length > 0 && isDigitsOnly && Number.isFinite(nominalNum) && nominalNum > 0;
+    if (!nominalValid) {
       rowErrors.push({
         rowNo: row.rowNo,
         column: "Mata Anggaran",
         value: row.values.mata_anggaran ?? row.values.nominal ?? "",
-        message: "Mata Anggaran wajib berupa angka numerik lebih dari 0.",
+        message: isAdhocRow
+          ? "Mata Anggaran untuk tipe Adhoc wajib berupa angka numerik >= 0 (atau kosongkan jika 0)."
+          : "Mata Anggaran wajib berupa angka numerik lebih dari 0.",
       });
     }
 
@@ -222,9 +229,7 @@ export async function POST(request: Request) {
       isValidType &&
       (isAdhocRow || itemName.length > 0) &&
       quarterValid &&
-      isDigitsOnly &&
-      Number.isFinite(nominalNum) &&
-      nominalNum > 0 &&
+      nominalValid &&
       adhocValid
     ) {
       items.push({

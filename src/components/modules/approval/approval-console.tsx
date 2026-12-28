@@ -951,28 +951,52 @@ export function ApprovalConsole() {
                             <th className="px-3 py-2">Tipe Anggaran</th>
                             <th className="px-3 py-2">Nama Anggaran</th>
                             <th className="px-3 py-2">Kuartal</th>
-                            <th className="px-3 py-2 text-right">Nominal</th>
-                            <th className="px-3 py-2 text-right">Ad-hoc</th>
+                            <th className="px-3 py-2 text-right">Mata Anggaran</th>
+                            {activeSelected.detail.items.some((r) => (r.adhocAmount ?? 0) > 0) && (
+                              <th className="px-3 py-2 text-right">Ad-hoc</th>
+                            )}
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-border">
-                          {activeSelected.detail.items.map((row, idx) => (
-                            <tr key={idx}>
-                              <td className="px-3 py-2 font-mono font-semibold text-ink whitespace-nowrap">
-                                {row.costCenterCode}
-                              </td>
-                              <td className="px-3 py-2 text-ink">{row.costCenterName}</td>
-                              <td className="px-3 py-2 font-mono text-brand">{row.budgetType}</td>
-                              <td className="px-3 py-2 text-ink">{row.budgetName ?? row.itemName ?? "-"}</td>
-                              <td className="px-3 py-2 font-mono text-ink-secondary">{row.implementationQuarter ?? "Q1"}</td>
-                              <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict whitespace-nowrap">
-                                {formatIDR(row.allocatedBudget)}
-                              </td>
-                              <td className="px-3 py-2 text-right font-mono text-warning tabular-nums-strict whitespace-nowrap">
-                                {(row.adhocAmount ?? 0) > 0 ? formatIDR(row.adhocAmount ?? 0) : "—"}
-                              </td>
-                            </tr>
-                          ))}
+                          {activeSelected.detail.items.map((row, idx) => {
+                            const isAdhocRow = row.budgetType === "ADHOC";
+                            const hasLegacyAdhocCol = activeSelected.detail.items!.some(
+                              (r) => (r.adhocAmount ?? 0) > 0,
+                            );
+                            return (
+                              <tr key={idx}>
+                                <td className="px-3 py-2 font-mono font-semibold text-ink whitespace-nowrap">
+                                  {row.costCenterCode}
+                                </td>
+                                <td className="px-3 py-2 text-ink">{row.costCenterName}</td>
+                                <td className="px-3 py-2 whitespace-nowrap">
+                                  <span
+                                    className={
+                                      isAdhocRow
+                                        ? "inline-flex rounded-[4px] bg-warning-bg px-1.5 py-0.5 font-mono text-[11px] font-semibold text-warning"
+                                        : "inline-flex rounded-[4px] bg-brand-subtle px-1.5 py-0.5 font-mono text-[11px] font-semibold text-brand"
+                                    }
+                                  >
+                                    {isAdhocRow ? "AD-HOC" : row.budgetType}
+                                  </span>
+                                </td>
+                                <td className="px-3 py-2 text-ink">
+                                  {isAdhocRow ? "—" : (row.budgetName || row.itemName || "-")}
+                                </td>
+                                <td className="px-3 py-2 font-mono text-ink-secondary">
+                                  {isAdhocRow ? "—" : (row.implementationQuarter ?? "Q1")}
+                                </td>
+                                <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict whitespace-nowrap">
+                                  {formatIDR(row.allocatedBudget)}
+                                </td>
+                                {hasLegacyAdhocCol && (
+                                  <td className="px-3 py-2 text-right font-mono text-warning tabular-nums-strict whitespace-nowrap">
+                                    {(row.adhocAmount ?? 0) > 0 ? formatIDR(row.adhocAmount ?? 0) : "—"}
+                                  </td>
+                                )}
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>

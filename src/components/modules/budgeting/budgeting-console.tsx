@@ -198,7 +198,7 @@ interface BudgetPreview {
     costCenterName: string;
     budgetName?: string;
     budgetType: string;
-    implementationQuarter?: "Q1" | "Q2" | "Q3" | "Q4";
+    implementationQuarter?: "Q1" | "Q2" | "Q3" | "Q4" | null;
     itemName?: string;
     annualBudget: number;
     allocatedBudget: number;
@@ -457,9 +457,9 @@ export function BudgetingConsole() {
     {
       key: string;
       costCenterId: string;
-      budgetType: "CAPEX" | "OPEX";
+      budgetType: "CAPEX" | "OPEX" | "ADHOC";
       budgetName: string;
-      implementationQuarter: "Q1" | "Q2" | "Q3" | "Q4";
+      implementationQuarter: "Q1" | "Q2" | "Q3" | "Q4" | "";
       amount: string;
       adhocAmount: string;
     }[]
@@ -1040,31 +1040,36 @@ export function BudgetingConsole() {
     const payloadItems = [];
     for (let i = 0; i < manualRows.length; i++) {
       const r = manualRows[i];
-      const num = Number(r.amount);
+      const isAdhoc = r.budgetType === "ADHOC";
+      const num = r.amount ? Number(r.amount) : 0;
       if (!r.costCenterId) {
         setManualError(`Baris #${i + 1}: Pilih Cost Center terlebih dahulu.`);
         return;
       }
-      if (r.budgetName.trim().length < 2) {
-        setManualError(`Baris #${i + 1}: Nama Anggaran wajib diisi (min. 2 karakter).`);
-        return;
-      }
-      if (!Number.isFinite(num) || num <= 0) {
-        setManualError(`Baris #${i + 1}: Nominal wajib angka lebih dari 0.`);
-        return;
-      }
-      const adhocNum = r.adhocAmount ? Number(r.adhocAmount) : 0;
-      if (!Number.isFinite(adhocNum) || adhocNum < 0) {
-        setManualError(`Baris #${i + 1}: Nominal Ad-hoc harus angka >= 0.`);
+      if (!isAdhoc) {
+        if (r.budgetName.trim().length < 2) {
+          setManualError(`Baris #${i + 1}: Nama Anggaran wajib diisi (min. 2 karakter).`);
+          return;
+        }
+        if (!r.implementationQuarter) {
+          setManualError(`Baris #${i + 1}: Kuartal wajib dipilih untuk tipe CapEx/OpEx.`);
+          return;
+        }
+        if (!Number.isFinite(num) || num <= 0) {
+          setManualError(`Baris #${i + 1}: Mata Anggaran wajib angka lebih dari 0.`);
+          return;
+        }
+      } else if (!Number.isFinite(num) || num < 0) {
+        setManualError(`Baris #${i + 1}: Mata Anggaran Adhoc harus angka >= 0.`);
         return;
       }
       payloadItems.push({
         costCenterId: r.costCenterId,
         budgetType: r.budgetType,
-        budgetName: r.budgetName.trim(),
-        implementationQuarter: r.implementationQuarter,
+        budgetName: isAdhoc ? "" : r.budgetName.trim(),
+        implementationQuarter: isAdhoc ? null : r.implementationQuarter,
         amount: num,
-        adhocAmount: adhocNum,
+        adhocAmount: 0,
       });
     }
 
@@ -3501,24 +3506,41 @@ export function BudgetingConsole() {
                           <th className="px-3 py-2">Tipe Anggaran</th>
                           <th className="px-3 py-2">Nama Anggaran</th>
                           <th className="px-3 py-2">Kuartal</th>
-                          <th className="px-3 py-2 text-right">Nominal</th>
+                          <th className="px-3 py-2 text-right">Mata Anggaran</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border bg-panel">
-                        {impPreview.items.map((it, idx) => (
-                          <tr key={idx}>
-                            <td className="px-3 py-2 font-mono font-semibold text-ink whitespace-nowrap">
-                              {it.costCenterCode}
-                            </td>
-                            <td className="px-3 py-2 text-ink">{it.costCenterName}</td>
-                            <td className="px-3 py-2 font-mono text-brand">{it.budgetType}</td>
-                            <td className="px-3 py-2 text-ink">{it.budgetName ?? it.itemName ?? "-"}</td>
-                            <td className="px-3 py-2 font-mono text-ink-secondary">{it.implementationQuarter ?? "Q1"}</td>
-                            <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict whitespace-nowrap">
-                              {formatIDR(it.allocatedBudget)}
-                            </td>
-                          </tr>
-                        ))}
+                        {impPreview.items.map((it, idx) => {
+                          const isAdhocRow = it.budgetType === "ADHOC";
+                          return (
+                            <tr key={idx}>
+                              <td className="px-3 py-2 font-mono font-semibold text-ink whitespace-nowrap">
+                                {it.costCenterCode}
+                              </td>
+                              <td className="px-3 py-2 text-ink">{it.costCenterName}</td>
+                              <td className="px-3 py-2 whitespace-nowrap">
+                                <span
+                                  className={
+                                    isAdhocRow
+                                      ? "inline-flex rounded-[4px] bg-warning-bg px-1.5 py-0.5 font-mono text-[11px] font-semibold text-warning"
+                                      : "inline-flex rounded-[4px] bg-brand-subtle px-1.5 py-0.5 font-mono text-[11px] font-semibold text-brand"
+                                  }
+                                >
+                                  {isAdhocRow ? "AD-HOC" : it.budgetType}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2 text-ink">
+                                {isAdhocRow ? "—" : (it.budgetName || it.itemName || "-")}
+                              </td>
+                              <td className="px-3 py-2 font-mono text-ink-secondary">
+                                {isAdhocRow ? "—" : (it.implementationQuarter ?? "Q1")}
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict whitespace-nowrap">
+                                {formatIDR(it.allocatedBudget)}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -4688,7 +4710,7 @@ export function BudgetingConsole() {
                   Input Data Anggaran Manual
                 </h2>
                 <p className="mt-0.5 text-xs text-ink-secondary">
-                  Tambahkan satu atau beberapa pos anggaran secara manual beserta dana Ad-hoc opsional untuk masing-masing Cost Center (Unit, Sub-unit, atau Sub sub-unit). Semua baris dikirim sebagai 1 batch ke List Approval Finance Head.
+                  Tambahkan pos anggaran CapEx, OpEx, atau Adhoc (opsional 0 atau &gt; 0, tanpa kuartal) untuk masing-masing Cost Center. Semua baris dikirim sebagai 1 batch ke List Approval Finance Head.
                 </p>
               </div>
               <button
@@ -4799,26 +4821,39 @@ export function BudgetingConsole() {
                         <label className="field-label">Tipe *</label>
                         <select
                           value={row.budgetType}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            const nextType = e.target.value as "CAPEX" | "OPEX" | "ADHOC";
                             setManualRows((prev) =>
                               prev.map((r) =>
                                 r.key === row.key
-                                  ? { ...r, budgetType: e.target.value as "CAPEX" | "OPEX" }
+                                  ? {
+                                      ...r,
+                                      budgetType: nextType,
+                                      implementationQuarter:
+                                        nextType === "ADHOC"
+                                          ? ""
+                                          : r.implementationQuarter || "Q1",
+                                      budgetName: nextType === "ADHOC" ? "" : r.budgetName,
+                                    }
                                   : r,
                               ),
-                            )
-                          }
+                            );
+                          }}
                           className="field-control-sm font-mono"
                         >
                           <option value="CAPEX">CapEx</option>
                           <option value="OPEX">OpEx</option>
+                          <option value="ADHOC">Adhoc</option>
                         </select>
                       </div>
 
                       <div className="sm:col-span-2">
-                        <label className="field-label">Kuartal *</label>
+                        <label className="field-label">
+                          Kuartal {row.budgetType === "ADHOC" ? "(—)" : "*"}
+                        </label>
                         <select
-                          value={row.implementationQuarter}
+                          value={row.budgetType === "ADHOC" ? "" : row.implementationQuarter}
+                          disabled={row.budgetType === "ADHOC"}
                           onChange={(e) =>
                             setManualRows((prev) =>
                               prev.map((r) =>
@@ -4835,19 +4870,27 @@ export function BudgetingConsole() {
                               ),
                             )
                           }
-                          className="field-control-sm font-mono"
+                          className="field-control-sm font-mono disabled:opacity-60"
                         >
-                          <option value="Q1">Q1</option>
-                          <option value="Q2">Q2</option>
-                          <option value="Q3">Q3</option>
-                          <option value="Q4">Q4</option>
+                          {row.budgetType === "ADHOC" ? (
+                            <option value="">— (Tanpa Kuartal)</option>
+                          ) : (
+                            <>
+                              <option value="Q1">Q1</option>
+                              <option value="Q2">Q2</option>
+                              <option value="Q3">Q3</option>
+                              <option value="Q4">Q4</option>
+                            </>
+                          )}
                         </select>
                       </div>
 
                       <div className="sm:col-span-3">
-                        <label className="field-label">Nominal (Rp) *</label>
+                        <label className="field-label">
+                          Mata Anggaran (Rp) {row.budgetType === "ADHOC" ? "(Opsional)" : "*"}
+                        </label>
                         <NominalInput
-                          required
+                          required={row.budgetType !== "ADHOC"}
                           value={row.amount}
                           onValueChange={(v) =>
                             setManualRows((prev) =>
@@ -4856,17 +4899,24 @@ export function BudgetingConsole() {
                               ),
                             )
                           }
-                          placeholder="Contoh: 500.000.000"
+                          placeholder={
+                            row.budgetType === "ADHOC"
+                              ? "0 (Opsional, 0 atau > 0)"
+                              : "Contoh: 500.000.000"
+                          }
                           className="field-control-sm font-mono"
                         />
                       </div>
 
-                      <div className="sm:col-span-8">
-                        <label className="field-label">Nama Anggaran *</label>
+                      <div className="sm:col-span-12">
+                        <label className="field-label">
+                          Nama Anggaran {row.budgetType === "ADHOC" ? "(Tidak diperlukan)" : "*"}
+                        </label>
                         <input
                           type="text"
-                          required
-                          value={row.budgetName}
+                          required={row.budgetType !== "ADHOC"}
+                          disabled={row.budgetType === "ADHOC"}
+                          value={row.budgetType === "ADHOC" ? "" : row.budgetName}
                           onChange={(e) =>
                             setManualRows((prev) =>
                               prev.map((r) =>
@@ -4874,24 +4924,12 @@ export function BudgetingConsole() {
                               ),
                             )
                           }
-                          placeholder="Contoh: Pengadaan Server Core"
-                          className="field-control-sm"
-                        />
-                      </div>
-
-                      <div className="sm:col-span-4">
-                        <label className="field-label">Ad-hoc (Rp · Opsional)</label>
-                        <NominalInput
-                          value={row.adhocAmount}
-                          onValueChange={(v) =>
-                            setManualRows((prev) =>
-                              prev.map((r) =>
-                                r.key === row.key ? { ...r, adhocAmount: v } : r,
-                              ),
-                            )
+                          placeholder={
+                            row.budgetType === "ADHOC"
+                              ? "Tidak diperlukan untuk tipe Adhoc"
+                              : "Contoh: Pengadaan Server Core"
                           }
-                          placeholder="Contoh: 50.000.000"
-                          className="field-control-sm font-mono"
+                          className="field-control-sm disabled:opacity-60"
                         />
                       </div>
                     </div>
@@ -4901,14 +4939,13 @@ export function BudgetingConsole() {
 
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
                 <div className="text-xs text-ink-secondary">
-                  Total Batch ({manualRows.length} baris, termasuk Ad-hoc):{" "}
+                  Total Batch ({manualRows.length} baris):{" "}
                   <span className="font-mono text-sm font-semibold text-brand tabular-nums-strict">
                     {formatIDR(
                       manualRows.reduce(
                         (sum, r) =>
                           sum +
-                          (Number.isFinite(Number(r.amount)) ? Math.max(0, Number(r.amount)) : 0) +
-                          (Number.isFinite(Number(r.adhocAmount)) ? Math.max(0, Number(r.adhocAmount)) : 0),
+                          (Number.isFinite(Number(r.amount)) ? Math.max(0, Number(r.amount)) : 0),
                         0,
                       ),
                     )}

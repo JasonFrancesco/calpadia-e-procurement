@@ -62,6 +62,33 @@ describe("Milestone 2 Business Rules (FR-04 Budgeting & FR-05 Katalog)", () => {
     expect(bgWs?.getCell("A6").dataValidation?.formulae?.[0]).toBe("=Master_Cost_Center!$A$2:$A$3");
     expect(bgWs?.getCell("E6").dataValidation?.formulae?.[0]).toBe('"CapEx,OpEx,Adhoc"');
     expect(bgWs?.getCell("F6").dataValidation?.formulae?.[0]).toBe('"Q1,Q2,Q3,Q4"');
+    expect(bgWs?.getCell("F6").dataValidation?.allowBlank).toBe(true);
+
+    // Verifikasi parsing CSV dengan baris Adhoc opsional (Mata Anggaran = 0, Nama Anggaran & Kuartal kosong)
+    const csvSample = [
+      "Kode Unit,Nama Unit,Mata Anggaran,Nama Anggaran,Tipe Anggaran,Kuartal",
+      "CC-01,IT,50000000,Server Core,CapEx,Q1",
+      "CC-01,IT,0,,Adhoc,",
+    ].join("\r\n");
+    const csvFile = new File([csvSample], "anggaran-adhoc.csv", { type: "text/csv" });
+    const parsedCsv = await parseSpreadsheetRows(csvFile);
+    expect(parsedCsv.headers).toEqual([
+      "kode_unit",
+      "nama_unit",
+      "mata_anggaran",
+      "nama_anggaran",
+      "tipe_anggaran",
+      "kuartal",
+    ]);
+    expect(parsedCsv.rows).toHaveLength(2);
+    expect(parsedCsv.rows[1].values).toEqual({
+      kode_unit: "CC-01",
+      nama_unit: "IT",
+      mata_anggaran: "0",
+      nama_anggaran: "",
+      tipe_anggaran: "Adhoc",
+      kuartal: "",
+    });
   });
 
   it("menolak file spreadsheet import yang melebihi batas 5 MB", async () => {

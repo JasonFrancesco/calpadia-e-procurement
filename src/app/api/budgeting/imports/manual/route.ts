@@ -13,14 +13,40 @@ import {
   type BudgetImportItemRecord,
 } from "@/lib/store";
 
-const manualRowSchema = z.object({
-  costCenterId: z.string().min(1, "Cost Center wajib dipilih."),
-  budgetType: z.enum(["CAPEX", "OPEX"]),
-  budgetName: z.string().trim().min(2, "Nama Anggaran minimal 2 karakter.").max(160),
-  implementationQuarter: z.enum(["Q1", "Q2", "Q3", "Q4"]),
-  amount: z.coerce.number().positive("Nominal anggaran wajib lebih dari 0."),
-  adhocAmount: z.coerce.number().min(0, "Nominal Ad-hoc minimal 0.").optional().default(0),
-});
+const manualRowSchema = z
+  .object({
+    costCenterId: z.string().min(1, "Cost Center wajib dipilih."),
+    budgetType: z.enum(["CAPEX", "OPEX", "ADHOC"]),
+    budgetName: z.string().trim().max(160).optional().default(""),
+    implementationQuarter: z.enum(["Q1", "Q2", "Q3", "Q4"]).nullable().optional().default(null),
+    amount: z.coerce.number().min(0, "Mata Anggaran tidak boleh negatif.").optional().default(0),
+    adhocAmount: z.coerce.number().min(0, "Nominal Ad-hoc minimal 0.").optional().default(0),
+  })
+  .superRefine((row, ctx) => {
+    if (row.budgetType !== "ADHOC") {
+      if (row.budgetName.trim().length < 2) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["budgetName"],
+          message: "Nama Anggaran minimal 2 karakter untuk CapEx/OpEx.",
+        });
+      }
+      if (!row.implementationQuarter) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["implementationQuarter"],
+          message: "Kuartal wajib dipilih (Q1–Q4) untuk CapEx/OpEx.",
+        });
+      }
+      if (row.amount <= 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["amount"],
+          message: "Mata Anggaran wajib lebih dari 0 untuk CapEx/OpEx.",
+        });
+      }
+    }
+  });
 
 const manualBudgetSchema = z.object({
   fiscalYear: z.coerce.number().int().min(2020).max(2100),
@@ -72,17 +98,18 @@ export async function POST(request: Request) {
         };
       }
 
+      const isAdhoc = row.budgetType === "ADHOC";
       resolvedItems.push({
         costCenterId: cc.id,
         costCenterCode: cc.code,
         costCenterName: cc.name,
-        budgetName: row.budgetName,
+        budgetName: isAdhoc ? "" : row.budgetName.trim(),
         budgetType: row.budgetType,
-        implementationQuarter: row.implementationQuarter,
-        itemName: row.budgetName,
+        implementationQuarter: isAdhoc ? null : row.implementationQuarter!,
+        itemName: isAdhoc ? "Adhoc" : row.budgetName.trim(),
         annualBudget: row.amount,
         allocatedBudget: row.amount,
-        adhocAmount: row.adhocAmount ?? 0,
+        adhocAmount: isAdhoc ? 0 : (row.adhocAmount ?? 0),
       });
     }
 

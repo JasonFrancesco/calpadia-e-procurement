@@ -184,7 +184,7 @@ export async function generateBudgetTemplateBuffer(
       formulae: ['"Q1,Q2,Q3,Q4"'],
       showErrorMessage: true,
       errorTitle: "Kuartal Tidak Valid",
-      error: "Pilih Q1, Q2, Q3, atau Q4.",
+      error: "Pilih Q1, Q2, Q3, atau Q4 (kosongkan jika Tipe Anggaran = Adhoc).",
     };
   }
 
