@@ -7,10 +7,13 @@ import { getCurrentSession, hasAnyRole } from "@/lib/session";
 import { appendAuditLog, mutateStore } from "@/lib/store";
 
 const updateAllocationSchema = z.object({
-  budgetType: z.enum(["CAPEX", "OPEX", "ADHOC"]),
-  budgetName: z.string().trim().max(200),
-  implementationQuarter: z.enum(["Q1", "Q2", "Q3", "Q4"]).nullable(),
-  allocatedAmount: z.coerce.number().min(0, "Mata Anggaran tidak boleh negatif."),
+  budgetType: z.enum(["CAPEX", "OPEX"]),
+  budgetName: z
+    .string()
+    .trim()
+    .min(2, "Nama Anggaran wajib diisi (minimal 2 karakter).")
+    .max(200, "Nama Anggaran maksimal 200 karakter."),
+  implementationQuarter: z.enum(["Q1", "Q2", "Q3", "Q4"]),
 });
 
 const ACTIVE_PLAN_STATUSES = new Set([
@@ -31,7 +34,8 @@ export async function PATCH(
     );
   }
 
-  const parsed = updateAllocationSchema.safeParse(await request.json().catch(() => null));
+  const rawBody = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+  const parsed = updateAllocationSchema.safeParse(rawBody);
   if (!parsed.success) {
     return NextResponse.json(
       {
@@ -56,6 +60,29 @@ export async function PATCH(
       };
     }
 
+    if (isAdhocAllocation(alloc)) {
+      return {
+        status: 400 as const,
+        body: { ok: false, error: "Mata anggaran Ad-hoc tidak dapat diedit." },
+      };
+    }
+
+    if (
+      rawBody &&
+      "allocatedAmount" in rawBody &&
+      rawBody.allocatedAmount !== undefined &&
+      Number(rawBody.allocatedAmount) !== alloc.allocatedAmount
+    ) {
+      return {
+        status: 400 as const,
+        body: {
+          ok: false,
+          error:
+            "Nominal Mata Anggaran tidak dapat diedit. Gunakan fitur Realokasi Anggaran atau Update Data Anggaran.",
+        },
+      };
+    }
+
     const pendingRealloc = (data.budgetReallocations ?? []).find(
       (r) =>
         r.status === "PENDING_APPROVAL" &&
@@ -72,85 +99,41 @@ export async function PATCH(
       };
     }
 
-    const currentlyAdhoc = isAdhocAllocation(alloc);
-    if (currentlyAdhoc && input.budgetType !== "ADHOC") {
-      return {
-        status: 400 as const,
-        body: { ok: false, error: "Tipe anggaran Ad-hoc tidak dapat diubah menjadi CapEx/OpEx." },
-      };
-    }
-    if (!currentlyAdhoc && input.budgetType === "ADHOC") {
-      return {
-        status: 400 as const,
-        body: { ok: false, error: "Tipe anggaran CapEx/OpEx tidak dapat diubah menjadi Ad-hoc." },
-      };
-    }
-
     const minUsed = alloc.realizedAmount + alloc.heldAmount;
-    if (input.allocatedAmount < minUsed) {
-      return {
-        status: 400 as const,
-        body: {
-          ok: false,
-          error: `Mata Anggaran tidak boleh lebih kecil dari total yang sudah terpakai & di-hold (${formatIDR(minUsed)}).`,
-        },
-      };
-    }
-
     const hasActivePlans = data.budgetPlans.some(
       (p) =>
         ACTIVE_PLAN_STATUSES.has(p.status) &&
         (p.budgetAllocationId === alloc.id || p.adhocAllocationId === alloc.id),
     );
 
-    if (!currentlyAdhoc) {
-      if (input.budgetName.trim().length < 2) {
-        return {
-          status: 400 as const,
-          body: { ok: false, error: "Nama Anggaran wajib diisi (minimal 2 karakter)." },
-        };
-      }
-      if (!input.implementationQuarter) {
-        return {
-          status: 400 as const,
-          body: { ok: false, error: "Kuartal wajib dipilih (Q1–Q4) untuk tipe CapEx/OpEx." },
-        };
-      }
-      if (input.allocatedAmount <= 0) {
-        return {
-          status: 400 as const,
-          body: { ok: false, error: "Mata Anggaran wajib lebih dari 0 untuk tipe CapEx/OpEx." },
-        };
-      }
-      if (input.budgetType !== alloc.budgetType && (hasActivePlans || minUsed > 0)) {
-        return {
-          status: 400 as const,
-          body: {
-            ok: false,
-            error:
-              "Tipe anggaran tidak dapat diubah karena pos ini sudah memiliki Budget Hold atau PR aktif.",
-          },
-        };
-      }
+    if (input.budgetType !== alloc.budgetType && (hasActivePlans || minUsed > 0)) {
+      return {
+        status: 400 as const,
+        body: {
+          ok: false,
+          error:
+            "Tipe anggaran tidak dapat diubah karena mata anggaran ini sudah memiliki Budget Hold atau PR aktif.",
+        },
+      };
+    }
 
-      const dup = data.budgetAllocations.find(
-        (other) =>
-          other.id !== alloc.id &&
-          other.costCenterId === alloc.costCenterId &&
-          other.fiscalYear === alloc.fiscalYear &&
-          other.budgetType === input.budgetType &&
-          (other.implementationQuarter ?? "Q1") === input.implementationQuarter &&
-          other.budgetName.trim().toLowerCase() === input.budgetName.trim().toLowerCase(),
-      );
-      if (dup) {
-        return {
-          status: 409 as const,
-          body: {
-            ok: false,
-            error: `Mata anggaran "${input.budgetName.trim()}" (${input.budgetType} · ${input.implementationQuarter}) sudah ada pada Cost Center dan tahun ini.`,
-          },
-        };
-      }
+    const dup = data.budgetAllocations.find(
+      (other) =>
+        other.id !== alloc.id &&
+        other.costCenterId === alloc.costCenterId &&
+        other.fiscalYear === alloc.fiscalYear &&
+        other.budgetType === input.budgetType &&
+        (other.implementationQuarter ?? "Q1") === input.implementationQuarter &&
+        other.budgetName.trim().toLowerCase() === input.budgetName.trim().toLowerCase(),
+    );
+    if (dup) {
+      return {
+        status: 409 as const,
+        body: {
+          ok: false,
+          error: `Mata anggaran "${input.budgetName.trim()}" (${input.budgetType} · ${input.implementationQuarter}) sudah ada pada Cost Center dan tahun ini.`,
+        },
+      };
     }
 
     const now = new Date().toISOString();
@@ -158,22 +141,15 @@ export async function PATCH(
       budgetType: alloc.budgetType,
       budgetName: alloc.budgetName,
       implementationQuarter: alloc.implementationQuarter,
-      allocatedAmount: alloc.allocatedAmount,
     };
 
-    const nextName = currentlyAdhoc ? "" : input.budgetName.trim();
-    const nextQuarter = currentlyAdhoc ? null : input.implementationQuarter;
-    const nextType = currentlyAdhoc ? "ADHOC" : input.budgetType;
-    const amountDelta = input.allocatedAmount - alloc.allocatedAmount;
-
-    alloc.budgetType = nextType;
+    const nextName = input.budgetName.trim();
+    alloc.budgetType = input.budgetType;
     alloc.budgetName = nextName;
-    alloc.implementationQuarter = nextQuarter;
-    alloc.allocatedAmount = input.allocatedAmount;
-    alloc.annualAmount = input.allocatedAmount;
+    alloc.implementationQuarter = input.implementationQuarter;
     alloc.updatedAt = now;
 
-    if (!currentlyAdhoc && oldValues.budgetName !== nextName) {
+    if (oldValues.budgetName !== nextName) {
       for (const plan of data.budgetPlans) {
         if (plan.budgetAllocationId === alloc.id) {
           plan.budgetName = nextName;
@@ -183,28 +159,6 @@ export async function PATCH(
 
     const cc = data.costCenters.find((c) => c.id === alloc.costCenterId);
     const ccCode = cc?.code ?? "-";
-    const remainingAfter = Math.max(
-      0,
-      alloc.allocatedAmount - alloc.realizedAmount - alloc.heldAmount,
-    );
-
-    if (amountDelta !== 0) {
-      data.budgetLedgerHistories.unshift({
-        id: crypto.randomUUID(),
-        budgetAllocationId: alloc.id,
-        budgetPlanId: null,
-        costCenterCode: ccCode,
-        budgetType: alloc.budgetType,
-        movementType: "ALLOCATE",
-        amountDelta,
-        balanceAfter: remainingAfter,
-        notes: currentlyAdhoc
-          ? `Edit Anggaran Ad-hoc ${ccCode} [${alloc.fiscalYear}]: ${formatIDR(oldValues.allocatedAmount)} → ${formatIDR(alloc.allocatedAmount)}`
-          : `Edit Mata Anggaran [${alloc.budgetName} · ${alloc.implementationQuarter} ${alloc.fiscalYear}]: ${formatIDR(oldValues.allocatedAmount)} → ${formatIDR(alloc.allocatedAmount)}`,
-        actorUsername: session.username,
-        createdAt: now,
-      });
-    }
 
     appendAuditLog(data, {
       actorUserId: session.id,
@@ -220,18 +174,15 @@ export async function PATCH(
         budgetType: alloc.budgetType,
         budgetName: alloc.budgetName,
         implementationQuarter: alloc.implementationQuarter,
-        allocatedAmount: alloc.allocatedAmount,
       },
-      notes: currentlyAdhoc
-        ? `Memperbarui dana Ad-hoc ${ccCode} (${alloc.fiscalYear}) menjadi ${formatIDR(alloc.allocatedAmount)}.`
-        : `Memperbarui mata anggaran ${ccCode} · ${alloc.budgetType} "${alloc.budgetName}" (${alloc.implementationQuarter} ${alloc.fiscalYear}) menjadi ${formatIDR(alloc.allocatedAmount)}.`,
+      notes: `Memperbarui rincian mata anggaran ${ccCode} · ${alloc.budgetType} "${alloc.budgetName}" (${alloc.implementationQuarter} ${alloc.fiscalYear}); nominal tetap ${formatIDR(alloc.allocatedAmount)}.`,
     });
 
     return {
       status: 200 as const,
       body: {
         ok: true,
-        message: "Mata anggaran berhasil diperbarui.",
+        message: "Rincian mata anggaran berhasil diperbarui.",
         data: alloc,
       },
     };
@@ -266,6 +217,13 @@ export async function DELETE(
     }
 
     const alloc = data.budgetAllocations[idx];
+    if (isAdhocAllocation(alloc)) {
+      return {
+        status: 400 as const,
+        body: { ok: false, error: "Mata anggaran Ad-hoc tidak dapat dihapus." },
+      };
+    }
+
     if (alloc.realizedAmount > 0 || alloc.heldAmount > 0) {
       return {
         status: 409 as const,
@@ -312,7 +270,6 @@ export async function DELETE(
     const cc = data.costCenters.find((c) => c.id === removed.costCenterId);
     const ccCode = cc?.code ?? "-";
     const now = new Date().toISOString();
-    const isAdhoc = isAdhocAllocation(removed);
 
     data.budgetLedgerHistories.unshift({
       id: crypto.randomUUID(),
@@ -323,9 +280,7 @@ export async function DELETE(
       movementType: "RELEASE_CANCEL",
       amountDelta: -removed.allocatedAmount,
       balanceAfter: 0,
-      notes: isAdhoc
-        ? `Hapus Anggaran Ad-hoc ${ccCode} [${removed.fiscalYear}] (${formatIDR(removed.allocatedAmount)})`
-        : `Hapus Mata Anggaran [${removed.budgetName} · ${removed.implementationQuarter ?? "Q1"} ${removed.fiscalYear}] (${formatIDR(removed.allocatedAmount)})`,
+      notes: `Hapus Mata Anggaran [${removed.budgetName} · ${removed.implementationQuarter ?? "Q1"} ${removed.fiscalYear}] (${formatIDR(removed.allocatedAmount)})`,
       actorUsername: session.username,
       createdAt: now,
     });
@@ -347,18 +302,14 @@ export async function DELETE(
         implementationQuarter: removed.implementationQuarter,
         allocatedAmount: removed.allocatedAmount,
       },
-      notes: isAdhoc
-        ? `Menghapus mata anggaran Ad-hoc ${ccCode} (${removed.fiscalYear}) senilai ${formatIDR(removed.allocatedAmount)}.`
-        : `Menghapus mata anggaran ${ccCode} · ${removed.budgetType} "${removed.budgetName}" (${removed.implementationQuarter ?? "Q1"} ${removed.fiscalYear}) senilai ${formatIDR(removed.allocatedAmount)}.`,
+      notes: `Menghapus mata anggaran ${ccCode} · ${removed.budgetType} "${removed.budgetName}" (${removed.implementationQuarter ?? "Q1"} ${removed.fiscalYear}) senilai ${formatIDR(removed.allocatedAmount)}.`,
     });
 
     return {
       status: 200 as const,
       body: {
         ok: true,
-        message: isAdhoc
-          ? `Mata anggaran Ad-hoc (${ccCode}) berhasil dihapus.`
-          : `Mata anggaran "${removed.budgetName}" berhasil dihapus.`,
+        message: `Mata anggaran "${removed.budgetName}" berhasil dihapus.`,
       },
     };
   });

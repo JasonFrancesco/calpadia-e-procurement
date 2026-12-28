@@ -459,10 +459,9 @@ export function BudgetingConsole() {
     openUp: boolean;
   } | null>(null);
   const [editAllocTarget, setEditAllocTarget] = useState<BudgetAllocation | null>(null);
-  const [editAllocType, setEditAllocType] = useState<"CAPEX" | "OPEX" | "ADHOC">("CAPEX");
+  const [editAllocType, setEditAllocType] = useState<"CAPEX" | "OPEX">("CAPEX");
   const [editAllocName, setEditAllocName] = useState("");
   const [editAllocQuarter, setEditAllocQuarter] = useState<"Q1" | "Q2" | "Q3" | "Q4">("Q1");
-  const [editAllocAmount, setEditAllocAmount] = useState("");
   const [editAllocError, setEditAllocError] = useState<string | null>(null);
   const [editAllocSubmitting, setEditAllocSubmitting] = useState(false);
   const [deleteAllocTarget, setDeleteAllocTarget] = useState<BudgetAllocation | null>(null);
@@ -1450,30 +1449,22 @@ export function BudgetingConsole() {
   };
 
   const openEditAllocModal = (alloc: BudgetAllocation) => {
+    if (alloc.budgetType === "ADHOC") return;
     setEditAllocTarget(alloc);
     setEditAllocType(alloc.budgetType);
-    setEditAllocName(alloc.budgetType === "ADHOC" ? "" : alloc.budgetName);
+    setEditAllocName(alloc.budgetName);
     setEditAllocQuarter(alloc.implementationQuarter ?? "Q1");
-    setEditAllocAmount(String(alloc.allocatedAmount));
     setEditAllocError(null);
   };
 
   const handleEditAllocSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!editAllocTarget) return;
+    if (!editAllocTarget || editAllocTarget.budgetType === "ADHOC") return;
     setEditAllocError(null);
     setNotice(null);
 
-    const isAdhoc = editAllocTarget.budgetType === "ADHOC";
-    const num = editAllocAmount ? Number(editAllocAmount) : 0;
-    if (!isAdhoc && editAllocName.trim().length < 2) {
+    if (editAllocName.trim().length < 2) {
       setEditAllocError("Nama Anggaran wajib diisi (minimal 2 karakter).");
-      return;
-    }
-    if (!Number.isFinite(num) || (isAdhoc ? num < 0 : num <= 0)) {
-      setEditAllocError(
-        isAdhoc ? "Mata Anggaran Ad-hoc harus angka >= 0." : "Mata Anggaran wajib lebih dari 0.",
-      );
       return;
     }
 
@@ -1483,10 +1474,9 @@ export function BudgetingConsole() {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          budgetType: isAdhoc ? "ADHOC" : editAllocType,
-          budgetName: isAdhoc ? "" : editAllocName.trim(),
-          implementationQuarter: isAdhoc ? null : editAllocQuarter,
-          allocatedAmount: num,
+          budgetType: editAllocType,
+          budgetName: editAllocName.trim(),
+          implementationQuarter: editAllocQuarter,
         }),
       });
       const json = (await res.json()) as { ok: boolean; error?: string; message?: string };
@@ -5128,7 +5118,7 @@ export function BudgetingConsole() {
               <Eye size={14} weight="bold" className="text-brand" aria-hidden="true" />
               <span>Lihat Detail</span>
             </button>
-            {isFinanceTeam && (
+            {isFinanceTeam && openAllocMenu.alloc.budgetType !== "ADHOC" && (
               <>
                 <button
                   type="button"
@@ -5164,10 +5154,9 @@ export function BudgetingConsole() {
         </>
       )}
 
-      {/* MODAL EDIT POS ANGGARAN */}
-      {editAllocTarget && (() => {
+      {/* MODAL EDIT MATA ANGGARAN */}
+      {editAllocTarget && editAllocTarget.budgetType !== "ADHOC" && (() => {
         const cc = ccMap.get(editAllocTarget.costCenterId);
-        const isAdhoc = editAllocTarget.budgetType === "ADHOC";
         const minUsed = editAllocTarget.realizedAmount + editAllocTarget.heldAmount;
         const hasUsage = minUsed > 0;
 
@@ -5210,82 +5199,75 @@ export function BudgetingConsole() {
 
                 {hasUsage && (
                   <div className="rounded-[6px] border border-warning/40 bg-warning-bg px-3.5 py-2.5 text-xs text-warning">
-                    Pos ini sudah memiliki dana terpakai / di-hold sebesar{" "}
-                    <strong className="font-mono">{formatIDR(minUsed)}</strong>. Mata Anggaran baru tidak boleh di bawah nominal tersebut.
+                    Mata anggaran ini sudah memiliki Budget Hold / PR aktif ({formatIDR(minUsed)}), sehingga Tipe Anggaran dikunci.
                   </div>
                 )}
 
-                {!isAdhoc ? (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div>
-                      <label htmlFor="edit-alloc-type" className="field-label">
-                        Tipe Anggaran <span className="text-danger">*</span>
-                      </label>
-                      <select
-                        id="edit-alloc-type"
-                        value={editAllocType}
-                        disabled={hasUsage}
-                        onChange={(e) => setEditAllocType(e.target.value as "CAPEX" | "OPEX")}
-                        className="field-control-sm font-mono disabled:opacity-60"
-                      >
-                        <option value="CAPEX">CapEx</option>
-                        <option value="OPEX">OpEx</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label htmlFor="edit-alloc-quarter" className="field-label">
-                        Kuartal <span className="text-danger">*</span>
-                      </label>
-                      <select
-                        id="edit-alloc-quarter"
-                        value={editAllocQuarter}
-                        onChange={(e) =>
-                          setEditAllocQuarter(e.target.value as "Q1" | "Q2" | "Q3" | "Q4")
-                        }
-                        className="field-control-sm font-mono"
-                      >
-                        <option value="Q1">Q1</option>
-                        <option value="Q2">Q2</option>
-                        <option value="Q3">Q3</option>
-                        <option value="Q4">Q4</option>
-                      </select>
-                    </div>
-                    <div className="sm:col-span-2">
-                      <label htmlFor="edit-alloc-name" className="field-label">
-                        Nama Anggaran <span className="text-danger">*</span>
-                      </label>
-                      <input
-                        id="edit-alloc-name"
-                        type="text"
-                        required
-                        value={editAllocName}
-                        onChange={(e) => setEditAllocName(e.target.value)}
-                        placeholder="Contoh: Pengadaan Server Core"
-                        className="field-control-sm"
-                      />
-                    </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="edit-alloc-type" className="field-label">
+                      Tipe Anggaran <span className="text-danger">*</span>
+                    </label>
+                    <select
+                      id="edit-alloc-type"
+                      value={editAllocType}
+                      disabled={hasUsage}
+                      onChange={(e) => setEditAllocType(e.target.value as "CAPEX" | "OPEX")}
+                      className="field-control-sm font-mono disabled:opacity-60"
+                    >
+                      <option value="CAPEX">CapEx</option>
+                      <option value="OPEX">OpEx</option>
+                    </select>
                   </div>
-                ) : (
-                  <div className="flex items-center gap-2 rounded-[6px] border border-border bg-subtle/40 px-3 py-2 text-xs text-ink-secondary">
-                    <span className="inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 font-mono font-semibold text-warning">
-                      AD-HOC
-                    </span>
-                    <span>Dana Ad-hoc tidak memiliki nama anggaran &amp; kuartal.</span>
+                  <div>
+                    <label htmlFor="edit-alloc-quarter" className="field-label">
+                      Kuartal <span className="text-danger">*</span>
+                    </label>
+                    <select
+                      id="edit-alloc-quarter"
+                      value={editAllocQuarter}
+                      onChange={(e) =>
+                        setEditAllocQuarter(e.target.value as "Q1" | "Q2" | "Q3" | "Q4")
+                      }
+                      className="field-control-sm font-mono"
+                    >
+                      <option value="Q1">Q1</option>
+                      <option value="Q2">Q2</option>
+                      <option value="Q3">Q3</option>
+                      <option value="Q4">Q4</option>
+                    </select>
                   </div>
-                )}
+                  <div className="sm:col-span-2">
+                    <label htmlFor="edit-alloc-name" className="field-label">
+                      Nama Anggaran <span className="text-danger">*</span>
+                    </label>
+                    <input
+                      id="edit-alloc-name"
+                      type="text"
+                      required
+                      value={editAllocName}
+                      onChange={(e) => setEditAllocName(e.target.value)}
+                      placeholder="Contoh: Pengadaan Server Core"
+                      className="field-control-sm"
+                    />
+                  </div>
+                </div>
 
                 <div>
                   <label htmlFor="edit-alloc-amount" className="field-label">
-                    Mata Anggaran (Rp) <span className="text-danger">*</span>
+                    Mata Anggaran (Rp) <span className="font-normal text-ink-muted">(Terkunci)</span>
                   </label>
-                  <NominalInput
+                  <input
                     id="edit-alloc-amount"
-                    required
-                    value={editAllocAmount}
-                    onValueChange={setEditAllocAmount}
-                    placeholder={isAdhoc ? "0" : "Contoh: 500.000.000"}
-                    className="field-control-sm font-mono"
+                    type="text"
+                    readOnly
+                    disabled
+                    value={formatIDR(editAllocTarget.allocatedAmount)}
+                    className="field-control-sm cursor-not-allowed bg-subtle/70 font-mono font-semibold text-ink-secondary"
                   />
+                  <p className="mt-1 text-[11px] text-ink-muted">
+                    Nominal Mata Anggaran tidak dapat diedit langsung. Gunakan fitur Realokasi Anggaran atau Update Data Anggaran untuk mengubah nominal.
+                  </p>
                 </div>
 
                 <div className="flex justify-end gap-2 border-t border-border pt-3">
