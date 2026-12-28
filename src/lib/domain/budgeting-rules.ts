@@ -937,3 +937,333 @@ export function evaluateBudgetUsageWithAdhoc(params: {
     requiresPrAdhocApproval: true,
   };
 }
+
+export interface RawCostCenterImportRow {
+  rowNo: number;
+  unit?: string | null;
+  subUnit?: string | null;
+  subSubUnit?: string | null;
+}
+
+export interface ExpandedCostCenterImportItem {
+  rowNo: number;
+  unitName: string;
+  subUnitName: string | null;
+  subSubUnitName: string | null;
+  levelType: CostCenterLevelType;
+  ownName: string;
+  fullName: string;
+  hierarchyKey: string;
+  parentKey: string | null;
+  autoExpandedParent: boolean;
+}
+
+export interface CostCenterImportRowError {
+  rowNo: number;
+  column: string;
+  value: string;
+  message: string;
+}
+
+/**
+ * Mengekstrak, mendeduplikasi, dan menyusun hierarki Unit -> Sub-unit -> Sub sub-unit
+ * dari baris datar Excel/CSV (mis. `School of Computer Science | Computer Science | Software Engineer`).
+ * Mendukung auto-expand induk yang belum ada, fill-down jika kolom induk dikosongkan pada baris berikutnya,
+ * Smart Sync terhadap Cost Center yang sudah terdaftar, serta urutan DFS pre-order.
+ */
+export function expandCostCenterImportRows(params: {
+  rows: RawCostCenterImportRow[];
+  existingCostCenters: Pick<
+    CostCenterRecord,
+    | "id"
+    | "code"
+    | "ownName"
+    | "unitName"
+    | "subUnitName"
+    | "subSubUnitName"
+    | "approvalStatus"
+  >[];
+}): {
+  items: ExpandedCostCenterImportItem[];
+  rowErrors: CostCenterImportRowError[];
+  skippedExistingCount: number;
+} {
+  const existingByKey = new Map<
+    string,
+    Pick<
+      CostCenterRecord,
+      | "id"
+      | "code"
+      | "ownName"
+      | "unitName"
+      | "subUnitName"
+      | "subSubUnitName"
+      | "approvalStatus"
+    >
+  >();
+  for (const cc of params.existingCostCenters) {
+    if (cc.approvalStatus === "REJECTED") continue;
+    existingByKey.set(
+      buildHierarchyKey(cc.unitName, cc.subUnitName, cc.subSubUnitName),
+      cc,
+    );
+  }
+
+  const rowErrors: CostCenterImportRowError[] = [];
+  const explicitSeenKeys = new Map<string, number>();
+  const batchByKey = new Map<string, ExpandedCostCenterImportItem>();
+  let skippedExistingCount = 0;
+  let lastUnit: string | null = null;
+  let lastSubUnit: string | null = null;
+
+  for (const row of params.rows) {
+    const rawUnit = normalizeHierarchySegment(row.unit);
+    const rawSubUnit = normalizeHierarchySegment(row.subUnit);
+    const rawSubSubUnit = normalizeHierarchySegment(row.subSubUnit);
+
+    let unitName = rawUnit;
+    let subUnitName: string | null = rawSubUnit || null;
+    const subSubUnitName: string | null = rawSubSubUnit || null;
+
+    // Dukungan fill-down jika kolom induk dikosongkan di baris lanjutan tabel visual Excel
+    if (!unitName && (subUnitName || subSubUnitName) && lastUnit) {
+      unitName = lastUnit;
+      if (!subUnitName && subSubUnitName && lastSubUnit) {
+        subUnitName = lastSubUnit;
+      }
+    }
+
+    if (!unitName) {
+      rowErrors.push({
+        rowNo: row.rowNo,
+        column: "unit",
+        value: "",
+        message: "Kolom Unit wajib diisi.",
+      });
+      continue;
+    }
+
+    if (subSubUnitName && !subUnitName) {
+      rowErrors.push({
+        rowNo: row.rowNo,
+        column: "sub_unit",
+        value: "",
+        message:
+          "Hierarki tidak sesuai: Sub Unit wajib diisi jika Sub-sub Unit diisi.",
+      });
+      continue;
+    }
+
+    const leafLevel: CostCenterLevelType = subSubUnitName
+      ? "SUB_SUB_UNIT"
+      : subUnitName
+        ? "SUB_UNIT"
+        : "UNIT";
+    const leafKey = buildHierarchyKey(unitName, subUnitName, subSubUnitName);
+
+    if (explicitSeenKeys.has(leafKey)) {
+      const fullLeafPath = buildCostCenterPath(
+        unitName,
+        subUnitName,
+        subSubUnitName,
+      );
+      const col =
+        leafLevel === "SUB_SUB_UNIT"
+          ? "sub_sub_unit"
+          : leafLevel === "SUB_UNIT"
+            ? "sub_unit"
+            : "unit";
+      rowErrors.push({
+        rowNo: row.rowNo,
+        column: col,
+        value: fullLeafPath,
+        message: `Kombinasi "${fullLeafPath}" duplikat di dalam file (sama dengan baris ${explicitSeenKeys.get(leafKey)}).`,
+      });
+      continue;
+    }
+    explicitSeenKeys.set(leafKey, row.rowNo);
+
+    // Level 1: UNIT
+    const unitKey = buildHierarchyKey(unitName, null, null);
+    const existingUnit = existingByKey.get(unitKey);
+    const batchUnit = batchByKey.get(unitKey);
+    let canonicalUnitName: string;
+
+    if (existingUnit) {
+      if (subUnitName !== null && existingUnit.approvalStatus !== "ACTIVE") {
+        rowErrors.push({
+          rowNo: row.rowNo,
+          column: "unit",
+          value: existingUnit.unitName,
+          message: `Induk Unit "${existingUnit.unitName}" masih berstatus Menunggu Approval pada batch sebelumnya. Setujui batch tersebut terlebih dahulu.`,
+        });
+        continue;
+      }
+      canonicalUnitName = existingUnit.unitName;
+    } else if (batchUnit) {
+      canonicalUnitName = batchUnit.unitName;
+      if (leafLevel === "UNIT") {
+        batchUnit.autoExpandedParent = false;
+      }
+    } else {
+      canonicalUnitName = unitName;
+      batchByKey.set(unitKey, {
+        rowNo: row.rowNo,
+        unitName: canonicalUnitName,
+        subUnitName: null,
+        subSubUnitName: null,
+        levelType: "UNIT",
+        ownName: canonicalUnitName,
+        fullName: buildCostCenterPath(canonicalUnitName),
+        hierarchyKey: unitKey,
+        parentKey: null,
+        autoExpandedParent: leafLevel !== "UNIT",
+      });
+    }
+
+    if (leafLevel === "UNIT") {
+      if (existingUnit) {
+        skippedExistingCount += 1;
+      }
+      lastUnit = canonicalUnitName;
+      lastSubUnit = null;
+      continue;
+    }
+
+    // Level 2: SUB_UNIT (subUnitName !== null)
+    const subUnitKey = buildHierarchyKey(canonicalUnitName, subUnitName, null);
+    const existingSubUnit = existingByKey.get(subUnitKey);
+    const batchSubUnit = batchByKey.get(subUnitKey);
+    let canonicalSubUnitName: string;
+
+    if (existingSubUnit) {
+      if (
+        subSubUnitName !== null &&
+        existingSubUnit.approvalStatus !== "ACTIVE"
+      ) {
+        const subLabel = `${canonicalUnitName} > ${existingSubUnit.subUnitName ?? existingSubUnit.ownName}`;
+        rowErrors.push({
+          rowNo: row.rowNo,
+          column: "sub_unit",
+          value: subLabel,
+          message: `Induk Sub-unit "${subLabel}" masih berstatus Menunggu Approval pada batch sebelumnya. Setujui batch tersebut terlebih dahulu.`,
+        });
+        continue;
+      }
+      canonicalSubUnitName =
+        existingSubUnit.subUnitName ?? existingSubUnit.ownName;
+    } else if (batchSubUnit) {
+      canonicalSubUnitName =
+        batchSubUnit.subUnitName ?? batchSubUnit.ownName;
+      if (leafLevel === "SUB_UNIT") {
+        batchSubUnit.autoExpandedParent = false;
+      }
+    } else {
+      canonicalSubUnitName = subUnitName!;
+      batchByKey.set(subUnitKey, {
+        rowNo: row.rowNo,
+        unitName: canonicalUnitName,
+        subUnitName: canonicalSubUnitName,
+        subSubUnitName: null,
+        levelType: "SUB_UNIT",
+        ownName: canonicalSubUnitName,
+        fullName: buildCostCenterPath(canonicalUnitName, canonicalSubUnitName),
+        hierarchyKey: subUnitKey,
+        parentKey: unitKey,
+        autoExpandedParent: leafLevel !== "SUB_UNIT",
+      });
+    }
+
+    if (leafLevel === "SUB_UNIT") {
+      if (existingSubUnit) {
+        skippedExistingCount += 1;
+      }
+      lastUnit = canonicalUnitName;
+      lastSubUnit = canonicalSubUnitName;
+      continue;
+    }
+
+    // Level 3: SUB_SUB_UNIT (subSubUnitName !== null)
+    const subSubUnitKey = buildHierarchyKey(
+      canonicalUnitName,
+      canonicalSubUnitName,
+      subSubUnitName,
+    );
+    lastUnit = canonicalUnitName;
+    lastSubUnit = canonicalSubUnitName;
+
+    if (existingByKey.has(subSubUnitKey)) {
+      skippedExistingCount += 1;
+      continue;
+    }
+
+    batchByKey.set(subSubUnitKey, {
+      rowNo: row.rowNo,
+      unitName: canonicalUnitName,
+      subUnitName: canonicalSubUnitName,
+      subSubUnitName,
+      levelType: "SUB_SUB_UNIT",
+      ownName: subSubUnitName!,
+      fullName: buildCostCenterPath(
+        canonicalUnitName,
+        canonicalSubUnitName,
+        subSubUnitName,
+      ),
+      hierarchyKey: subSubUnitKey,
+      parentKey: subUnitKey,
+      autoExpandedParent: false,
+    });
+  }
+
+  // Susun dalam urutan DFS pre-order agar induk selalu sebelum anak dan 1 Unit terkelompok rapi
+  const levelOrder: Record<CostCenterLevelType, number> = {
+    UNIT: 1,
+    SUB_UNIT: 2,
+    SUB_SUB_UNIT: 3,
+  };
+  const compareItems = (
+    a: ExpandedCostCenterImportItem,
+    b: ExpandedCostCenterImportItem,
+  ) =>
+    levelOrder[a.levelType] - levelOrder[b.levelType] ||
+    a.rowNo - b.rowNo ||
+    a.fullName.localeCompare(b.fullName);
+
+  const allItems = Array.from(batchByKey.values());
+  const roots: ExpandedCostCenterImportItem[] = [];
+  const childrenByParentKey = new Map<string, ExpandedCostCenterImportItem[]>();
+
+  for (const item of allItems) {
+    if (!item.parentKey || !batchByKey.has(item.parentKey)) {
+      roots.push(item);
+    } else {
+      const list = childrenByParentKey.get(item.parentKey) ?? [];
+      list.push(item);
+      childrenByParentKey.set(item.parentKey, list);
+    }
+  }
+
+  roots.sort(compareItems);
+  for (const list of childrenByParentKey.values()) {
+    list.sort(compareItems);
+  }
+
+  const items: ExpandedCostCenterImportItem[] = [];
+  const visited = new Set<string>();
+  const walkDfs = (node: ExpandedCostCenterImportItem) => {
+    if (visited.has(node.hierarchyKey)) return;
+    visited.add(node.hierarchyKey);
+    items.push(node);
+    const kids = childrenByParentKey.get(node.hierarchyKey) ?? [];
+    for (const kid of kids) {
+      walkDfs(kid);
+    }
+  };
+  for (const root of roots) {
+    walkDfs(root);
+  }
+
+  rowErrors.sort((a, b) => a.rowNo - b.rowNo);
+
+  return { items, rowErrors, skippedExistingCount };
+}

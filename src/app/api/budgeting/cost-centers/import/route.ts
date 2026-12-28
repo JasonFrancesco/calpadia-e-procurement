@@ -1,14 +1,13 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import {
-  buildCostCenterPath,
   buildHierarchyKey,
+  expandCostCenterImportRows,
   generateBatchCode,
   generateHierarchicalCostCenterCode,
-  normalizeHierarchySegment,
+  type RawCostCenterImportRow,
 } from "@/lib/domain/budgeting-rules";
 import { parseSpreadsheetRows } from "@/lib/excel";
-import { formatIDR } from "@/lib/format";
 import { getCurrentSession, hasAnyRole } from "@/lib/session";
 import {
   appendAuditLog,
@@ -36,6 +35,7 @@ export interface CostCenterImportPreviewRow {
   unitName: string;
   subUnitName: string | null;
   subSubUnitName: string | null;
+  autoExpandedParent?: boolean;
 }
 
 export async function POST(request: Request) {
@@ -99,123 +99,23 @@ export async function POST(request: Request) {
     existingByKey.set(buildHierarchyKey(cc.unitName, cc.subUnitName, cc.subSubUnitName), cc);
   }
 
-  const rowErrors: ImportRowError[] = [];
-  const seenKeys = new Map<string, number>();
+  const rawRows: RawCostCenterImportRow[] = parsedSheet.rows.map((row) => ({
+    rowNo: row.rowNo,
+    unit: row.values.unit,
+    subUnit: row.values.sub_unit ?? row.values.subunit,
+    subSubUnit: row.values.sub_sub_unit ?? row.values.subsubunit,
+  }));
 
-  // First pass: collect valid shapes and detect missing required fields / intra-file duplicates / already registered
-  interface ParsedRowItem {
-    rowNo: number;
-    unitName: string;
-    subUnitName: string | null;
-    subSubUnitName: string | null;
-    levelType: CostCenterLevelType;
-    ownName: string;
-    fullName: string;
-    hierarchyKey: string;
-    parentKey: string | null;
-    paguAmount: number;
-    adhocAmount: number;
-  }
-
-  const candidates: ParsedRowItem[] = [];
-  let skippedExistingCount = 0;
-
-  for (const row of parsedSheet.rows) {
-    const unitName = normalizeHierarchySegment(row.values.unit);
-    const subUnitName = normalizeHierarchySegment(row.values.sub_unit) || null;
-    const subSubUnitName = normalizeHierarchySegment(row.values.sub_sub_unit) || null;
-    const paguNum = 0;
-    const adhocNum = 0;
-
-    if (!unitName) {
-      rowErrors.push({
-        rowNo: row.rowNo,
-        column: "unit",
-        value: "",
-        message: "Kolom Unit wajib diisi.",
-      });
-      continue;
-    }
-
-    if (subSubUnitName && !subUnitName) {
-      rowErrors.push({
-        rowNo: row.rowNo,
-        column: "sub_unit",
-        value: "",
-        message: "Hierarki tidak sesuai: Sub Unit wajib diisi jika Sub-sub Unit diisi.",
-      });
-      continue;
-    }
-
-    const levelType: CostCenterLevelType = subSubUnitName
-      ? "SUB_SUB_UNIT"
-      : subUnitName
-        ? "SUB_UNIT"
-        : "UNIT";
-    const ownName = subSubUnitName ?? subUnitName ?? unitName;
-    const fullName = buildCostCenterPath(unitName, subUnitName, subSubUnitName);
-    const hierarchyKey = buildHierarchyKey(unitName, subUnitName, subSubUnitName);
-    const parentKey =
-      levelType === "SUB_SUB_UNIT"
-        ? buildHierarchyKey(unitName, subUnitName, null)
-        : levelType === "SUB_UNIT"
-          ? buildHierarchyKey(unitName, null, null)
-          : null;
-
-    if (seenKeys.has(hierarchyKey)) {
-      rowErrors.push({
-        rowNo: row.rowNo,
-        column: levelType === "SUB_SUB_UNIT" ? "sub_sub_unit" : levelType === "SUB_UNIT" ? "sub_unit" : "unit",
-        value: fullName,
-        message: `Kombinasi "${fullName}" duplikat di dalam file (sama dengan baris ${seenKeys.get(hierarchyKey)}).`,
-      });
-      continue;
-    }
-    seenKeys.set(hierarchyKey, row.rowNo);
-
-    if (existingByKey.has(hierarchyKey)) {
-      // Smart Sync: Cost Center yang sudah terdaftar otomatis dilewati (dipertahankan) tanpa menimpa data/transaksi lama
-      skippedExistingCount += 1;
-      continue;
-    }
-
-    candidates.push({
-      rowNo: row.rowNo,
-      unitName,
-      subUnitName,
-      subSubUnitName,
-      levelType,
-      ownName,
-      fullName,
-      hierarchyKey,
-      parentKey,
-      paguAmount: paguNum,
-      adhocAmount: adhocNum,
-    });
-  }
-
-  // Second pass: validate parent hierarchy exists either in system (ACTIVE) or in the same import file
-  const batchKeys = new Set(candidates.map((c) => c.hierarchyKey));
-  for (const item of candidates) {
-    if (!item.parentKey) continue;
-    const parentInSystem = existingByKey.get(item.parentKey);
-    const parentInBatch = batchKeys.has(item.parentKey);
-    if (!parentInBatch && (!parentInSystem || parentInSystem.approvalStatus !== "ACTIVE")) {
-      const parentLabel =
-        item.levelType === "SUB_SUB_UNIT"
-          ? `${item.unitName} > ${item.subUnitName}`
-          : item.unitName;
-      rowErrors.push({
-        rowNo: item.rowNo,
-        column: item.levelType === "SUB_SUB_UNIT" ? "sub_unit" : "unit",
-        value: parentLabel,
-        message: `Hierarki unit tidak sesuai: induk "${parentLabel}" belum terdaftar aktif di sistem maupun di dalam file import ini.`,
-      });
-    }
-  }
+  const {
+    items: ordered,
+    rowErrors,
+    skippedExistingCount,
+  } = expandCostCenterImportRows({
+    rows: rawRows,
+    existingCostCenters: snapshot.costCenters,
+  });
 
   if (rowErrors.length > 0) {
-    rowErrors.sort((a, b) => a.rowNo - b.rowNo);
     return NextResponse.json(
       {
         ok: false,
@@ -226,7 +126,7 @@ export async function POST(request: Request) {
     );
   }
 
-  if (candidates.length === 0) {
+  if (ordered.length === 0) {
     return NextResponse.json(
       {
         ok: false,
@@ -238,16 +138,6 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
-
-  // Sort candidates by level so parents are always created before children
-  const levelOrder: Record<CostCenterLevelType, number> = {
-    UNIT: 1,
-    SUB_UNIT: 2,
-    SUB_SUB_UNIT: 3,
-  };
-  const ordered = [...candidates].sort(
-    (a, b) => levelOrder[a.levelType] - levelOrder[b.levelType] || a.rowNo - b.rowNo,
-  );
 
   // Preview mode: show auto-generated hierarchical code preview without persisting
   const simCodes = new Set(snapshot.costCenters.map((c) => c.code.toUpperCase()));
@@ -274,6 +164,7 @@ export async function POST(request: Request) {
       unitName: item.unitName,
       subUnitName: item.subUnitName,
       subSubUnitName: item.subSubUnitName,
+      autoExpandedParent: item.autoExpandedParent,
     };
   });
 
@@ -344,8 +235,8 @@ export async function POST(request: Request) {
         subSubUnitId: null,
         approvalStatus: "PENDING_APPROVAL",
         isActive: false,
-        paguAmount: item.paguAmount,
-        adhocAmount: item.adhocAmount,
+        paguAmount: 0,
+        adhocAmount: 0,
         batchId,
         createdAt: now,
         updatedAt: now,

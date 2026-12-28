@@ -6,6 +6,7 @@ import {
   computeBudgetRollupSummary,
   deriveCostCenterAbbr,
   evaluateBudgetUsageWithAdhoc,
+  expandCostCenterImportRows,
   generateHierarchicalCostCenterCode,
   generateNextCostCenterCode,
   hasActiveBudgetHoldInSubtree,
@@ -397,5 +398,149 @@ describe("Repository Budgeting Updated Rules (RepoBudget.drawio.png)", () => {
     expect(adhocOnlyBlocked.allowed).toBe(false);
     expect(adhocOnlyBlocked.hardBlocked).toBe(true);
     expect(adhocOnlyBlocked.shortfall).toBe(50_000_000);
+  });
+
+  it("otomatis memisahkan Unit, Sub-unit, dan Sub sub-unit dari baris datar Excel/CSV", () => {
+    const res = expandCostCenterImportRows({
+      rows: [
+        {
+          rowNo: 2,
+          unit: "School of Computer Science",
+          subUnit: "Computer Science",
+          subSubUnit: "Software Engineer",
+        },
+        {
+          rowNo: 3,
+          unit: "School of Computer Science",
+          subUnit: "Computer Science",
+          subSubUnit: "Artificial Intelligence",
+        },
+      ],
+      existingCostCenters: [],
+    });
+
+    expect(res.rowErrors).toHaveLength(0);
+    expect(res.skippedExistingCount).toBe(0);
+    expect(res.items.map((i) => [i.levelType, i.ownName, i.parentKey])).toEqual([
+      ["UNIT", "School of Computer Science", null],
+      ["SUB_UNIT", "Computer Science", "school of computer science::::"],
+      [
+        "SUB_SUB_UNIT",
+        "Software Engineer",
+        "school of computer science::computer science::",
+      ],
+      [
+        "SUB_SUB_UNIT",
+        "Artificial Intelligence",
+        "school of computer science::computer science::",
+      ],
+    ]);
+
+    // Verifikasi generate kode berjenjang menghasilkan CC-01, CC-01-CS, CC-01-CS-SE, CC-01-CS-AI
+    const used = new Set<string>();
+    const codeByKey = new Map<string, string>();
+    const codes = res.items.map((item) => {
+      const parentCode = item.parentKey ? codeByKey.get(item.parentKey) ?? null : null;
+      const code = generateHierarchicalCostCenterCode({
+        existingCodes: used,
+        levelType: item.levelType,
+        ownName: item.ownName,
+        parentCode,
+      });
+      used.add(code);
+      codeByKey.set(item.hierarchyKey, code);
+      return code;
+    });
+    expect(codes).toEqual(["CC-01", "CC-01-CS", "CC-01-CS-SE", "CC-01-CS-AI"]);
+  });
+
+  it("mendeduplikasi baris induk eksplisit/terbalik, mengelompokkan multi-unit (DFS), dan mendukung Smart Sync + fill-down", () => {
+    // 1. Baris induk eksplisit muncul setelah anak & format campuran -> tidak duplikat palsu
+    const mixed = expandCostCenterImportRows({
+      rows: [
+        { rowNo: 2, unit: "IT", subUnit: "Infra", subSubUnit: "Network" },
+        { rowNo: 3, unit: "Finance", subUnit: "Accounting", subSubUnit: null },
+        { rowNo: 4, unit: "IT", subUnit: "Infra", subSubUnit: "Security" },
+        { rowNo: 5, unit: "IT", subUnit: null, subSubUnit: null },
+      ],
+      existingCostCenters: [],
+    });
+    expect(mixed.rowErrors).toHaveLength(0);
+    expect(mixed.items.map((i) => i.fullName)).toEqual([
+      "IT",
+      "IT > Infra",
+      "IT > Infra > Network",
+      "IT > Infra > Security",
+      "Finance",
+      "Finance > Accounting",
+    ]);
+
+    // 2. Duplikat baris daun persis tetap menghasilkan error validasi
+    const dupLeaf = expandCostCenterImportRows({
+      rows: [
+        { rowNo: 2, unit: "IT", subUnit: "Infra", subSubUnit: "Network" },
+        { rowNo: 3, unit: "it", subUnit: "infra", subSubUnit: "network" },
+      ],
+      existingCostCenters: [],
+    });
+    expect(dupLeaf.rowErrors).toHaveLength(1);
+    expect(dupLeaf.rowErrors[0].rowNo).toBe(3);
+
+    // 3. Smart Sync & canonicalization terhadap induk ACTIVE yang sudah ada
+    const existing = makeHierarchy(); // IT (CC-0001), IT > Infra (CC-0002), IT > Infra > Network (CC-0003)
+    const smart = expandCostCenterImportRows({
+      rows: [
+        { rowNo: 2, unit: "it", subUnit: "infra", subSubUnit: "network" }, // sudah ada -> skip
+        { rowNo: 3, unit: "it", subUnit: "Cloud", subSubUnit: "DevOps" }, // tambah Sub-unit + Sub sub-unit baru di bawah IT
+      ],
+      existingCostCenters: existing,
+    });
+    expect(smart.rowErrors).toHaveLength(0);
+    expect(smart.skippedExistingCount).toBe(1);
+    expect(smart.items.map((i) => [i.levelType, i.unitName, i.ownName])).toEqual([
+      ["SUB_UNIT", "IT", "Cloud"],
+      ["SUB_SUB_UNIT", "IT", "DevOps"],
+    ]);
+
+    // 4. Fill-down ketika kolom induk dikosongkan di baris lanjutan, dan tolak jika Unit diisi tapi Sub Unit dilewati
+    const fillDown = expandCostCenterImportRows({
+      rows: [
+        {
+          rowNo: 2,
+          unit: "School of Computer Science",
+          subUnit: "Computer Science",
+          subSubUnit: "Software Engineer",
+        },
+        { rowNo: 3, unit: "", subUnit: "", subSubUnit: "Artificial Intelligence" },
+      ],
+      existingCostCenters: [],
+    });
+    expect(fillDown.rowErrors).toHaveLength(0);
+    expect(fillDown.items).toHaveLength(4);
+
+    const skippedSub = expandCostCenterImportRows({
+      rows: [{ rowNo: 2, unit: "IT", subUnit: "", subSubUnit: "Network" }],
+      existingCostCenters: [],
+    });
+    expect(skippedSub.rowErrors).toHaveLength(1);
+    expect(skippedSub.rowErrors[0].column).toBe("sub_unit");
+
+    // 5. Tolak menambah anak jika induk masih PENDING_APPROVAL dari batch sebelumnya
+    const pendingParent = expandCostCenterImportRows({
+      rows: [{ rowNo: 2, unit: "HR", subUnit: "Recruitment", subSubUnit: null }],
+      existingCostCenters: [
+        {
+          id: "cc-pending",
+          code: "CC-09",
+          ownName: "HR",
+          unitName: "HR",
+          subUnitName: null,
+          subSubUnitName: null,
+          approvalStatus: "PENDING_APPROVAL",
+        },
+      ],
+    });
+    expect(pendingParent.rowErrors).toHaveLength(1);
+    expect(pendingParent.rowErrors[0].message).toMatch(/Menunggu Approval/);
   });
 });

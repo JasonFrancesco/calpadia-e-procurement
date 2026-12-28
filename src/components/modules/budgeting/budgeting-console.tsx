@@ -3426,10 +3426,9 @@ export function BudgetingConsole() {
                   Import Cost Center (CSV / Excel)
                 </h2>
                 <p className="mt-0.5 text-xs text-ink-secondary">
-                  Kolom:{" "}
-                  <code className="font-mono">unit</code> wajib,{" "}
-                  <code className="font-mono">sub_unit</code> &amp;{" "}
-                  <code className="font-mono">sub_sub_unit</code> opsional. Kode CC dibuat otomatis oleh sistem. Mendukung Smart Sync (file hasil Export Excel/CSV yang ditambah baris baru bisa langsung di-upload kembali).
+                  Isi kolom <code className="font-mono">Unit</code>,{" "}
+                  <code className="font-mono">Sub Unit</code>, &amp;{" "}
+                  <code className="font-mono">Sub Sub Unit</code> langsung per baris (contoh: <code className="font-mono">School of Computer Science | Computer Science | Software Engineer</code>). Sistem otomatis memisahkan &amp; menyusun hierarki Unit, Sub-unit, dan Sub sub-unit serta kode CC berjenjang. Mendukung Smart Sync.
                 </p>
               </div>
               <button
@@ -3521,8 +3520,19 @@ export function BudgetingConsole() {
                       <p className="text-xs font-semibold text-ink">
                         3. Review Preview Data Import ({ccPreview.length} Cost Center baru — belum tersimpan)
                       </p>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="rounded-[4px] bg-brand-subtle px-2 py-0.5 font-semibold text-brand">
+                          {ccPreview.filter((r) => r.levelType === "UNIT").length} Unit
+                        </span>
+                        <span className="rounded-[4px] bg-subtle px-2 py-0.5 font-semibold text-ink">
+                          {ccPreview.filter((r) => r.levelType === "SUB_UNIT").length} Sub-unit
+                        </span>
+                        <span className="rounded-[4px] bg-panel px-2 py-0.5 font-semibold text-ink-secondary border border-border">
+                          {ccPreview.filter((r) => r.levelType === "SUB_SUB_UNIT").length} Sub sub-unit
+                        </span>
+                      </div>
                       {ccSkippedExistingCount > 0 && (
-                        <p className="mt-0.5 text-[11px] font-medium text-success">
+                        <p className="mt-1 text-[11px] font-medium text-success">
                           Smart Sync: {ccSkippedExistingCount} Cost Center yang sudah ada otomatis dipertahankan (anggaran &amp; transaksi lama tetap aman).
                         </p>
                       )}
@@ -3550,10 +3560,39 @@ export function BudgetingConsole() {
                       </thead>
                       <tbody className="divide-y divide-border bg-panel">
                         {ccPreview.map((r) => (
-                          <tr key={r.rowNo}>
-                            <td className="px-3 py-2 font-mono font-semibold text-brand">{r.previewCode}</td>
-                            <td className="px-3 py-2 font-medium text-ink">{r.fullName}</td>
-                            <td className="px-3 py-2 text-ink-secondary">{LEVEL_BADGE[r.levelType]}</td>
+                          <tr key={r.previewCode}>
+                            <td className="px-3 py-2 font-mono font-semibold text-brand whitespace-nowrap">{r.previewCode}</td>
+                            <td className="px-3 py-2 text-ink" title={r.fullName}>
+                              <div
+                                className={
+                                  r.levelType === "SUB_SUB_UNIT"
+                                    ? "pl-8 text-ink-secondary"
+                                    : r.levelType === "SUB_UNIT"
+                                      ? "pl-4 font-medium text-ink"
+                                      : "font-semibold text-ink"
+                                }
+                              >
+                                {r.levelType !== "UNIT" && (
+                                  <span className="mr-1.5 text-ink-muted" aria-hidden="true">
+                                    ↳
+                                  </span>
+                                )}
+                                <span>{r.ownName}</span>
+                              </div>
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap">
+                              <span
+                                className={
+                                  r.levelType === "UNIT"
+                                    ? "rounded-[4px] bg-brand-subtle px-1.5 py-0.5 text-[10px] font-semibold text-brand"
+                                    : r.levelType === "SUB_UNIT"
+                                      ? "rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-semibold text-ink"
+                                      : "rounded-[4px] border border-border bg-panel px-1.5 py-0.5 text-[10px] font-medium text-ink-secondary"
+                                }
+                              >
+                                {LEVEL_BADGE[r.levelType]}
+                              </span>
+                            </td>
                             <td className="px-3 py-2 text-ink-secondary">{r.unitName}</td>
                             <td className="px-3 py-2 text-ink-secondary">{r.subUnitName ?? "-"}</td>
                             <td className="px-3 py-2 text-ink-secondary">{r.subSubUnitName ?? "-"}</td>

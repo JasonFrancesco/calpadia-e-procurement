@@ -728,6 +728,7 @@ export function ApprovalConsole() {
                                 <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
                                   <th className="px-3 py-2">Kode (Otomatis)</th>
                                   <th className="px-3 py-2">Nama Unit</th>
+                                  <th className="px-3 py-2">Level</th>
                                   <th className="px-3 py-2">Unit</th>
                                   <th className="px-3 py-2">Sub Unit</th>
                                   <th className="px-3 py-2">Sub-sub Unit</th>
@@ -736,8 +737,42 @@ export function ApprovalConsole() {
                               <tbody className="divide-y divide-border">
                                 {activeSelected.detail.createdCostCenters.map((cc) => (
                                   <tr key={cc.id}>
-                                    <td className="px-3 py-2 font-mono font-semibold text-brand">{cc.code}</td>
-                                    <td className="px-3 py-2 font-medium text-ink">{cc.name}</td>
+                                    <td className="px-3 py-2 font-mono font-semibold text-brand whitespace-nowrap">{cc.code}</td>
+                                    <td className="px-3 py-2 text-ink" title={cc.name}>
+                                      <div
+                                        className={
+                                          cc.levelType === "SUB_SUB_UNIT"
+                                            ? "pl-8 text-ink-secondary"
+                                            : cc.levelType === "SUB_UNIT"
+                                              ? "pl-4 font-medium text-ink"
+                                              : "font-semibold text-ink"
+                                        }
+                                      >
+                                        {cc.levelType !== "UNIT" && (
+                                          <span className="mr-1.5 text-ink-muted" aria-hidden="true">
+                                            ↳
+                                          </span>
+                                        )}
+                                        <span>{cc.ownName || cc.name}</span>
+                                      </div>
+                                    </td>
+                                    <td className="px-3 py-2 whitespace-nowrap">
+                                      <span
+                                        className={
+                                          cc.levelType === "UNIT"
+                                            ? "rounded-[4px] bg-brand-subtle px-1.5 py-0.5 text-[10px] font-semibold text-brand"
+                                            : cc.levelType === "SUB_UNIT"
+                                              ? "rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-semibold text-ink"
+                                              : "rounded-[4px] border border-border bg-panel px-1.5 py-0.5 text-[10px] font-medium text-ink-secondary"
+                                        }
+                                      >
+                                        {cc.levelType === "UNIT"
+                                          ? "Unit"
+                                          : cc.levelType === "SUB_UNIT"
+                                            ? "Sub-unit"
+                                            : "Sub sub-unit"}
+                                      </span>
+                                    </td>
                                     <td className="px-3 py-2 text-ink-secondary">{cc.unitName}</td>
                                     <td className="px-3 py-2 text-ink-secondary">{cc.subUnitName ?? "-"}</td>
                                     <td className="px-3 py-2 text-ink-secondary">{cc.subSubUnitName ?? "-"}</td>
