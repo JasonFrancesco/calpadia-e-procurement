@@ -1191,7 +1191,7 @@ export function AdminConsole() {
               className="inline-flex h-9 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
             >
               <DownloadSimple size={16} aria-hidden="true" />
-              <span>Export CSV</span>
+              <span>Export Excel (.xlsx)</span>
             </a>
           </div>
           <div className="overflow-x-auto">

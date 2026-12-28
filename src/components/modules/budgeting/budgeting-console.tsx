@@ -797,7 +797,7 @@ export function BudgetingConsole() {
 
   const handleCostCenterImport = async (mode: "preview" | "submit") => {
     if (!ccFile) {
-      setCcImportError("Pilih file template Excel (.xlsx) atau CSV (.csv) terlebih dahulu.");
+      setCcImportError("Pilih file template Excel (.xlsx) terlebih dahulu.");
       return;
     }
     setNotice(null);
@@ -1359,7 +1359,7 @@ export function BudgetingConsole() {
 
   const handleBudgetImport = async (mode: "preview" | "submit") => {
     if (!impFile) {
-      setImpFormError("Pilih file Excel (.xlsx) atau CSV anggaran terlebih dahulu.");
+      setImpFormError("Pilih file Excel (.xlsx) anggaran terlebih dahulu.");
       return;
     }
     setNotice(null);
@@ -1620,7 +1620,7 @@ export function BudgetingConsole() {
 
       {masterHierarchyRows.length === 0 ? (
         <div className="p-8 text-center text-sm text-ink-secondary">
-          Belum ada data Master Cost Center. Klik &quot;Tambah Cost Center&quot; atau lakukan Import CSV/Excel di atas.
+          Belum ada data Master Cost Center. Klik &quot;Tambah Cost Center&quot; atau lakukan Import Excel (.xlsx) di atas.
         </div>
       ) : (
         <div className="overflow-x-auto">
@@ -1967,7 +1967,7 @@ export function BudgetingConsole() {
                     </span>
                     <h3 className="mt-3 text-sm font-semibold text-ink">Tambah / Import Cost Center</h3>
                     <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
-                      Tambahkan Cost Center (Unit / Sub-unit / Sub sub-unit) via Form atau Import CSV/Excel. Kode CC dibuat otomatis oleh sistem dan dikirim ke Finance Head.
+                      Tambahkan Cost Center (Unit / Sub-unit / Sub sub-unit) via Form atau Import Excel (.xlsx). Kode CC dibuat otomatis oleh sistem dan dikirim ke Finance Head.
                     </p>
                     <div className="mt-4 flex flex-col gap-2">
                       <button
@@ -2595,7 +2595,7 @@ export function BudgetingConsole() {
                         </td>
                         <td className="px-4 py-2.5 text-ink">
                           {b.batchType === "IMPORT_NEW"
-                            ? `Import CSV/Excel (${b.sourceFileName ?? "-"})`
+                            ? `Import Excel (${b.sourceFileName ?? "-"})`
                             : b.batchType === "FORM_NEW"
                               ? "Tambah CC via Form"
                               : "Edit CC & Turunan"}
@@ -2933,49 +2933,31 @@ export function BudgetingConsole() {
                             className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
                           >
                             <DownloadSimple size={14} weight="bold" aria-hidden="true" />
-                            <span>Export Excel / CSV</span>
+                            <span>Export Excel (.xlsx)</span>
                             <CaretDown size={12} weight="bold" aria-hidden="true" />
                           </button>
                           {openImportMenu === "export" && (
                             <div className="absolute left-0 top-full z-30 mt-1.5 w-60 rounded-[6px] border border-border bg-panel p-1 shadow-lg">
                               {yearAllocs.length > 0 && (
-                                <>
-                                  <a
-                                    href={`/api/budgeting/export?type=budgets&year=${impYear}&format=xlsx`}
-                                    onClick={() => setOpenImportMenu(null)}
-                                    className="block rounded-[4px] px-3 py-2 text-xs font-medium text-ink hover:bg-subtle"
-                                  >
-                                    Data Anggaran (.xlsx)
-                                  </a>
-                                  <a
-                                    href={`/api/budgeting/export?type=budgets&year=${impYear}&format=csv`}
-                                    onClick={() => setOpenImportMenu(null)}
-                                    className="block rounded-[4px] px-3 py-2 text-xs font-medium text-ink hover:bg-subtle"
-                                  >
-                                    Data Anggaran (.csv)
-                                  </a>
-                                </>
+                                <a
+                                  href={`/api/budgeting/export?type=budgets&year=${impYear}&format=xlsx`}
+                                  onClick={() => setOpenImportMenu(null)}
+                                  className="block rounded-[4px] px-3 py-2 text-xs font-medium text-ink hover:bg-subtle"
+                                >
+                                  Data Anggaran (.xlsx)
+                                </a>
                               )}
                               {yearAllocs.length > 0 && data.costCenters.length > 0 && (
                                 <div className="my-1 border-t border-border" />
                               )}
                               {data.costCenters.length > 0 && (
-                                <>
-                                  <a
-                                    href={`/api/budgeting/export?type=cost-centers&year=${impYear}&format=xlsx`}
-                                    onClick={() => setOpenImportMenu(null)}
-                                    className="block rounded-[4px] px-3 py-2 text-xs font-medium text-ink hover:bg-subtle"
-                                  >
-                                    Master Cost Center (.xlsx)
-                                  </a>
-                                  <a
-                                    href={`/api/budgeting/export?type=cost-centers&year=${impYear}&format=csv`}
-                                    onClick={() => setOpenImportMenu(null)}
-                                    className="block rounded-[4px] px-3 py-2 text-xs font-medium text-ink hover:bg-subtle"
-                                  >
-                                    Master Cost Center (.csv)
-                                  </a>
-                                </>
+                                <a
+                                  href={`/api/budgeting/export?type=cost-centers&year=${impYear}&format=xlsx`}
+                                  onClick={() => setOpenImportMenu(null)}
+                                  className="block rounded-[4px] px-3 py-2 text-xs font-medium text-ink hover:bg-subtle"
+                                >
+                                  Master Cost Center (.xlsx)
+                                </a>
                               )}
                             </div>
                           )}
@@ -3624,7 +3606,7 @@ export function BudgetingConsole() {
                 </h2>
                 <p className="mt-0.5 text-xs text-ink-secondary">
                   {impModalMode === "update"
-                    ? `Ekspor data anggaran aktif tahun ${impYear}, ubah nominal atau tambah baris baru di Excel/CSV, lalu unggah kembali untuk approval Finance Head.`
+                    ? `Ekspor data anggaran aktif tahun ${impYear}, ubah nominal atau tambah baris baru di Excel (.xlsx), lalu unggah kembali untuk approval Finance Head.`
                     : `Satu kali import merangkap seluruh Cost Center berstatus Aktif (${activeCostCenterCount} unit). Data yang disubmit berstatus Menunggu Approval Finance Head.`}
                 </p>
               </div>
@@ -3643,7 +3625,7 @@ export function BudgetingConsole() {
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-border bg-subtle/50 px-4 py-3">
                   <div className="text-xs space-y-1">
                     <p className="font-semibold text-ink">
-                      1. Download Template Anggaran (Excel / CSV)
+                      1. Download Template Anggaran (Excel .xlsx)
                     </p>
                     <p className="text-ink-muted">
                       Urutan kolom: <code className="font-mono">Kode Unit</code> (Dropdown),{" "}
@@ -3654,22 +3636,13 @@ export function BudgetingConsole() {
                       <code className="font-mono">Kuartal</code> (Q1–Q4).
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <a
-                      href="/api/templates/budget?format=xlsx"
-                      className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-success/60 bg-success-bg px-3 text-xs font-semibold text-success hover:bg-success hover:text-white transition-colors"
-                    >
-                      <DownloadSimple size={14} weight="bold" aria-hidden="true" />
-                      <span>Download Template (.xlsx)</span>
-                    </a>
-                    <a
-                      href="/api/templates/budget?format=csv"
-                      className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
-                    >
-                      <DownloadSimple size={14} weight="bold" aria-hidden="true" />
-                      <span>Download Template (.csv)</span>
-                    </a>
-                  </div>
+                  <a
+                    href="/api/templates/budget?format=xlsx"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-success/60 bg-success-bg px-3 text-xs font-semibold text-success hover:bg-success hover:text-white transition-colors"
+                  >
+                    <DownloadSimple size={14} weight="bold" aria-hidden="true" />
+                    <span>Download Template (.xlsx)</span>
+                  </a>
                 </div>
               ) : (
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-border bg-subtle/50 px-4 py-3">
@@ -3678,25 +3651,16 @@ export function BudgetingConsole() {
                       1. Ekspor Data Anggaran Saat Ini (Tahun {impYear})
                     </p>
                     <p className="text-ink-secondary">
-                      Unduh data anggaran aktif terbaru, edit nilai <code className="font-mono">Mata Anggaran</code> atau tambah baris baru di Excel/CSV, lalu unggah kembali di bawah.
+                      Unduh data anggaran aktif terbaru dalam format Excel (.xlsx), edit nilai <code className="font-mono">Mata Anggaran</code> atau tambah baris baru, lalu unggah kembali di bawah.
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <a
-                      href={`/api/budgeting/export?type=budgets&year=${impYear}&format=xlsx`}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-success/60 bg-success-bg px-3 text-xs font-semibold text-success hover:bg-success hover:text-white transition-colors"
-                    >
-                      <DownloadSimple size={14} weight="bold" aria-hidden="true" />
-                      <span>Ekspor Data (.xlsx)</span>
-                    </a>
-                    <a
-                      href={`/api/budgeting/export?type=budgets&year=${impYear}&format=csv`}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
-                    >
-                      <DownloadSimple size={14} weight="bold" aria-hidden="true" />
-                      <span>Ekspor Data (.csv)</span>
-                    </a>
-                  </div>
+                  <a
+                    href={`/api/budgeting/export?type=budgets&year=${impYear}&format=xlsx`}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-success/60 bg-success-bg px-3 text-xs font-semibold text-success hover:bg-success hover:text-white transition-colors"
+                  >
+                    <DownloadSimple size={14} weight="bold" aria-hidden="true" />
+                    <span>Ekspor Data (.xlsx)</span>
+                  </a>
                 </div>
               )}
 
@@ -3722,13 +3686,13 @@ export function BudgetingConsole() {
                 <div className="flex-1 min-w-[220px]">
                   <label htmlFor="modal-imp-file" className="mb-1 block text-xs font-semibold text-ink">
                     {impModalMode === "update"
-                      ? "2. Pilih File Update Anggaran (Excel/CSV, maks. 5 MB)"
-                      : "2. Pilih File Import Anggaran (Excel/CSV, maks. 5 MB)"}
+                      ? "2. Pilih File Update Anggaran (Excel .xlsx, maks. 5 MB)"
+                      : "2. Pilih File Import Anggaran (Excel .xlsx, maks. 5 MB)"}
                   </label>
                   <input
                     id="modal-imp-file"
                     type="file"
-                    accept=".xlsx,.csv"
+                    accept=".xlsx"
                     onChange={(e) => {
                       setImpFile(e.target.files?.[0] ?? null);
                       setImpPreview(null);
@@ -3864,7 +3828,7 @@ export function BudgetingConsole() {
             <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
               <div>
                 <h2 className="text-base font-semibold text-ink">
-                  Import Cost Center (CSV / Excel)
+                  Import Cost Center (Excel .xlsx)
                 </h2>
                 <p className="mt-0.5 text-xs text-ink-secondary">
                   Isi kolom <code className="font-mono">Unit</code>,{" "}
@@ -3883,42 +3847,33 @@ export function BudgetingConsole() {
             </div>
 
             <div className="mt-4 space-y-4">
-              {/* Link Unduh Template CSV / Excel */}
+              {/* Link Unduh Template Excel (.xlsx) */}
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-border bg-subtle/50 px-4 py-3">
                 <div className="text-xs">
                   <p className="font-semibold text-ink">1. Unduh Template Import Cost Center</p>
                   <p className="text-ink-secondary">
-                    Format CSV atau Excel tanpa kolom kode &amp; nama (maks. 5 MB).
+                    Format Excel (.xlsx) tanpa kolom kode &amp; nama (maks. 5 MB).
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <a
-                    href="/api/templates/cost-center?format=xlsx"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
-                  >
-                    <DownloadSimple size={15} aria-hidden="true" />
-                    <span>Unduh Template Excel (.xlsx)</span>
-                  </a>
-                  <a
-                    href="/api/templates/cost-center?format=csv"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
-                  >
-                    <DownloadSimple size={15} aria-hidden="true" />
-                    <span>Unduh Template CSV (.csv)</span>
-                  </a>
-                </div>
+                <a
+                  href="/api/templates/cost-center?format=xlsx"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-success/60 bg-success-bg px-3 text-xs font-semibold text-success hover:bg-success hover:text-white transition-colors"
+                >
+                  <DownloadSimple size={15} aria-hidden="true" />
+                  <span>Unduh Template Excel (.xlsx)</span>
+                </a>
               </div>
 
               {/* Pilih File & Upload */}
               <div className="space-y-2">
                 <label htmlFor="modal-cc-file" className="block text-xs font-semibold text-ink">
-                  2. Pilih File Template yang Sudah Diisi, lalu Klik &quot;Upload&quot;
+                  2. Pilih File Template Excel (.xlsx) yang Sudah Diisi, lalu Klik &quot;Upload&quot;
                 </label>
                 <div className="flex flex-wrap items-center gap-3">
                   <input
                     id="modal-cc-file"
                     type="file"
-                    accept=".xlsx,.csv"
+                    accept=".xlsx"
                     onChange={(e) => {
                       setCcFile(e.target.files?.[0] ?? null);
                       setCcPreview(null);

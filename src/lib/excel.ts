@@ -32,20 +32,6 @@ export interface BudgetTemplateCostCenterRow {
   name: string;
 }
 
-function escapeCsvCell(value: string): string {
-  if (/[",\r\n]/.test(value)) {
-    return `"${value.replace(/"/g, '""')}"`;
-  }
-  return value;
-}
-
-export function generateBudgetTemplateCsv(
-  _activeCostCenters: BudgetTemplateCostCenterRow[] = [],
-): string {
-  void _activeCostCenters;
-  return "Kode Unit,Nama Unit,Mata Anggaran,Nama Anggaran,Tipe Anggaran,Kuartal\r\n";
-}
-
 export async function generateBudgetTemplateBuffer(
   activeCostCenters: BudgetTemplateCostCenterRow[] = [],
   totalCompanyPagu = 0,
@@ -202,91 +188,6 @@ export async function generateBudgetTemplateBuffer(
   return Buffer.from(arrBuf);
 }
 
-function parseCsvLine(line: string, delimiter: string): string[] {
-  const result: string[] = [];
-  let current = "";
-  let inQuotes = false;
-
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (ch === '"') {
-      if (inQuotes && line[i + 1] === '"') {
-        current += '"';
-        i++;
-      } else {
-        inQuotes = !inQuotes;
-      }
-    } else if (ch === delimiter && !inQuotes) {
-      result.push(current.trim());
-      current = "";
-    } else {
-      current += ch;
-    }
-  }
-  result.push(current.trim());
-  return result;
-}
-
-function parseCsvText(rawText: string): ParsedSpreadsheetResult {
-  const cleanText = rawText.replace(/^\uFEFF/, "");
-  const lines = cleanText
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0);
-
-  if (lines.length < 2) {
-    throw new Error("File CSV tidak memiliki baris header atau data.");
-  }
-
-  const KNOWN_CSV_HEADER_MARKERS = new Set([
-    "unit",
-    "sub_unit",
-    "kode_unit",
-    "kode_cost_center",
-    "kode_cc",
-    "mata_anggaran",
-    "tipe_anggaran",
-    "nama_anggaran",
-  ]);
-
-  let headerLineIdx = 0;
-  let delimiter = ",";
-  const maxScan = Math.min(lines.length, 15);
-  for (let i = 0; i < maxScan; i++) {
-    const candidateDelim =
-      lines[i].split(";").length > lines[i].split(",").length ? ";" : ",";
-    const parsedCols = parseCsvLine(lines[i], candidateDelim).map((h) =>
-      h.toLowerCase().replace(/[\s-]+/g, "_"),
-    );
-    if (parsedCols.some((c) => KNOWN_CSV_HEADER_MARKERS.has(c))) {
-      headerLineIdx = i;
-      delimiter = candidateDelim;
-      break;
-    }
-  }
-
-  const headers = parseCsvLine(lines[headerLineIdx], delimiter).map((h) =>
-    h.toLowerCase().replace(/[\s-]+/g, "_"),
-  );
-
-  const rows: ParsedSpreadsheetRow[] = [];
-  for (let idx = headerLineIdx + 1; idx < lines.length; idx++) {
-    const cells = parseCsvLine(lines[idx], delimiter);
-    const values: Record<string, string> = {};
-    let hasAnyValue = false;
-    headers.forEach((h, colIdx) => {
-      const val = (cells[colIdx] ?? "").trim();
-      if (val) hasAnyValue = true;
-      values[h] = val;
-    });
-    if (hasAnyValue) {
-      rows.push({ rowNo: idx + 1, values });
-    }
-  }
-
-  return { headers, rows };
-}
-
 function cellToString(val: ExcelJS.CellValue): string {
   if (val === null || val === undefined) return "";
   if (typeof val === "object") {
@@ -313,21 +214,16 @@ export async function parseSpreadsheetRows(
   }
 
   const lowerName = file.name.toLowerCase();
-  const isCsv = lowerName.endsWith(".csv") || file.type === "text/csv";
   const isXlsx =
     lowerName.endsWith(".xlsx") ||
     file.type ===
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-  if (!isCsv && !isXlsx) {
-    throw new Error("Format file import harus Excel (.xlsx) atau CSV (.csv).");
+  if (!isXlsx) {
+    throw new Error("Format file import harus Excel (.xlsx).");
   }
 
   const buf = Buffer.from(await file.arrayBuffer());
-  if (isCsv) {
-    return parseCsvText(buf.toString("utf8"));
-  }
-
   if (buf.length < 4 || buf[0] !== 0x50 || buf[1] !== 0x4b) {
     throw new Error("File Excel (.xlsx) tidak valid atau rusak.");
   }

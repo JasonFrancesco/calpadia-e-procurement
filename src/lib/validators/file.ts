@@ -21,10 +21,6 @@ export const spreadsheetFileSchema = z
   .min(1, "File import tidak boleh kosong.")
   .max(MAX_FILE_SIZE_BYTES, "Ukuran file import maksimal 5 MB.")
   .mime(
-    [
-      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "text/csv",
-      "application/vnd.ms-excel",
-    ],
-    "Format file import harus Excel (.xlsx) atau CSV (.csv).",
+    ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+    "Format file import harus Excel (.xlsx).",
   );

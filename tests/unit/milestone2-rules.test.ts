@@ -72,15 +72,25 @@ describe("Milestone 2 Business Rules (FR-04 Budgeting & FR-05 Katalog)", () => {
     expect(bgWs?.getCell("F6").dataValidation?.formulae?.[0]).toBe('"Q1,Q2,Q3,Q4"');
     expect(bgWs?.getCell("F6").dataValidation?.allowBlank).toBe(true);
 
-    // Verifikasi parsing CSV dengan baris Adhoc opsional (Mata Anggaran = 0, Nama Anggaran & Kuartal kosong)
-    const csvSample = [
-      "Kode Unit,Nama Unit,Mata Anggaran,Nama Anggaran,Tipe Anggaran,Kuartal",
-      "CC-01,IT,50000000,Server Core,CapEx,Q1",
-      "CC-01,IT,0,,Adhoc,",
-    ].join("\r\n");
-    const csvFile = new File([csvSample], "anggaran-adhoc.csv", { type: "text/csv" });
-    const parsedCsv = await parseSpreadsheetRows(csvFile);
-    expect(parsedCsv.headers).toEqual([
+    // Verifikasi parsing Excel (.xlsx) dengan baris Adhoc opsional (Mata Anggaran = 0, Nama Anggaran & Kuartal kosong)
+    const adhocWb = new ExcelJS.Workbook();
+    const adhocWs = adhocWb.addWorksheet("Anggaran_Tahunan");
+    adhocWs.addRow([
+      "Kode Unit",
+      "Nama Unit",
+      "Mata Anggaran",
+      "Nama Anggaran",
+      "Tipe Anggaran",
+      "Kuartal",
+    ]);
+    adhocWs.addRow(["CC-01", "IT", 50000000, "Server Core", "CapEx", "Q1"]);
+    adhocWs.addRow(["CC-01", "IT", 0, "", "Adhoc", ""]);
+    const adhocBuf = Buffer.from(await adhocWb.xlsx.writeBuffer());
+    const adhocFile = new File([adhocBuf], "anggaran-adhoc.xlsx", {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
+    const parsedXlsx = await parseSpreadsheetRows(adhocFile);
+    expect(parsedXlsx.headers).toEqual([
       "kode_unit",
       "nama_unit",
       "mata_anggaran",
@@ -88,8 +98,8 @@ describe("Milestone 2 Business Rules (FR-04 Budgeting & FR-05 Katalog)", () => {
       "tipe_anggaran",
       "kuartal",
     ]);
-    expect(parsedCsv.rows).toHaveLength(2);
-    expect(parsedCsv.rows[1].values).toEqual({
+    expect(parsedXlsx.rows).toHaveLength(2);
+    expect(parsedXlsx.rows[1].values).toEqual({
       kode_unit: "CC-01",
       nama_unit: "IT",
       mata_anggaran: "0",
@@ -98,23 +108,39 @@ describe("Milestone 2 Business Rules (FR-04 Budgeting & FR-05 Katalog)", () => {
       kuartal: "",
     });
 
-    // Verifikasi parsing CSV hasil Ekspor Data Anggaran untuk Update Data Anggaran (dengan baris ringkasan atas)
-    const exportedSample = [
-      "RINGKASAN DATA ANGGARAN AKTIF TAHUN 2026",
-      "Total CapEx,50000000,Total OpEx,0",
-      "Total Pagu Anggaran,50000000,Total Sisa Pagu Anggaran,50000000",
-      "",
-      "Kode Cost Center,Nama Path,Tipe Anggaran,Nama Anggaran,Kuartal Implementasi,Mata Anggaran,Realisasi (PR),Sedang Di-hold,Sisa Tersedia",
-      "CC-01,IT,CAPEX,Server Core,Q1,75000000,0,0,75000000",
-    ].join("\r\n");
-    const exportedFile = new File([exportedSample], "export-data-anggaran-2026.csv", {
-      type: "text/csv",
+    // Verifikasi parsing Excel (.xlsx) hasil Ekspor Data Anggaran untuk Update Data Anggaran (dengan baris ringkasan atas)
+    const expWb = new ExcelJS.Workbook();
+    const expWs = expWb.addWorksheet("Data_Anggaran_Aktif");
+    expWs.getCell("A1").value = "RINGKASAN DATA ANGGARAN AKTIF TAHUN 2026";
+    expWs.getCell("A2").value = "Total CapEx";
+    expWs.getCell("B2").value = 50000000;
+    expWs.getRow(5).values = [
+      "Kode Cost Center",
+      "Nama Path",
+      "Tipe Anggaran",
+      "Nama Anggaran",
+      "Kuartal Implementasi",
+      "Mata Anggaran",
+      "Realisasi (PR)",
+      "Sedang Di-hold",
+      "Sisa Tersedia",
+    ];
+    expWs.getRow(6).values = ["CC-01", "IT", "CAPEX", "Server Core", "Q1", 75000000, 0, 0, 75000000];
+    const expBuf = Buffer.from(await expWb.xlsx.writeBuffer());
+    const exportedFile = new File([expBuf], "export-data-anggaran-2026.xlsx", {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     });
     const parsedExport = await parseSpreadsheetRows(exportedFile);
     expect(parsedExport.headers).toContain("kode_cost_center");
     expect(parsedExport.headers).toContain("mata_anggaran");
     expect(parsedExport.rows).toHaveLength(1);
     expect(parsedExport.rows[0].values.mata_anggaran).toBe("75000000");
+
+    // Verifikasi file non-.xlsx (mis. .csv) ditolak
+    const csvFile = new File(["Unit,Sub Unit,Sub Sub Unit\r\nIT,,\r\n"], "test.csv", {
+      type: "text/csv",
+    });
+    await expect(parseSpreadsheetRows(csvFile)).rejects.toThrow(/Excel \(\.xlsx\)/);
   });
 
   it("menolak file spreadsheet import yang melebihi batas 5 MB", async () => {

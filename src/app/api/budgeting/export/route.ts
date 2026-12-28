@@ -22,17 +22,11 @@ export async function GET(request: Request) {
 
   const url = new URL(request.url);
   const exportType = (url.searchParams.get("type") ?? "budgets").toLowerCase();
-  const format = (url.searchParams.get("format") ?? "xlsx").toLowerCase();
   const yearParam = Number(url.searchParams.get("year"));
   const fiscalYear =
     Number.isInteger(yearParam) && yearParam >= 2020 && yearParam <= 2100
       ? yearParam
       : new Date().getFullYear();
-
-  const escapeCsv = (val: string | number) => {
-    const s = String(val ?? "");
-    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
 
   const store = await readStore();
   const wb = new ExcelJS.Workbook();
@@ -101,44 +95,6 @@ export async function GET(request: Request) {
                 : "Nonaktif",
       };
     });
-
-    if (format === "csv") {
-      const summaryLines = [
-        `RINGKASAN MASTER COST CENTER TAHUN ${fiscalYear}`,
-        `Total CapEx,${summaryTotalCapex},Total OpEx,${summaryTotalOpex}`,
-        `Total Pagu Anggaran,${summaryTotalPagu},Total Sisa Pagu Anggaran,${summaryTotalSisaPagu}`,
-        "",
-      ];
-      const header =
-        "Kode CC,Level,Unit,Sub-unit,Sub sub-unit,Nama Path,Pagu,Sisa Ad-hoc,Total dari Bawahan,Total Anggaran,Sisa Tersedia,Status";
-      const lines = ccExportRows.map((r) =>
-        [
-          r.code,
-          r.level,
-          r.unit,
-          r.subUnit,
-          r.subSubUnit,
-          r.name,
-          r.ownAllocated,
-          r.adhocRemaining,
-          r.childrenAllocated,
-          r.rollupAllocated,
-          r.rollupRemaining,
-          r.status,
-        ]
-          .map(escapeCsv)
-          .join(","),
-      );
-      const csv = "\uFEFF" + [...summaryLines, header, ...lines].join("\r\n") + "\r\n";
-      return new NextResponse(csv, {
-        status: 200,
-        headers: {
-          "Content-Type": "text/csv; charset=utf-8",
-          "Content-Disposition": `attachment; filename="export-master-cost-center-${fiscalYear}.csv"`,
-          "Cache-Control": "no-store",
-        },
-      });
-    }
 
     const ws = wb.addWorksheet("Master_Cost_Center");
     ws.columns = [
@@ -307,41 +263,6 @@ export async function GET(request: Request) {
       remaining: Math.max(0, computeRemainingBudget(alloc)),
     };
   });
-
-  if (format === "csv") {
-    const summaryLines = [
-      `RINGKASAN DATA ANGGARAN AKTIF TAHUN ${fiscalYear}`,
-      `Total CapEx,${summaryTotalCapex},Total OpEx,${summaryTotalOpex}`,
-      `Total Pagu Anggaran,${summaryTotalPagu},Total Sisa Pagu Anggaran,${summaryTotalSisaPagu}`,
-      "",
-    ];
-    const header =
-      "Kode Cost Center,Nama Path,Tipe Anggaran,Nama Anggaran,Kuartal Implementasi,Mata Anggaran,Realisasi (PR),Sedang Di-hold,Sisa Tersedia";
-    const lines = budgetExportRows.map((r) =>
-      [
-        r.code,
-        r.name,
-        r.type,
-        r.budgetName,
-        r.quarter,
-        r.allocated,
-        r.realized,
-        r.held,
-        r.remaining,
-      ]
-        .map(escapeCsv)
-        .join(","),
-    );
-    const csv = "\uFEFF" + [...summaryLines, header, ...lines].join("\r\n") + "\r\n";
-    return new NextResponse(csv, {
-      status: 200,
-      headers: {
-        "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="export-data-anggaran-${fiscalYear}.csv"`,
-        "Cache-Control": "no-store",
-      },
-    });
-  }
 
   const ws = wb.addWorksheet("Data_Anggaran_Aktif");
   ws.columns = [

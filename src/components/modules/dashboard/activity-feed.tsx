@@ -163,7 +163,7 @@ export function DashboardActivityFeed({
               href="/admin"
               className="text-xs font-semibold text-brand hover:underline"
             >
-              Lihat Audit Trail Lengkap &amp; Export CSV →
+              Lihat Audit Trail Lengkap &amp; Export Excel (.xlsx) →
             </Link>
           )}
         </div>
