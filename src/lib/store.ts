@@ -327,9 +327,11 @@ export interface BudgetPlanRecord {
   budgetType: "CAPEX" | "OPEX";
   title: string;
   estimatedAmount: number;
+  initialHoldAmount?: number;
   regularHoldAmount?: number;
   adhocAllocationId?: string | null;
   adhocHoldAmount?: number;
+  adhocHoldBreakdown?: { allocationId: string; amount: number }[];
   usesAdhoc?: boolean;
   adhocApprovalStage?: "PR" | null;
   plannedQuarter: "Q1" | "Q2" | "Q3" | "Q4";

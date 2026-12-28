@@ -209,6 +209,7 @@ export async function POST(request: Request) {
     }
 
     let primaryAdhocIdUsed: string | null = null;
+    const adhocHoldBreakdown: { allocationId: string; amount: number }[] = [];
     if (evaluation.adhocHoldAmount > 0) {
       let remainingAdhocToHold = evaluation.adhocHoldAmount;
       for (const candidateAdhoc of orderedAdhocAllocs) {
@@ -219,6 +220,7 @@ export async function POST(request: Request) {
         candidateAdhoc.heldAmount += take;
         candidateAdhoc.updatedAt = now;
         if (!primaryAdhocIdUsed) primaryAdhocIdUsed = candidateAdhoc.id;
+        adhocHoldBreakdown.push({ allocationId: candidateAdhoc.id, amount: take });
         const adhocBalanceAfter = computeRemainingBudget(candidateAdhoc);
         if (isAdhocOnly || evaluation.regularHoldAmount === 0) {
           primaryBalanceAfter = adhocBalanceAfter;
@@ -254,9 +256,11 @@ export async function POST(request: Request) {
       budgetType: input.budgetType,
       title: input.title,
       estimatedAmount: input.estimatedAmount,
+      initialHoldAmount: input.estimatedAmount,
       regularHoldAmount: evaluation.regularHoldAmount,
       adhocAllocationId: evaluation.adhocHoldAmount > 0 ? (primaryAdhocIdUsed ?? adhocAlloc?.id ?? null) : null,
       adhocHoldAmount: evaluation.adhocHoldAmount,
+      adhocHoldBreakdown,
       usesAdhoc: evaluation.usesAdhoc,
       adhocApprovalStage: evaluation.requiresPrAdhocApproval ? ("PR" as const) : null,
       plannedQuarter: resolvedQuarter,

@@ -17,11 +17,17 @@ import {
   previewEditImpact,
   validateBudgetItemsAgainstPagu,
 } from "@/lib/domain/budgeting-rules";
+import {
+  releaseBudgetHold,
+  settleBudgetHoldOnPrApproved,
+} from "@/lib/domain/budget-settlement";
 import type {
   BudgetAllocationRecord,
   BudgetPlanRecord,
   CostCenterBatchRecord,
   CostCenterRecord,
+  PurchaseRequisitionRecord,
+  EprocStoreData,
 } from "@/lib/store";
 
 function makeHierarchy(): CostCenterRecord[] {
@@ -661,5 +667,231 @@ describe("Repository Budgeting Updated Rules (RepoBudget.drawio.png)", () => {
     expect(afterUsage.companyEffectivePagu).toBe(500_000_000);
     expect(afterUsage.companyEffectiveRemaining).toBe(375_000_000);
     expect(afterUsage.companyRealized).toBe(75_000_000);
+  });
+
+  it("menyelaraskan Budget Hold : PR Disetujui mengikuti nominal PR final dan mengembalikan selisih hold ke Sisa Anggaran (Reguler & Ad-hoc)", () => {
+    const now = "2026-12-28T10:00:00.000Z";
+    const ccs = makeHierarchy();
+
+    // Skenario 1: Hold Reguler 500jt, PR disetujui hanya 300jt -> realized 300jt, held 0, sisa +200jt kembali
+    const regularAlloc: BudgetAllocationRecord = {
+      id: "alloc-reg",
+      costCenterId: "cc-unit",
+      fiscalYear: 2026,
+      budgetName: "Lisensi Enterprise",
+      budgetType: "OPEX",
+      implementationQuarter: "Q1",
+      annualAmount: 1_500_000_000,
+      allocatedAmount: 1_500_000_000,
+      realizedAmount: 0,
+      heldAmount: 500_000_000,
+      updatedAt: now,
+    };
+    const plan1: BudgetPlanRecord = {
+      id: "plan-1",
+      planCode: "BPL-2026-0001",
+      budgetAllocationId: "alloc-reg",
+      budgetName: "Lisensi Enterprise",
+      costCenterId: "cc-unit",
+      budgetType: "OPEX",
+      title: "Pengadaan Lisensi",
+      estimatedAmount: 500_000_000,
+      initialHoldAmount: 500_000_000,
+      regularHoldAmount: 500_000_000,
+      adhocHoldAmount: 0,
+      usesAdhoc: false,
+      plannedQuarter: "Q1",
+      plannedYear: 2026,
+      status: "USED_IN_PR",
+      cancelReason: null,
+      createdBy: "u1",
+      createdByName: "Req",
+      createdAt: now,
+      updatedAt: now,
+    };
+    const pr1 = {
+      id: "pr-1",
+      prNumber: "PR-2026-0001",
+      budgetPlanId: "plan-1",
+      costCenterId: "cc-unit",
+      budgetType: "OPEX",
+      estimatedAmount: 300_000_000,
+    } as PurchaseRequisitionRecord;
+
+    const fakeStore = {
+      costCenters: ccs,
+      budgetAllocations: [regularAlloc],
+      budgetPlans: [plan1],
+      budgetLedgerHistories: [],
+    } as unknown as EprocStoreData;
+
+    const res1 = settleBudgetHoldOnPrApproved({
+      data: fakeStore,
+      plan: plan1,
+      pr: pr1,
+      actorUsername: "approver.dir",
+      now,
+    });
+    expect(res1.ok).toBe(true);
+    if (res1.ok) {
+      expect(res1.finalPrAmount).toBe(300_000_000);
+      expect(res1.realizedRegular).toBe(300_000_000);
+      expect(res1.releasedSurplus).toBe(200_000_000);
+    }
+    expect(regularAlloc.heldAmount).toBe(0);
+    expect(regularAlloc.realizedAmount).toBe(300_000_000);
+    expect(regularAlloc.allocatedAmount - regularAlloc.realizedAmount - regularAlloc.heldAmount).toBe(
+      1_200_000_000,
+    );
+    expect(plan1.status).toBe("PR_APPROVED");
+    expect(plan1.estimatedAmount).toBe(300_000_000);
+    expect(plan1.initialHoldAmount).toBe(500_000_000);
+
+    // Skenario 2: Hold Reguler 400jt + Ad-hoc 100jt = 500jt, PR disetujui 350jt -> Ad-hoc 100jt kembali utuh, Reguler realized 350jt + 50jt kembali
+    const reg2: BudgetAllocationRecord = {
+      id: "alloc-reg-2",
+      costCenterId: "cc-subsub",
+      fiscalYear: 2026,
+      budgetName: "Switch",
+      budgetType: "CAPEX",
+      implementationQuarter: "Q1",
+      annualAmount: 400_000_000,
+      allocatedAmount: 400_000_000,
+      realizedAmount: 0,
+      heldAmount: 400_000_000,
+      updatedAt: now,
+    };
+    const adhoc2: BudgetAllocationRecord = {
+      id: "alloc-adhoc-2",
+      costCenterId: "cc-unit",
+      fiscalYear: 2026,
+      budgetName: "",
+      budgetType: "ADHOC",
+      implementationQuarter: null,
+      annualAmount: 200_000_000,
+      allocatedAmount: 200_000_000,
+      realizedAmount: 0,
+      heldAmount: 100_000_000,
+      updatedAt: now,
+    };
+    const plan2: BudgetPlanRecord = {
+      id: "plan-2",
+      planCode: "BPL-2026-0002",
+      budgetAllocationId: "alloc-reg-2",
+      budgetName: "Switch",
+      costCenterId: "cc-subsub",
+      budgetType: "CAPEX",
+      title: "Switch Network",
+      estimatedAmount: 500_000_000,
+      initialHoldAmount: 500_000_000,
+      regularHoldAmount: 400_000_000,
+      adhocAllocationId: "alloc-adhoc-2",
+      adhocHoldAmount: 100_000_000,
+      adhocHoldBreakdown: [{ allocationId: "alloc-adhoc-2", amount: 100_000_000 }],
+      usesAdhoc: true,
+      plannedQuarter: "Q1",
+      plannedYear: 2026,
+      status: "USED_IN_PR",
+      cancelReason: null,
+      createdBy: "u1",
+      createdByName: "Req",
+      createdAt: now,
+      updatedAt: now,
+    };
+    const pr2 = {
+      id: "pr-2",
+      prNumber: "PR-2026-0002",
+      budgetPlanId: "plan-2",
+      costCenterId: "cc-subsub",
+      budgetType: "CAPEX",
+      estimatedAmount: 350_000_000,
+    } as PurchaseRequisitionRecord;
+
+    const fakeStore2 = {
+      costCenters: ccs,
+      budgetAllocations: [reg2, adhoc2],
+      budgetPlans: [plan2],
+      budgetLedgerHistories: [],
+    } as unknown as EprocStoreData;
+
+    const res2 = settleBudgetHoldOnPrApproved({
+      data: fakeStore2,
+      plan: plan2,
+      pr: pr2,
+      actorUsername: "eproc.officer",
+      now,
+    });
+    expect(res2.ok).toBe(true);
+    expect(reg2.heldAmount).toBe(0);
+    expect(reg2.realizedAmount).toBe(350_000_000);
+    expect(adhoc2.heldAmount).toBe(0);
+    expect(adhoc2.realizedAmount).toBe(0);
+    expect(plan2.estimatedAmount).toBe(350_000_000);
+    expect(plan2.adhocHoldAmount).toBe(0);
+    expect(plan2.usesAdhoc).toBe(false);
+
+    // Skenario 3: Reject PR dengan multi-Ad-hoc tidak memotong hold milik plan lain di pos reguler dan melepas semua kantong Ad-hoc
+    const reg3: BudgetAllocationRecord = {
+      ...reg2,
+      id: "alloc-reg-3",
+      heldAmount: 100_000_000, // 60jt Plan 3 + 40jt Plan lain
+      realizedAmount: 0,
+    };
+    const adhocOwn: BudgetAllocationRecord = {
+      ...adhoc2,
+      id: "alloc-adhoc-own",
+      costCenterId: "cc-subsub",
+      heldAmount: 30_000_000,
+    };
+    const adhocParent: BudgetAllocationRecord = {
+      ...adhoc2,
+      id: "alloc-adhoc-parent",
+      costCenterId: "cc-unit",
+      heldAmount: 20_000_000,
+    };
+    const plan3: BudgetPlanRecord = {
+      ...plan2,
+      id: "plan-3",
+      budgetAllocationId: "alloc-reg-3",
+      estimatedAmount: 110_000_000,
+      regularHoldAmount: 60_000_000,
+      adhocAllocationId: "alloc-adhoc-own",
+      adhocHoldAmount: 50_000_000,
+      adhocHoldBreakdown: [
+        { allocationId: "alloc-adhoc-own", amount: 30_000_000 },
+        { allocationId: "alloc-adhoc-parent", amount: 20_000_000 },
+      ],
+      status: "USED_IN_PR",
+    };
+    const fakeStore3 = {
+      costCenters: ccs,
+      budgetAllocations: [reg3, adhocOwn, adhocParent],
+      budgetPlans: [plan3],
+      budgetLedgerHistories: [],
+    } as unknown as EprocStoreData;
+
+    releaseBudgetHold({
+      data: fakeStore3,
+      plan: plan3,
+      movementType: "RELEASE_REJECT",
+      nextStatus: "RELEASED",
+      reasonNote: "PR ditolak",
+      actorUsername: "approver.mgr",
+      now,
+    });
+    expect(reg3.heldAmount).toBe(40_000_000); // hold 40jt milik plan lain tetap utuh!
+    expect(adhocOwn.heldAmount).toBe(0);
+    expect(adhocParent.heldAmount).toBe(0);
+    expect(plan3.status).toBe("RELEASED");
+
+    // Skenario 4: PR dengan Budget Plan yang sudah CANCELLED ditolak saat approval final
+    const blockedCancelled = settleBudgetHoldOnPrApproved({
+      data: fakeStore3,
+      plan: plan3,
+      pr: { ...pr2, budgetPlanId: "plan-3", estimatedAmount: 50_000_000 } as PurchaseRequisitionRecord,
+      actorUsername: "approver.dir",
+      now,
+    });
+    expect(blockedCancelled.ok).toBe(false);
   });
 });

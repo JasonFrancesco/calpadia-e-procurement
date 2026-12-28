@@ -98,8 +98,11 @@ interface BudgetPlan {
   budgetType: "CAPEX" | "OPEX";
   title: string;
   estimatedAmount: number;
+  initialHoldAmount?: number;
   regularHoldAmount?: number;
+  adhocAllocationId?: string | null;
   adhocHoldAmount?: number;
+  adhocHoldBreakdown?: { allocationId: string; amount: number }[];
   usesAdhoc?: boolean;
   adhocApprovalStage?: "PR" | null;
   plannedQuarter: "Q1" | "Q2" | "Q3" | "Q4";
@@ -2620,23 +2623,37 @@ export function BudgetingConsole() {
                           {plan.plannedQuarter} {plan.plannedYear}
                         </td>
                         <td className="px-4 py-3 text-right font-mono font-semibold text-ink tabular-nums-strict whitespace-nowrap">
-                          {formatIDR(plan.estimatedAmount)}
+                          <div>{formatIDR(plan.estimatedAmount)}</div>
+                          {typeof plan.initialHoldAmount === "number" &&
+                            plan.initialHoldAmount !== plan.estimatedAmount && (
+                              <div className="text-[10px] font-normal text-ink-muted">
+                                Hold awal: {formatIDR(plan.initialHoldAmount)}
+                              </div>
+                            )}
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap">
                           <span
                             className={
                               plan.status === "HOLD_BUDGET_SUBMITTED"
                                 ? "inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 text-xs font-semibold text-warning"
-                                : plan.status === "CANCELLED"
-                                  ? "inline-flex rounded-[4px] bg-danger-bg px-2 py-0.5 text-xs font-semibold text-danger"
-                                  : "inline-flex rounded-[4px] bg-success-bg px-2 py-0.5 text-xs font-semibold text-success"
+                                : plan.status === "USED_IN_PR"
+                                  ? "inline-flex rounded-[4px] bg-brand-subtle px-2 py-0.5 text-xs font-semibold text-brand"
+                                  : plan.status === "CANCELLED" || plan.status === "RELEASED"
+                                    ? "inline-flex rounded-[4px] bg-danger-bg px-2 py-0.5 text-xs font-semibold text-danger"
+                                    : "inline-flex rounded-[4px] bg-success-bg px-2 py-0.5 text-xs font-semibold text-success"
                             }
                           >
                             {plan.status === "HOLD_BUDGET_SUBMITTED"
                               ? "Dalam Pengajuan Budget"
-                              : plan.status === "CANCELLED"
-                                ? "Dibatalkan"
-                                : plan.status}
+                              : plan.status === "USED_IN_PR"
+                                ? "Digunakan di PR"
+                                : plan.status === "PR_APPROVED"
+                                  ? "PR Disetujui"
+                                  : plan.status === "CANCELLED"
+                                    ? "Dibatalkan"
+                                    : plan.status === "RELEASED"
+                                      ? "Dilepas (PR Ditolak)"
+                                      : plan.status}
                           </span>
                         </td>
                         <td className="px-4 py-3 text-right whitespace-nowrap">
@@ -4878,7 +4895,7 @@ export function BudgetingConsole() {
       {/* MODAL DETAIL ANGGARAN PER COST CENTER */}
       {budgetDetailTarget && (() => {
         const cc = ccMap.get(budgetDetailTarget.costCenterId);
-        const isAdhocDetail = budgetDetailTarget.budgetType === "ADHOC";
+        const isAdhocDetail = isAdhocAllocation(budgetDetailTarget);
         const detailBudgetName = isAdhocDetail
           ? "Ad-hoc"
           : budgetDetailTarget.budgetName?.trim() ||
@@ -4915,14 +4932,16 @@ export function BudgetingConsole() {
         const relatedImportItems =
           exactNameImportItems.length > 0 ? exactNameImportItems : allSameTypeImportItems;
         const relatedPlans = data.budgetPlans.filter((p) => {
+          if (isAdhocDetail) {
+            if (p.adhocHoldBreakdown?.some((b) => b.allocationId === budgetDetailTarget.id)) {
+              return true;
+            }
+            if (p.adhocAllocationId === budgetDetailTarget.id) return true;
+            if (p.budgetAllocationId === budgetDetailTarget.id) return true;
+            return false;
+          }
           if (p.budgetAllocationId) {
-            return (
-              p.budgetAllocationId === budgetDetailTarget.id ||
-              (isAdhocDetail &&
-                p.usesAdhoc &&
-                p.costCenterId === budgetDetailTarget.costCenterId &&
-                p.plannedYear === budgetDetailTarget.fiscalYear)
-            );
+            return p.budgetAllocationId === budgetDetailTarget.id;
           }
           return (
             p.costCenterId === budgetDetailTarget.costCenterId &&
@@ -5052,20 +5071,49 @@ export function BudgetingConsole() {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-border">
-                          {relatedPlans.map((p) => (
-                            <tr key={p.id}>
-                              <td className="px-3 py-2 font-mono font-semibold text-brand whitespace-nowrap">
-                                {p.planCode}
-                              </td>
-                              <td className="px-3 py-2 text-ink">{p.title}</td>
-                              <td className="px-3 py-2 whitespace-nowrap text-ink-secondary">
-                                {p.status}
-                              </td>
-                              <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict whitespace-nowrap">
-                                {formatIDR(p.estimatedAmount)}
-                              </td>
-                            </tr>
-                          ))}
+                          {relatedPlans.map((p) => {
+                            const adhocPortion = isAdhocDetail
+                              ? (p.adhocHoldBreakdown?.find(
+                                  (b) => b.allocationId === budgetDetailTarget.id,
+                                )?.amount ??
+                                (p.adhocHoldAmount ?? p.estimatedAmount))
+                              : typeof p.regularHoldAmount === "number"
+                                ? p.regularHoldAmount
+                                : p.estimatedAmount;
+                            const statusLabel =
+                              p.status === "HOLD_BUDGET_SUBMITTED"
+                                ? "Dalam Pengajuan Budget"
+                                : p.status === "USED_IN_PR"
+                                  ? "Digunakan di PR"
+                                  : p.status === "PR_APPROVED"
+                                    ? "PR Disetujui"
+                                    : p.status === "CANCELLED"
+                                      ? "Dibatalkan"
+                                      : p.status === "RELEASED"
+                                        ? "Dilepas (PR Ditolak)"
+                                        : p.status;
+                            return (
+                              <tr key={p.id}>
+                                <td className="px-3 py-2 font-mono font-semibold text-brand whitespace-nowrap">
+                                  {p.planCode}
+                                </td>
+                                <td className="px-3 py-2 text-ink">{p.title}</td>
+                                <td className="px-3 py-2 whitespace-nowrap text-ink-secondary">
+                                  {statusLabel}
+                                </td>
+                                <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict whitespace-nowrap">
+                                  <div>{formatIDR(adhocPortion)}</div>
+                                  {!isAdhocDetail &&
+                                    typeof p.initialHoldAmount === "number" &&
+                                    p.initialHoldAmount !== p.estimatedAmount && (
+                                      <div className="text-[10px] font-normal text-ink-muted">
+                                        Hold awal: {formatIDR(p.initialHoldAmount)}
+                                      </div>
+                                    )}
+                                </td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>

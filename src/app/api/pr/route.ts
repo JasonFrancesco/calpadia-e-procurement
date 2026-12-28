@@ -322,6 +322,17 @@ export async function POST(request: Request) {
       };
     }
 
+    if (plan.status === "CANCELLED" || plan.status === "RELEASED") {
+      return {
+        status: 409 as const,
+        body: {
+          ok: false,
+          error:
+            "Budget Hold pada Rencana Belanja ini sudah dibatalkan atau dilepaskan. Ajukan Budget Hold baru terlebih dahulu.",
+        },
+      };
+    }
+
     if (!existingPr) {
       if (plan.status !== "HOLD_BUDGET_SUBMITTED") {
         return {

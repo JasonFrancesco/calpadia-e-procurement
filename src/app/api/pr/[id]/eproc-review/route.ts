@@ -1,6 +1,6 @@
-import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { settleBudgetHoldOnPrApproved } from "@/lib/domain/budget-settlement";
 import { buildDynamicPrMatrixSteps } from "@/lib/domain/pr-hps-rules";
 import { formatIDR } from "@/lib/format";
 import { getCurrentSession, hasAnyRole } from "@/lib/session";
@@ -144,56 +144,48 @@ export async function POST(
     const skippedCount = steps.filter((s) => s.isSkippedDuplicate).length;
 
     if (pendingSteps.length === 0) {
-      // Semua jenjang matrix dilewati karena approver sudah menyetujui pada Approval Internal -> finalisasi langsung dengan real-time budget re-check
+      // Semua jenjang matrix dilewati karena approver sudah menyetujui pada Approval Internal -> finalisasi langsung & settlement hold mengikuti nominal PR
       const plan = data.budgetPlans.find((p) => p.id === pr.budgetPlanId);
-      const alloc = plan
-        ? data.budgetAllocations.find((a) => a.id === plan.budgetAllocationId)
-        : null;
-      const cc = data.costCenters.find((c) => c.id === pr.costCenterId);
-
-      if (!plan || !alloc) {
+      if (!plan) {
         return {
           status: 400 as const,
-          body: { ok: false, error: "Alokasi anggaran terkait PR tidak ditemukan saat validasi final." },
+          body: { ok: false, error: "Rencana Belanja terkait PR tidak ditemukan saat validasi final." },
         };
       }
 
-      const remainingWithHold =
-        alloc.allocatedAmount - alloc.realizedAmount - alloc.heldAmount + plan.estimatedAmount;
-      if (pr.estimatedAmount > remainingWithHold) {
-        pr.status = "NEED_REVISION";
-        pr.lastRevisionNote = "Validasi anggaran real-time gagal: sisa anggaran tidak mencukupi.";
-        pr.lastRevisionByName = "Sistem";
+      const settled = settleBudgetHoldOnPrApproved({
+        data,
+        plan,
+        pr,
+        actorUsername: session.username,
+        now,
+      });
+
+      if (!settled.ok) {
+        if (settled.insufficientBudget) {
+          pr.status = "NEED_REVISION";
+          pr.lastRevisionNote = settled.error;
+          pr.lastRevisionByName = "Sistem";
+        }
         return {
-          status: 409 as const,
-          body: { ok: false, error: "Validasi anggaran final gagal. PR dikembalikan ke status Revisi." },
+          status: settled.status,
+          body: { ok: false, error: settled.error },
         };
       }
 
-      plan.status = "PR_APPROVED";
-      plan.updatedAt = now;
       pr.status = "APPROVED";
       pr.approvedAt = now;
 
-      data.budgetLedgerHistories.unshift({
-        id: crypto.randomUUID(),
-        budgetAllocationId: alloc.id,
-        budgetPlanId: plan.id,
-        costCenterCode: cc?.code ?? "-",
-        budgetType: pr.budgetType,
-        movementType: "UPGRADE_HOLD",
-        amountDelta: 0,
-        balanceAfter: alloc.allocatedAmount - alloc.realizedAmount - alloc.heldAmount,
-        notes: `Upgrade status Budget Hold ke PR Disetujui (${pr.prNumber})`,
-        actorUsername: session.username,
-        createdAt: now,
-      });
+      const surplusInfo =
+        settled.releasedSurplus > 0
+          ? ` Selisih hold sebesar ${formatIDR(settled.releasedSurplus)} dikembalikan ke Sisa Anggaran.`
+          : "";
 
       if (requestor) {
         queueEmailOutbox(data, {
           to: requestor.email,
           subject: `[E-Procurement Calpadia] PR ${pr.prNumber} Disetujui Final`,
-          bodyText: `PR ${pr.prNumber} (${pr.title}) telah lulus Review Tim E-Proc (${procurementMethod}) dan disetujui final (seluruh jenjang matrix sudah tercakup oleh Approval Internal). Siap untuk penugasan HPS.`,
+          bodyText: `PR ${pr.prNumber} (${pr.title}, ${formatIDR(pr.estimatedAmount)}) telah lulus Review Tim E-Proc (${procurementMethod}) dan disetujui final (seluruh jenjang matrix sudah tercakup oleh Approval Internal).${surplusInfo} Siap untuk penugasan HPS.`,
           actionUrl: "/hps",
         });
       }
@@ -207,15 +199,21 @@ export async function POST(
         action: "EPROC_APPROVE_AND_FINALIZE_PR",
         entityType: "PURCHASE_REQUISITION",
         entityId: pr.id,
-        newValues: { procurementMethod, skippedCount, status: "APPROVED" },
-        notes: `Tim E-Proc menyetujui PR ${pr.prNumber} (${procurementMethod}); ${skippedCount} jenjang matrix dilewati otomatis dan PR berstatus APPROVED.`,
+        newValues: {
+          procurementMethod,
+          skippedCount,
+          status: "APPROVED",
+          realizedAmount: settled.finalPrAmount,
+          releasedSurplus: settled.releasedSurplus,
+        },
+        notes: `Tim E-Proc menyetujui PR ${pr.prNumber} (${procurementMethod}); ${skippedCount} jenjang matrix dilewati otomatis dan PR berstatus APPROVED (realisasi ${formatIDR(settled.finalPrAmount)}).`,
       });
 
       return {
         status: 200 as const,
         body: {
           ok: true,
-          message: `Review selesai (${procurementMethod}). Seluruh jenjang matrix sudah disetujui di tahap Internal sehingga PR ${pr.prNumber} langsung berstatus Disetujui dan siap masuk Repository HPS.`,
+          message: `Review selesai (${procurementMethod}). Seluruh jenjang matrix sudah disetujui di tahap Internal sehingga PR ${pr.prNumber} langsung berstatus Disetujui (realisasi ${formatIDR(settled.finalPrAmount)}).${surplusInfo}`,
         },
       };
     }

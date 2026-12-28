@@ -1,10 +1,9 @@
-import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { releaseBudgetHold } from "@/lib/domain/budget-settlement";
 import { formatIDR } from "@/lib/format";
 import { getCurrentSession, hasAnyRole } from "@/lib/session";
 import { appendAuditLog, mutateStore, queueEmailOutbox } from "@/lib/store";
-import { computeRemainingBudget } from "@/app/api/budgeting/plans/route";
 
 const cancelPlanSchema = z.object({
   cancelReason: z.string().trim().min(10, "Alasan pembatalan wajib diisi minimal 10 karakter.").max(1000),
@@ -58,57 +57,16 @@ export async function POST(
     }
 
     const now = new Date().toISOString();
-    const adhocRelease = plan.adhocHoldAmount ?? 0;
-    const regularRelease =
-      typeof plan.regularHoldAmount === "number"
-        ? plan.regularHoldAmount
-        : adhocRelease > 0 && alloc?.id === adhocAlloc?.id
-          ? 0
-          : plan.estimatedAmount - adhocRelease;
-
-    let balanceAfter = 0;
-    if (alloc && regularRelease > 0) {
-      alloc.heldAmount = Math.max(0, alloc.heldAmount - regularRelease);
-      alloc.updatedAt = now;
-      balanceAfter = computeRemainingBudget(alloc);
-      data.budgetLedgerHistories.unshift({
-        id: crypto.randomUUID(),
-        budgetAllocationId: alloc.id,
-        budgetPlanId: plan.id,
-        costCenterCode: cc.code,
-        budgetType: plan.budgetType,
-        movementType: "RELEASE_CANCEL",
-        amountDelta: regularRelease,
-        balanceAfter,
-        notes: `Release Budget Hold [${plan.planCode}]: ${parsed.data.cancelReason}`,
-        actorUsername: session.username,
-        createdAt: now,
-      });
-    }
-
-    if (adhocAlloc && adhocRelease > 0) {
-      adhocAlloc.heldAmount = Math.max(0, adhocAlloc.heldAmount - adhocRelease);
-      adhocAlloc.updatedAt = now;
-      const adhocBalanceAfter = computeRemainingBudget(adhocAlloc);
-      if (regularRelease === 0) balanceAfter = adhocBalanceAfter;
-      data.budgetLedgerHistories.unshift({
-        id: crypto.randomUUID(),
-        budgetAllocationId: adhocAlloc.id,
-        budgetPlanId: plan.id,
-        costCenterCode: cc.code,
-        budgetType: plan.budgetType,
-        movementType: "RELEASE_CANCEL",
-        amountDelta: adhocRelease,
-        balanceAfter: adhocBalanceAfter,
-        notes: `Release Budget Hold Ad-hoc [${plan.planCode}]: ${parsed.data.cancelReason}`,
-        actorUsername: session.username,
-        createdAt: now,
-      });
-    }
-
-    plan.status = "CANCELLED";
+    const { balanceAfter } = releaseBudgetHold({
+      data,
+      plan,
+      movementType: "RELEASE_CANCEL",
+      nextStatus: "CANCELLED",
+      reasonNote: `Release Budget Hold [${plan.planCode}]: ${parsed.data.cancelReason}`,
+      actorUsername: session.username,
+      now,
+    });
     plan.cancelReason = parsed.data.cancelReason;
-    plan.updatedAt = now;
 
     queueEmailOutbox(data, {
       to: session.email,

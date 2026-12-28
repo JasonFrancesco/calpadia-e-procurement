@@ -9,6 +9,10 @@ import {
   hasActiveBudgetHoldInSubtree,
   validateBudgetItemsAgainstPagu,
 } from "@/lib/domain/budgeting-rules";
+import {
+  releaseBudgetHold,
+  settleBudgetHoldOnPrApproved,
+} from "@/lib/domain/budget-settlement";
 import { buildHpsTemplateWithoutPrices } from "@/lib/domain/pr-hps-rules";
 import { formatIDR } from "@/lib/format";
 import { getCurrentSession, hasAnyRole } from "@/lib/session";
@@ -878,36 +882,22 @@ export async function POST(
       return { status: 200 as const, body: { ok: true, message: `Realokasi Pagu ${realloc.reallocationCode} ditolak.` } };
     }
 
-    // Helper pelepasan Budget Hold jika PR ditolak permanen
+    // Helper pelepasan Budget Hold (Reguler + semua kantong Ad-hoc) jika PR ditolak permanen
     const releaseBudgetHoldForPr = (prId: string, reason: string) => {
       const prRef = data.purchaseRequisitions.find((p) => p.id === prId);
       if (!prRef) return;
       const plan = data.budgetPlans.find((p) => p.id === prRef.budgetPlanId);
       if (!plan || plan.status === "RELEASED" || plan.status === "CANCELLED") return;
-      const alloc = data.budgetAllocations.find((a) => a.id === plan.budgetAllocationId);
-      const cc = data.costCenters.find((c) => c.id === plan.costCenterId);
 
-      plan.status = "RELEASED";
-      plan.updatedAt = now;
-
-      if (alloc) {
-        alloc.heldAmount = Math.max(0, alloc.heldAmount - plan.estimatedAmount);
-        alloc.updatedAt = now;
-        const remaining = alloc.allocatedAmount - alloc.realizedAmount - alloc.heldAmount;
-        data.budgetLedgerHistories.unshift({
-          id: crypto.randomUUID(),
-          budgetAllocationId: alloc.id,
-          budgetPlanId: plan.id,
-          costCenterCode: cc?.code ?? "-",
-          budgetType: plan.budgetType,
-          movementType: "RELEASE_REJECT",
-          amountDelta: plan.estimatedAmount,
-          balanceAfter: remaining,
-          notes: `Pelepasan Budget Hold karena PR ${prRef.prNumber} ditolak: ${reason}`,
-          actorUsername: session.username,
-          createdAt: now,
-        });
-      }
+      releaseBudgetHold({
+        data,
+        plan,
+        movementType: "RELEASE_REJECT",
+        nextStatus: "RELEASED",
+        reasonNote: `Pelepasan Budget Hold karena PR ${prRef.prNumber} ditolak: ${reason}`,
+        actorUsername: session.username,
+        now,
+      });
     };
 
     // -------------------------------------------------------------------------
@@ -1209,96 +1199,51 @@ export async function POST(
         };
       }
 
-      // Approver terakhir -> validasi anggaran real-time & upgrade Budget Hold menjadi PR_APPROVED
+      // Approver terakhir -> validasi anggaran real-time & settlement hold mengikuti nominal final PR
       const plan = data.budgetPlans.find((p) => p.id === pr.budgetPlanId);
-      const alloc = plan
-        ? data.budgetAllocations.find((a) => a.id === plan.budgetAllocationId)
-        : null;
-      const cc = data.costCenters.find((c) => c.id === pr.costCenterId);
-
-      if (!plan || !alloc) {
+      if (!plan) {
         return {
           status: 400 as const,
-          body: { ok: false, error: "Data alokasi anggaran tidak ditemukan saat validasi final PR." },
+          body: { ok: false, error: "Data rencana belanja tidak ditemukan saat validasi final PR." },
         };
       }
 
-      const remainingWithHold =
-        alloc.allocatedAmount - alloc.realizedAmount - alloc.heldAmount + plan.estimatedAmount;
-      if (pr.estimatedAmount > remainingWithHold) {
-        currentStep.decision = "REVISION";
-        pr.status = "NEED_REVISION";
-        pr.lastRevisionNote = "Sisa anggaran tidak mencukupi saat cek ulang budget pada approver terakhir.";
-        pr.lastRevisionByName = "Sistem";
-        if (requestor) {
-          queueEmailOutbox(data, {
-            to: requestor.email,
-            subject: `[E-Procurement Calpadia] Revisi PR ${pr.prNumber} (Sisa Anggaran Tidak Mencukupi)`,
-            bodyText: `Approval akhir PR ${pr.prNumber} (${pr.title}) diblokir karena sisa anggaran tidak mencukupi. PR dikembalikan ke status Perlu Revisi.`,
-            actionUrl: "/pr",
-          });
+      const settled = settleBudgetHoldOnPrApproved({
+        data,
+        plan,
+        pr,
+        actorUsername: session.username,
+        now,
+      });
+
+      if (!settled.ok) {
+        if (settled.insufficientBudget) {
+          currentStep.decision = "REVISION";
+          pr.status = "NEED_REVISION";
+          pr.lastRevisionNote = settled.error;
+          pr.lastRevisionByName = "Sistem";
+          if (requestor) {
+            queueEmailOutbox(data, {
+              to: requestor.email,
+              subject: `[E-Procurement Calpadia] Revisi PR ${pr.prNumber} (Sisa Anggaran Tidak Mencukupi)`,
+              bodyText: `Approval akhir PR ${pr.prNumber} (${pr.title}) diblokir karena sisa anggaran tidak mencukupi. PR dikembalikan ke status Perlu Revisi.`,
+              actionUrl: "/pr",
+            });
+          }
         }
         return {
-          status: 409 as const,
-          body: { ok: false, error: "Sisa anggaran tidak mencukupi. PR dikembalikan untuk revisi." },
+          status: settled.status,
+          body: { ok: false, error: settled.error },
         };
       }
 
-      plan.status = "PR_APPROVED";
-      plan.updatedAt = now;
       pr.status = "APPROVED";
       pr.approvedAt = now;
 
-      // Pindahkan nominal hold menjadi realisasi (Total Anggaran Terpakai)
-      const targetRegularAmt =
-        typeof plan.regularHoldAmount === "number"
-          ? plan.regularHoldAmount
-          : Math.max(0, plan.estimatedAmount - (plan.adhocHoldAmount ?? 0));
-      const moveRegular = Math.min(alloc.heldAmount, targetRegularAmt);
-      if (moveRegular > 0) {
-        alloc.heldAmount = Math.max(0, alloc.heldAmount - moveRegular);
-        alloc.realizedAmount += moveRegular;
-        alloc.updatedAt = now;
-      }
-
-      let remainingAdhocToRealize = plan.adhocHoldAmount ?? 0;
-      if (remainingAdhocToRealize > 0) {
-        const orderedAdhocTargets = [
-          ...(plan.adhocAllocationId
-            ? data.budgetAllocations.filter((a) => a.id === plan.adhocAllocationId)
-            : []),
-          ...data.budgetAllocations.filter(
-            (a) =>
-              a.id !== plan.adhocAllocationId &&
-              a.fiscalYear === plan.plannedYear &&
-              a.budgetType === "ADHOC" &&
-              a.heldAmount > 0,
-          ),
-        ];
-        for (const adhocRec of orderedAdhocTargets) {
-          if (remainingAdhocToRealize <= 0) break;
-          const moveAdhoc = Math.min(adhocRec.heldAmount, remainingAdhocToRealize);
-          if (moveAdhoc <= 0) continue;
-          adhocRec.heldAmount = Math.max(0, adhocRec.heldAmount - moveAdhoc);
-          adhocRec.realizedAmount += moveAdhoc;
-          adhocRec.updatedAt = now;
-          remainingAdhocToRealize -= moveAdhoc;
-        }
-      }
-
-      data.budgetLedgerHistories.unshift({
-        id: crypto.randomUUID(),
-        budgetAllocationId: alloc.id,
-        budgetPlanId: plan.id,
-        costCenterCode: cc?.code ?? "-",
-        budgetType: pr.budgetType,
-        movementType: "UPGRADE_HOLD",
-        amountDelta: 0,
-        balanceAfter: alloc.allocatedAmount - alloc.realizedAmount - alloc.heldAmount,
-        notes: `Upgrade status Budget Hold ke PR Disetujui (${pr.prNumber})`,
-        actorUsername: session.username,
-        createdAt: now,
-      });
+      const surplusInfo =
+        settled.releasedSurplus > 0
+          ? ` Selisih hold sebesar ${formatIDR(settled.releasedSurplus)} otomatis dikembalikan ke Sisa Anggaran.`
+          : "";
 
       const notifyTargets = data.users.filter(
         (u) =>
@@ -1309,7 +1254,7 @@ export async function POST(
         queueEmailOutbox(data, {
           to: target.email,
           subject: `[E-Procurement Calpadia] PR ${pr.prNumber} Disetujui Final`,
-          bodyText: `PR ${pr.prNumber} (${pr.title}, ${formatIDR(pr.estimatedAmount)}) telah disetujui penuh hingga jenjang terakhir oleh ${session.fullName}. Status Budget Hold diperbarui ke PR Disetujui dan PR siap ditugaskan penyusunan HPS.`,
+          bodyText: `PR ${pr.prNumber} (${pr.title}, ${formatIDR(pr.estimatedAmount)}) telah disetujui penuh hingga jenjang terakhir oleh ${session.fullName}. Status Budget Hold diperbarui ke PR Disetujui (${formatIDR(settled.finalPrAmount)}).${surplusInfo} PR siap ditugaskan penyusunan HPS.`,
           actionUrl: "/hps",
         });
       }
@@ -1323,15 +1268,20 @@ export async function POST(
         action: "APPROVE_PR_FINAL",
         entityType: "PURCHASE_REQUISITION",
         entityId: pr.id,
-        newValues: { status: "APPROVED", budgetPlanStatus: "PR_APPROVED" },
-        notes: `Menyetujui final PR ${pr.prNumber} (Matrix Level ${currentStep.levelOrder}) dan memperbarui Budget Hold ke PR_APPROVED.`,
+        newValues: {
+          status: "APPROVED",
+          budgetPlanStatus: "PR_APPROVED",
+          realizedAmount: settled.finalPrAmount,
+          releasedSurplus: settled.releasedSurplus,
+        },
+        notes: `Menyetujui final PR ${pr.prNumber} (Matrix Level ${currentStep.levelOrder}) — realisasi ${formatIDR(settled.finalPrAmount)}${settled.releasedSurplus > 0 ? `, selisih hold ${formatIDR(settled.releasedSurplus)} dilepas kembali` : ""}.`,
       });
 
       return {
         status: 200 as const,
         body: {
           ok: true,
-          message: `PR ${pr.prNumber} disetujui final! Status Budget Hold ditingkatkan ke PR Disetujui dan PR masuk ke Repository HPS.`,
+          message: `PR ${pr.prNumber} disetujui final! Budget Hold : PR Disetujui diperbarui ke ${formatIDR(settled.finalPrAmount)}.${surplusInfo}`,
         },
       };
     }
