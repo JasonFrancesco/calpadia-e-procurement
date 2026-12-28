@@ -409,6 +409,7 @@ export function BudgetingConsole() {
 
   // Bagian A: Import Cost Center Modal
   const [openImportMenu, setOpenImportMenu] = useState<"template" | "export" | null>(null);
+  const [expandedImportCcIds, setExpandedImportCcIds] = useState<Set<string>>(() => new Set());
   const [setPaguModalOpen, setSetPaguModalOpen] = useState(false);
   const [setPaguDrafts, setSetPaguDrafts] = useState<Record<string, string>>({});
   const [setPaguError, setSetPaguError] = useState<string | null>(null);
@@ -1699,7 +1700,7 @@ export function BudgetingConsole() {
                       <div className="text-[10px] font-normal text-ink-muted">Sub unit dan sub sub unit dibawahnya</div>
                     </th>
                     <th className="px-4 py-2.5 text-right align-top">
-                      <div>Total Anggaran</div>
+                      <div>Total Pagu</div>
                       <div className="text-[10px] font-normal text-ink-muted">Sendiri + Bawahan</div>
                     </th>
                     <th className="px-4 py-2.5 text-right align-top">
@@ -2846,6 +2847,138 @@ export function BudgetingConsole() {
                 );
               });
 
+            const allocsByCc = new Map<string, BudgetAllocation[]>();
+            for (const a of filteredAllocs) {
+              const list = allocsByCc.get(a.costCenterId) ?? [];
+              list.push(a);
+              allocsByCc.set(a.costCenterId, list);
+            }
+
+            const activeImportCcs = data.costCenters.filter((c) => c.approvalStatus === "ACTIVE");
+            const activeImportCcMap = new Map(activeImportCcs.map((c) => [c.id, c]));
+            const importChildrenByParent = new Map<string, CostCenter[]>();
+            const importRoots: CostCenter[] = [];
+            for (const cc of activeImportCcs) {
+              if (cc.parentCostCenterId && activeImportCcMap.has(cc.parentCostCenterId)) {
+                const list = importChildrenByParent.get(cc.parentCostCenterId) ?? [];
+                list.push(cc);
+                importChildrenByParent.set(cc.parentCostCenterId, list);
+              } else {
+                importRoots.push(cc);
+              }
+            }
+
+            const matchingSubtreeCache = new Map<string, boolean>();
+            const hasMatchingInSubtree = (ccId: string): boolean => {
+              if (matchingSubtreeCache.has(ccId)) return matchingSubtreeCache.get(ccId)!;
+              if ((allocsByCc.get(ccId)?.length ?? 0) > 0) {
+                matchingSubtreeCache.set(ccId, true);
+                return true;
+              }
+              const kids = importChildrenByParent.get(ccId) ?? [];
+              const found = kids.some((k) => hasMatchingInSubtree(k.id));
+              matchingSubtreeCache.set(ccId, found);
+              return found;
+            };
+
+            const isCcVisibleInImport = (ccId: string) =>
+              impTypeFilter === "ALL" || hasMatchingInSubtree(ccId);
+
+            const expandableImportIds: string[] = [];
+            for (const cc of activeImportCcs) {
+              if (!isCcVisibleInImport(cc.id)) continue;
+              const visibleKids = (importChildrenByParent.get(cc.id) ?? []).filter((k) =>
+                isCcVisibleInImport(k.id),
+              );
+              const ccAllocs = allocsByCc.get(cc.id) ?? [];
+              if (visibleKids.length > 0 || ccAllocs.length > 1) {
+                expandableImportIds.push(cc.id);
+              }
+            }
+
+            const allImportExpanded =
+              expandableImportIds.length > 0 &&
+              expandableImportIds.every((id) => expandedImportCcIds.has(id));
+
+            const toggleImportFolder = (id: string) => {
+              setExpandedImportCcIds((prev) => {
+                const next = new Set(prev);
+                if (next.has(id)) next.delete(id);
+                else next.add(id);
+                return next;
+              });
+            };
+
+            const toggleAllImportFolders = () => {
+              if (allImportExpanded) {
+                setExpandedImportCcIds(new Set());
+              } else {
+                setExpandedImportCcIds(new Set(expandableImportIds));
+              }
+            };
+
+            type ImportTreeRow =
+              | {
+                  kind: "CC";
+                  cc: CostCenter;
+                  depth: number;
+                  childCcCount: number;
+                  directAllocs: BudgetAllocation[];
+                  hasExpandable: boolean;
+                  isExpanded: boolean;
+                }
+              | {
+                  kind: "ALLOC";
+                  cc: CostCenter;
+                  alloc: BudgetAllocation;
+                  depth: number;
+                };
+
+            const importTreeRows: ImportTreeRow[] = [];
+            const visitedImport = new Set<string>();
+            const walkImportTree = (cc: CostCenter, depth: number) => {
+              if (visitedImport.has(cc.id) || !isCcVisibleInImport(cc.id)) return;
+              visitedImport.add(cc.id);
+
+              const visibleKids = (importChildrenByParent.get(cc.id) ?? [])
+                .filter((k) => isCcVisibleInImport(k.id))
+                .sort((a, b) => a.code.localeCompare(b.code));
+              const directAllocs = allocsByCc.get(cc.id) ?? [];
+              const hasExpandable = visibleKids.length > 0 || directAllocs.length > 1;
+              const isExpanded =
+                hasExpandable && (impTypeFilter !== "ALL" || expandedImportCcIds.has(cc.id));
+
+              importTreeRows.push({
+                kind: "CC",
+                cc,
+                depth,
+                childCcCount: visibleKids.length,
+                directAllocs,
+                hasExpandable,
+                isExpanded,
+              });
+
+              if (isExpanded) {
+                if (directAllocs.length > 1) {
+                  for (const alloc of directAllocs) {
+                    importTreeRows.push({
+                      kind: "ALLOC",
+                      cc,
+                      alloc,
+                      depth: depth + 1,
+                    });
+                  }
+                }
+                for (const kid of visibleKids) {
+                  walkImportTree(kid, depth + 1);
+                }
+              }
+            };
+
+            for (const root of importRoots.sort((a, b) => a.code.localeCompare(b.code))) {
+              walkImportTree(root, 0);
+            }
+
             return (
               <section className="surface-card">
                 {openImportMenu !== null && (
@@ -2862,7 +2995,7 @@ export function BudgetingConsole() {
                         Data Anggaran per Cost Center ({impYear})
                       </h2>
                       <p className="mt-0.5 text-xs text-ink-secondary">
-                        Gabungan pagu Cost Center (Pagu, Bawahan, Total Anggaran, Sisa Tersedia) dengan rincian Mata Anggaran aktif. Klik <strong className="text-ink">&quot;Lihat Detail&quot;</strong> untuk mutasi &amp; hold.
+                        Gabungan pagu Cost Center (Pagu, Bawahan, Total Pagu, Sisa Tersedia) dengan rincian Mata Anggaran aktif dalam tampilan folder. Klik <strong className="text-ink">&quot;Lihat Detail&quot;</strong> untuk mutasi &amp; hold.
                       </p>
                     </div>
                     <div className="flex shrink-0 flex-wrap items-center gap-5 lg:justify-end">
@@ -2889,6 +3022,20 @@ export function BudgetingConsole() {
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
+                    {expandableImportIds.length > 0 && impTypeFilter === "ALL" && (
+                      <button
+                        type="button"
+                        onClick={toggleAllImportFolders}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
+                      >
+                        {allImportExpanded ? (
+                          <CaretDown size={13} weight="bold" aria-hidden="true" />
+                        ) : (
+                          <CaretRight size={13} weight="bold" aria-hidden="true" />
+                        )}
+                        <span>{allImportExpanded ? "Tutup Semua" : "Buka Semua"}</span>
+                      </button>
+                    )}
                     {isFinanceTeam && (
                       usableCostCenters.length > 0 ? (
                         <div className="relative z-30">
@@ -3109,18 +3256,11 @@ export function BudgetingConsole() {
                   </div>
                 </div>
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[1140px] border-collapse text-left text-xs">
+                  <table className="w-full min-w-[1220px] border-collapse text-left text-xs">
                     <thead>
                       <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
                         <th className="px-4 py-2.5 align-top">Kode CC</th>
                         <th className="px-4 py-2.5 align-top">Nama Unit</th>
-                        <th className="px-4 py-2.5 align-top">Tipe Anggaran</th>
-                        <th className="px-4 py-2.5 align-top">Nama Anggaran</th>
-                        <th className="px-4 py-2.5 align-top">Kuartal</th>
-                        <th className="px-4 py-2.5 text-right align-top">
-                          <div>Mata Anggaran</div>
-                          <div className="text-[10px] font-normal text-ink-muted">Nominal pos ini</div>
-                        </th>
                         <th className="px-4 py-2.5 text-right align-top">
                           <div>Pagu</div>
                           <div className="text-[10px] font-normal text-ink-muted">Khusus level ini</div>
@@ -3130,82 +3270,175 @@ export function BudgetingConsole() {
                           <div className="text-[10px] font-normal text-ink-muted">Sub unit dan sub sub unit dibawahnya</div>
                         </th>
                         <th className="px-4 py-2.5 text-right align-top">
-                          <div>Total Anggaran</div>
+                          <div>Total Pagu</div>
                           <div className="text-[10px] font-normal text-ink-muted">Sendiri + Bawahan</div>
                         </th>
                         <th className="px-4 py-2.5 text-right align-top">
                           <div>Sisa Tersedia</div>
                           <div className="text-[10px] font-normal text-ink-muted">Pagu − Mata Anggaran</div>
                         </th>
+                        <th className="px-4 py-2.5 align-top">Tipe Anggaran</th>
+                        <th className="px-4 py-2.5 align-top">Nama Anggaran</th>
+                        <th className="px-4 py-2.5 align-top">Kuartal</th>
+                        <th className="px-4 py-2.5 text-right align-top">
+                          <div>Mata Anggaran</div>
+                          <div className="text-[10px] font-normal text-ink-muted">Nominal pos ini</div>
+                        </th>
                         <th className="px-4 py-2.5 text-right align-top">Detail</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                      {filteredAllocs.length === 0 ? (
+                      {importTreeRows.length === 0 ? (
                         <tr>
                           <td colSpan={11} className="px-4 py-8 text-center text-ink-secondary">
-                            Belum ada data anggaran aktif untuk tahun {impYear}. Gunakan tombol &quot;Download Template Anggaran&quot; lalu &quot;Import Data Anggaran&quot; di atas.
+                            Belum ada data Cost Center atau anggaran aktif untuk tahun {impYear}.
                           </td>
                         </tr>
                       ) : (
-                        filteredAllocs.map((alloc) => {
-                          const cc = ccMap.get(alloc.costCenterId);
-                          const ccNode = importRollupById.get(alloc.costCenterId);
-                          const remaining = Math.max(
-                            0,
-                            alloc.allocatedAmount - alloc.realizedAmount - alloc.heldAmount,
-                          );
-                          const isPureAdhoc = alloc.budgetType === "ADHOC";
-                          const namaAnggaranSummary = isPureAdhoc
-                            ? "—"
-                            : alloc.budgetName || `Anggaran ${alloc.budgetType} ${alloc.fiscalYear}`;
-                          const ccOwnPagu = ccNode?.ownPagu ?? Math.max(0, Number(cc?.paguAmount ?? 0));
+                        importTreeRows.map((row) => {
+                          if (row.kind === "ALLOC") {
+                            const { alloc } = row;
+                            const remaining = Math.max(
+                              0,
+                              alloc.allocatedAmount - alloc.realizedAmount - alloc.heldAmount,
+                            );
+                            const isPureAdhoc = alloc.budgetType === "ADHOC";
+                            const namaAnggaranSummary = isPureAdhoc
+                              ? "—"
+                              : alloc.budgetName || `Anggaran ${alloc.budgetType} ${alloc.fiscalYear}`;
+
+                            return (
+                              <tr key={`alloc:${alloc.id}`} className="bg-subtle/15 hover:bg-subtle/40">
+                                <td className="px-4 py-2 whitespace-nowrap" />
+                                <td className="px-4 py-2 text-ink-muted">
+                                  <div
+                                    style={{ paddingLeft: `${row.depth * 20}px` }}
+                                    className="flex items-center gap-1.5 text-[11px]"
+                                  >
+                                    <span aria-hidden="true">↳</span>
+                                    <span>Pos Anggaran</span>
+                                  </div>
+                                </td>
+                                <td className="px-4 py-2" />
+                                <td className="px-4 py-2" />
+                                <td className="px-4 py-2" />
+                                <td className="px-4 py-2" />
+                                <td className="px-4 py-2 whitespace-nowrap">
+                                  {isPureAdhoc ? (
+                                    <span className="inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 font-mono font-semibold text-warning">
+                                      AD-HOC
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex rounded-[4px] bg-brand-subtle px-2 py-0.5 font-mono font-semibold text-brand">
+                                      {alloc.budgetType}
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-4 py-2 text-ink max-w-[220px] truncate" title={namaAnggaranSummary}>
+                                  {namaAnggaranSummary}
+                                </td>
+                                <td className="px-4 py-2 font-mono font-semibold text-ink-secondary whitespace-nowrap">
+                                  {isPureAdhoc ? "—" : (alloc.implementationQuarter ?? "Q1")}
+                                </td>
+                                <td className="px-4 py-2 text-right whitespace-nowrap">
+                                  <p className="font-mono font-semibold text-ink tabular-nums-strict">
+                                    {formatIDR(alloc.allocatedAmount)}
+                                  </p>
+                                  {(alloc.heldAmount > 0 || alloc.realizedAmount > 0) && (
+                                    <p className="font-mono text-[10px] text-ink-muted tabular-nums-strict">
+                                      Sisa pos: {formatIDR(remaining)}
+                                    </p>
+                                  )}
+                                </td>
+                                <td className="px-4 py-2 text-right whitespace-nowrap">
+                                  <button
+                                    type="button"
+                                    onClick={() => setBudgetDetailTarget(alloc)}
+                                    className="inline-flex h-7 items-center rounded-[5px] border border-brand bg-brand-subtle px-2.5 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg"
+                                  >
+                                    Lihat Detail
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          }
+
+                          const { cc, depth, childCcCount, directAllocs, hasExpandable, isExpanded } = row;
+                          const ccNode = importRollupById.get(cc.id);
+                          const ccOwnPagu = ccNode?.ownPagu ?? Math.max(0, Number(cc.paguAmount ?? 0));
                           const ccChildrenPagu = ccNode?.childrenPagu ?? 0;
                           const ccRollupPagu = ccNode?.rollupPagu ?? ccOwnPagu;
                           const ccAvailable = ccNode?.rollupPaguRemaining ?? 0;
+                          const singleAlloc = directAllocs.length === 1 ? directAllocs[0] : null;
+                          const singleRemaining = singleAlloc
+                            ? Math.max(
+                                0,
+                                singleAlloc.allocatedAmount -
+                                  singleAlloc.realizedAmount -
+                                  singleAlloc.heldAmount,
+                              )
+                            : 0;
+                          const singleIsAdhoc = singleAlloc?.budgetType === "ADHOC";
+                          const singleName = singleAlloc
+                            ? singleIsAdhoc
+                              ? "—"
+                              : singleAlloc.budgetName ||
+                                `Anggaran ${singleAlloc.budgetType} ${singleAlloc.fiscalYear}`
+                            : null;
+                          const directMataSum = directAllocs.reduce((s, a) => s + a.allocatedAmount, 0);
 
                           return (
-                            <tr key={alloc.id} className="hover:bg-subtle/40">
-                              <td className="px-4 py-2.5 font-mono font-semibold text-ink whitespace-nowrap">
-                                {cc?.code ?? "-"}
+                            <tr
+                              key={`cc:${cc.id}`}
+                              onClick={hasExpandable ? () => toggleImportFolder(cc.id) : undefined}
+                              className={`${
+                                depth === 0
+                                  ? "bg-subtle/30 font-semibold"
+                                  : depth === 1
+                                    ? "bg-panel"
+                                    : "bg-panel text-ink-secondary"
+                              } ${hasExpandable ? "cursor-pointer transition-colors hover:bg-subtle/60" : ""}`}
+                            >
+                              <td className="px-4 py-2.5 font-mono text-[11px] font-semibold text-brand whitespace-nowrap">
+                                {cc.code}
                               </td>
-                              <td className="px-4 py-2.5 font-medium text-ink">
-                                {cc?.name ?? "-"}
-                              </td>
-                              <td className="px-4 py-2.5 whitespace-nowrap">
-                                {isPureAdhoc ? (
-                                  <span className="inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 font-mono font-semibold text-warning">
-                                    AD-HOC
+                              <td className="px-4 py-2.5">
+                                <div
+                                  style={{ paddingLeft: `${depth * 20}px` }}
+                                  className="flex items-center gap-2"
+                                >
+                                  <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center text-ink-muted">
+                                    {hasExpandable ? (
+                                      isExpanded ? (
+                                        <CaretDown size={13} weight="bold" aria-hidden="true" />
+                                      ) : (
+                                        <CaretRight size={13} weight="bold" aria-hidden="true" />
+                                      )
+                                    ) : (
+                                      <span className="h-1.5 w-1.5 rounded-full bg-border-strong" />
+                                    )}
                                   </span>
-                                ) : (
-                                  <span className="inline-flex rounded-[4px] bg-brand-subtle px-2 py-0.5 font-mono font-semibold text-brand">
-                                    {alloc.budgetType}
+                                  <span
+                                    className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[5px] ${
+                                      hasExpandable
+                                        ? "bg-brand-subtle text-brand"
+                                        : "bg-subtle text-ink-muted"
+                                    }`}
+                                  >
+                                    {hasExpandable && isExpanded ? (
+                                      <FolderOpen size={14} weight="duotone" aria-hidden="true" />
+                                    ) : (
+                                      <Folder size={14} weight="duotone" aria-hidden="true" />
+                                    )}
                                   </span>
-                                )}
-                              </td>
-                              <td className="px-4 py-2.5 text-ink max-w-[220px] truncate" title={namaAnggaranSummary}>
-                                {namaAnggaranSummary}
-                              </td>
-                              <td className="px-4 py-2.5 font-mono font-semibold text-ink-secondary whitespace-nowrap">
-                                {isPureAdhoc ? "—" : (alloc.implementationQuarter ?? "Q1")}
-                              </td>
-                              <td className="px-4 py-2.5 text-right whitespace-nowrap">
-                                <p className="font-mono font-semibold text-ink tabular-nums-strict">
-                                  {formatIDR(alloc.allocatedAmount)}
-                                </p>
-                                {(alloc.heldAmount > 0 || alloc.realizedAmount > 0) && (
-                                  <p className="font-mono text-[10px] text-ink-muted tabular-nums-strict">
-                                    Sisa pos: {formatIDR(remaining)}
-                                  </p>
-                                )}
+                                  <span className="text-ink">{cc.ownName}</span>
+                                </div>
                               </td>
                               <td className="px-4 py-2.5 text-right font-mono tabular-nums-strict whitespace-nowrap">
                                 {formatIDR(ccOwnPagu)}
                               </td>
                               <td className="px-4 py-2.5 text-right font-mono tabular-nums-strict text-ink-secondary whitespace-nowrap">
-                                {ccNode && ccNode.children.length > 0
-                                  ? formatIDR(ccChildrenPagu)
-                                  : "-"}
+                                {childCcCount > 0 ? formatIDR(ccChildrenPagu) : "-"}
                               </td>
                               <td className="px-4 py-2.5 text-right font-mono font-semibold text-ink tabular-nums-strict whitespace-nowrap">
                                 {formatIDR(ccRollupPagu)}
@@ -3221,15 +3454,69 @@ export function BudgetingConsole() {
                               >
                                 {formatIDR(ccAvailable)}
                               </td>
-                              <td className="px-4 py-2.5 text-right whitespace-nowrap">
-                                <button
-                                  type="button"
-                                  onClick={() => setBudgetDetailTarget(alloc)}
-                                  className="inline-flex h-7 items-center rounded-[5px] border border-brand bg-brand-subtle px-2.5 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg"
-                                >
-                                  Lihat Detail
-                                </button>
-                              </td>
+                              {singleAlloc ? (
+                                <>
+                                  <td className="px-4 py-2.5 whitespace-nowrap">
+                                    {singleIsAdhoc ? (
+                                      <span className="inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 font-mono font-semibold text-warning">
+                                        AD-HOC
+                                      </span>
+                                    ) : (
+                                      <span className="inline-flex rounded-[4px] bg-brand-subtle px-2 py-0.5 font-mono font-semibold text-brand">
+                                        {singleAlloc.budgetType}
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="px-4 py-2.5 text-ink max-w-[220px] truncate" title={singleName ?? ""}>
+                                    {singleName}
+                                  </td>
+                                  <td className="px-4 py-2.5 font-mono font-semibold text-ink-secondary whitespace-nowrap">
+                                    {singleIsAdhoc ? "—" : (singleAlloc.implementationQuarter ?? "Q1")}
+                                  </td>
+                                  <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                                    <p className="font-mono font-semibold text-ink tabular-nums-strict">
+                                      {formatIDR(singleAlloc.allocatedAmount)}
+                                    </p>
+                                    {(singleAlloc.heldAmount > 0 || singleAlloc.realizedAmount > 0) && (
+                                      <p className="font-mono text-[10px] text-ink-muted tabular-nums-strict">
+                                        Sisa pos: {formatIDR(singleRemaining)}
+                                      </p>
+                                    )}
+                                  </td>
+                                  <td
+                                    className="px-4 py-2.5 text-right whitespace-nowrap"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => setBudgetDetailTarget(singleAlloc)}
+                                      className="inline-flex h-7 items-center rounded-[5px] border border-brand bg-brand-subtle px-2.5 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg"
+                                    >
+                                      Lihat Detail
+                                    </button>
+                                  </td>
+                                </>
+                              ) : directAllocs.length > 1 ? (
+                                <>
+                                  <td className="px-4 py-2.5 text-ink-muted">—</td>
+                                  <td className="px-4 py-2.5 text-ink-secondary font-normal">
+                                    {directAllocs.length} pos anggaran
+                                  </td>
+                                  <td className="px-4 py-2.5 text-ink-muted">—</td>
+                                  <td className="px-4 py-2.5 text-right font-mono font-semibold text-ink tabular-nums-strict whitespace-nowrap">
+                                    {formatIDR(directMataSum)}
+                                  </td>
+                                  <td className="px-4 py-2.5 text-right text-ink-muted">—</td>
+                                </>
+                              ) : (
+                                <>
+                                  <td className="px-4 py-2.5 text-ink-muted">—</td>
+                                  <td className="px-4 py-2.5 text-ink-muted">—</td>
+                                  <td className="px-4 py-2.5 text-ink-muted">—</td>
+                                  <td className="px-4 py-2.5 text-right text-ink-muted">—</td>
+                                  <td className="px-4 py-2.5 text-right text-ink-muted">—</td>
+                                </>
+                              )}
                             </tr>
                           );
                         })
