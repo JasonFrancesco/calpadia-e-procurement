@@ -25,7 +25,12 @@ export function NotificationBell() {
   const [loading, setLoading] = useState(false);
   const [markingAll, setMarkingAll] = useState(false);
 
-  const fetchNotifications = useCallback(async () => {
+  const lastFetchRef = useRef<number>(0);
+
+  const fetchNotifications = useCallback(async (force = false) => {
+    const now = Date.now();
+    if (!force && now - lastFetchRef.current < 10_000) return;
+    lastFetchRef.current = now;
     try {
       const res = await fetch("/api/notifications", { cache: "no-store" });
       if (!res.ok) return;
@@ -47,9 +52,13 @@ export function NotificationBell() {
   }, [fetchNotifications, pathname]);
 
   useEffect(() => {
-    const onFocus = () => void fetchNotifications();
+    const onFocus = () => {
+      if (!document.hidden) void fetchNotifications();
+    };
     window.addEventListener("focus", onFocus);
-    const interval = window.setInterval(() => void fetchNotifications(), 25000);
+    const interval = window.setInterval(() => {
+      if (!document.hidden) void fetchNotifications(true);
+    }, 60_000);
     return () => {
       window.removeEventListener("focus", onFocus);
       window.clearInterval(interval);
@@ -79,7 +88,7 @@ export function NotificationBell() {
     setOpen(nextOpen);
     if (nextOpen) {
       setLoading(true);
-      await fetchNotifications();
+      await fetchNotifications(true);
       setLoading(false);
     }
   };

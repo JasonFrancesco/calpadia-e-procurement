@@ -1213,6 +1213,11 @@ export async function mutateStore<T>(
       }
       const { normalized } = await normalizeLoadedStore(res.rows[0]?.data ?? {});
       const result = await mutator(normalized);
+      if (normalized.auditLogs.length > 1000) normalized.auditLogs.length = 1000;
+      if (normalized.emailOutbox.length > 500) normalized.emailOutbox.length = 500;
+      if (normalized.budgetLedgerHistories.length > 1000) {
+        normalized.budgetLedgerHistories.length = 1000;
+      }
       await client.query(
         `UPDATE eproc_app_state SET data = $1::jsonb, updated_at = NOW() WHERE id = 'primary'`,
         [JSON.stringify(normalized)],
@@ -1260,6 +1265,9 @@ export function appendAuditLog(
     eventTimestamp: new Date().toISOString(),
     ...entry,
   });
+  if (data.auditLogs.length > 1000) {
+    data.auditLogs.length = 1000;
+  }
 }
 
 export function queueEmailOutbox(
@@ -1275,6 +1283,9 @@ export function queueEmailOutbox(
     ...email,
   };
   data.emailOutbox.unshift(record);
+  if (data.emailOutbox.length > 500) {
+    data.emailOutbox.length = 500;
+  }
 
   // Sinkronkan juga ke notifikasi web (in-app) untuk masing-masing akun/role penerima
   const normalizedTo = email.to.trim().toLowerCase();

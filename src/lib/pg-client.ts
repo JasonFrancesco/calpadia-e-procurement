@@ -17,9 +17,10 @@ export function getPgPool(): Pool {
       connectionString.includes("localhost") || connectionString.includes("127.0.0.1");
     globalThis.__calpadiaPgPool = new Pool({
       connectionString,
-      max: 2,
-      idleTimeoutMillis: 5_000,
+      max: 5,
+      idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 10_000,
+      keepAlive: true,
       ssl: isLocal ? undefined : { rejectUnauthorized: false },
     });
   }

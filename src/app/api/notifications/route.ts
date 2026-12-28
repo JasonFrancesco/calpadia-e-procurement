@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import {
+  ensurePersistenceTables,
+  getPgPool,
+  isPostgresPersistenceEnabled,
+} from "@/lib/pg-client";
 import { getCurrentSession } from "@/lib/session";
 import { mutateStore, readStore, type InAppNotificationRecord } from "@/lib/store";
 
@@ -23,8 +28,25 @@ export async function GET() {
     );
   }
 
-  const data = await readStore();
-  const mine = (data.inAppNotifications ?? []).filter((n) =>
+  let notifications: InAppNotificationRecord[] = [];
+  if (isPostgresPersistenceEnabled()) {
+    await ensurePersistenceTables();
+    const pool = getPgPool();
+    const res = await pool.query<{ items: InAppNotificationRecord[] | null }>(
+      `SELECT data->'inAppNotifications' AS items FROM eproc_app_state WHERE id = 'primary' LIMIT 1`,
+    );
+    if (res.rows.length > 0 && Array.isArray(res.rows[0].items)) {
+      notifications = res.rows[0].items;
+    } else {
+      const data = await readStore();
+      notifications = data.inAppNotifications ?? [];
+    }
+  } else {
+    const data = await readStore();
+    notifications = data.inAppNotifications ?? [];
+  }
+
+  const mine = notifications.filter((n) =>
     isRecipient(n, session.id, session.email),
   );
   const unreadCount = mine.filter((n) => !n.isRead).length;
