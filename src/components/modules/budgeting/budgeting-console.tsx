@@ -4888,11 +4888,16 @@ export function BudgetingConsole() {
       {/* MODAL DETAIL ANGGARAN PER COST CENTER */}
       {budgetDetailTarget && (() => {
         const cc = ccMap.get(budgetDetailTarget.costCenterId);
+        const isAdhocDetail = budgetDetailTarget.budgetType === "ADHOC";
+        const detailBudgetName = isAdhocDetail
+          ? "Ad-hoc"
+          : budgetDetailTarget.budgetName?.trim() ||
+            `${budgetDetailTarget.budgetType} ${budgetDetailTarget.fiscalYear}`;
         const remaining =
           budgetDetailTarget.allocatedAmount -
           budgetDetailTarget.realizedAmount -
           budgetDetailTarget.heldAmount;
-        const relatedImportItems = data.budgetImportBatches
+        const allSameTypeImportItems = data.budgetImportBatches
           .filter(
             (b) => b.status === "APPROVED" && b.fiscalYear === budgetDetailTarget.fiscalYear && b.items,
           )
@@ -4904,17 +4909,37 @@ export function BudgetingConsole() {
                   it.budgetType === budgetDetailTarget.budgetType,
               )
               .map((it) => ({
-                itemName: it.itemName?.trim() || `Alokasi ${it.budgetType}`,
+                itemName: it.budgetName?.trim() || it.itemName?.trim() || `Alokasi ${it.budgetType}`,
                 allocatedBudget: it.allocatedBudget,
                 fileName: b.fileName,
               })),
           );
-        const relatedPlans = data.budgetPlans.filter(
-          (p) =>
+        const exactNameImportItems =
+          !isAdhocDetail && budgetDetailTarget.budgetName?.trim()
+            ? allSameTypeImportItems.filter(
+                (it) =>
+                  it.itemName.trim().toLowerCase() ===
+                  budgetDetailTarget.budgetName.trim().toLowerCase(),
+              )
+            : [];
+        const relatedImportItems =
+          exactNameImportItems.length > 0 ? exactNameImportItems : allSameTypeImportItems;
+        const relatedPlans = data.budgetPlans.filter((p) => {
+          if (p.budgetAllocationId) {
+            return (
+              p.budgetAllocationId === budgetDetailTarget.id ||
+              (isAdhocDetail &&
+                p.usesAdhoc &&
+                p.costCenterId === budgetDetailTarget.costCenterId &&
+                p.plannedYear === budgetDetailTarget.fiscalYear)
+            );
+          }
+          return (
             p.costCenterId === budgetDetailTarget.costCenterId &&
             p.budgetType === budgetDetailTarget.budgetType &&
-            p.plannedYear === budgetDetailTarget.fiscalYear,
-        );
+            p.plannedYear === budgetDetailTarget.fiscalYear
+          );
+        });
 
         return (
           <div
@@ -4945,22 +4970,16 @@ export function BudgetingConsole() {
 
               <div className="mt-4 space-y-5">
                 <BudgetUtilizationMeter
-                  label={`Utilisasi Anggaran ${budgetDetailTarget.budgetType} ${budgetDetailTarget.fiscalYear}`}
+                  label={`Utilisasi Anggaran ${detailBudgetName}`}
                   limitAmount={budgetDetailTarget.allocatedAmount}
                   baseUsedAmount={budgetDetailTarget.realizedAmount}
                   heldAmount={budgetDetailTarget.heldAmount}
-                  baseLabel="Realisasi"
-                  heldLabel="Budget Hold Aktif"
+                  baseLabel="Budget Hold : PR Disetujui"
+                  heldLabel="Budget Hold : Dalam Pengajuan Budget"
                   limitLabel="Total Alokasi"
                 />
 
                 <dl className="divide-y divide-border rounded-[6px] border border-border bg-subtle/40 px-4 text-xs">
-                  <div className="flex items-center justify-between py-2.5">
-                    <dt className="text-ink-secondary">Anggaran Tahunan</dt>
-                    <dd className="font-mono font-semibold text-ink tabular-nums-strict">
-                      {formatIDR(budgetDetailTarget.annualAmount)}
-                    </dd>
-                  </div>
                   <div className="flex items-center justify-between py-2.5">
                     <dt className="text-ink-secondary">Alokasi Anggaran Aktif</dt>
                     <dd className="font-mono font-semibold text-ink tabular-nums-strict">
@@ -4968,15 +4987,15 @@ export function BudgetingConsole() {
                     </dd>
                   </div>
                   <div className="flex items-center justify-between py-2.5">
-                    <dt className="text-ink-secondary">Realisasi</dt>
-                    <dd className="font-mono text-ink-secondary tabular-nums-strict">
-                      {formatIDR(budgetDetailTarget.realizedAmount)}
+                    <dt className="text-ink-secondary">Budget Hold : Dalam Pengajuan Budget</dt>
+                    <dd className="font-mono font-semibold text-warning tabular-nums-strict">
+                      {formatIDR(budgetDetailTarget.heldAmount)}
                     </dd>
                   </div>
                   <div className="flex items-center justify-between py-2.5">
-                    <dt className="text-ink-secondary">Total Budget Hold Aktif</dt>
-                    <dd className="font-mono font-semibold text-warning tabular-nums-strict">
-                      {formatIDR(budgetDetailTarget.heldAmount)}
+                    <dt className="text-ink-secondary">Budget Hold : PR Disetujui</dt>
+                    <dd className="font-mono font-semibold text-brand tabular-nums-strict">
+                      {formatIDR(budgetDetailTarget.realizedAmount)}
                     </dd>
                   </div>
                   <div className="flex items-center justify-between py-3">
