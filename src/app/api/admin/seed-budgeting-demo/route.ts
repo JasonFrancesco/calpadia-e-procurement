@@ -34,6 +34,8 @@ export async function POST(request: Request) {
     data.costCenterBatches = [];
     data.costCenterChangeRequests = [];
     data.budgetImportBatches = [];
+    data.budgetReallocations = [];
+    data.companyBudgetCeilings = {};
     data.budgetAllocations = [];
     data.budgetPlans = [];
     data.budgetLedgerHistories = [];
@@ -171,11 +173,52 @@ export async function POST(request: Request) {
       });
     };
 
-    // Anggaran untuk data sebelumnya (CC-01 IT & CC-03 Auditor) + contoh Ad-hoc
+    const addAdhoc = (cc: CostCenterRecord, amount: number) => {
+      const alloc: BudgetAllocationRecord = {
+        id: crypto.randomUUID(),
+        costCenterId: cc.id,
+        fiscalYear,
+        budgetName: "Ad-hoc",
+        budgetType: "ADHOC",
+        implementationQuarter: null,
+        annualAmount: amount,
+        allocatedAmount: amount,
+        realizedAmount: 0,
+        heldAmount: 0,
+        updatedAt: now,
+      };
+      data.budgetAllocations.push(alloc);
+      importItems.push({
+        costCenterId: cc.id,
+        costCenterCode: cc.code,
+        costCenterName: cc.name,
+        budgetName: "Ad-hoc",
+        budgetType: "ADHOC",
+        implementationQuarter: null,
+        itemName: "Ad-hoc",
+        annualBudget: amount,
+        allocatedBudget: amount,
+      });
+      data.budgetLedgerHistories.unshift({
+        id: crypto.randomUUID(),
+        budgetAllocationId: alloc.id,
+        budgetPlanId: null,
+        costCenterCode: cc.code,
+        budgetType: "ADHOC",
+        movementType: "ALLOCATE",
+        amountDelta: amount,
+        balanceAfter: amount,
+        notes: `Aktivasi Anggaran Ad-hoc [${fiscalYear}] (seed-demo-${fiscalYear}.xlsx)`,
+        actorUsername: session.username,
+        createdAt: now,
+      });
+    };
+
+    // Anggaran untuk data sebelumnya (CC-01 IT & CC-03 Auditor) + Ad-hoc tunggal per CC
     addBudget(suItInf, "Pemeliharaan Infrastruktur IT", "OPEX", "Q1", 500_000_000);
-    addBudget(suItInf, "Ad-hoc OpEx Infra", "OPEX", "Q1", 200_000_000);
+    addAdhoc(suItInf, 200_000_000);
     addBudget(ssItSeciron, "Lisensi Seciron & Vulnerability Scan", "CAPEX", "Q2", 750_000_000);
-    addBudget(ssItSeciron, "Ad-hoc CapEx Seciron", "CAPEX", "Q2", 150_000_000);
+    addAdhoc(ssItSeciron, 150_000_000);
     addBudget(ssItOt, "Implementasi Open Text DMS", "CAPEX", "Q2", 600_000_000);
     addBudget(ssItMf, "Langganan M Files Enterprise", "OPEX", "Q3", 450_000_000);
     addBudget(suItCus, "Pengembangan Aplikasi Internal", "OPEX", "Q1", 700_000_000);
@@ -185,15 +228,14 @@ export async function POST(request: Request) {
     // Anggaran untuk data baru: Divisi Operasional = Rp 3.000.000.000 + Ad-hoc
     addBudget(ssArm, "Pengadaan Kendaraan Operasional", "CAPEX", "Q1", 1_200_000_000);
     addBudget(ssArm, "Perawatan & BBM Armada", "OPEX", "Q2", 600_000_000);
-    addBudget(ssArm, "Ad-hoc CapEx Armada", "CAPEX", "Q1", 250_000_000);
+    addAdhoc(ssArm, 250_000_000);
     addBudget(ssGdg, "Renovasi Rak & Sistem Gudang", "CAPEX", "Q3", 800_000_000);
     addBudget(ssGdg, "ATK & Perlengkapan Gudang", "OPEX", "Q1", 400_000_000);
 
-    // Anggaran untuk data baru: Divisi Teknologi = Rp 5.000.000.000 + Ad-hoc Network
+    // Anggaran untuk data baru: Divisi Teknologi = Rp 5.000.000.000 + Ad-hoc tunggal Network (350jt)
     addBudget(ssTekNet, "Pengadaan Switch & Router Core", "CAPEX", "Q1", 600_000_000);
-    addBudget(ssTekNet, "Ad-hoc CapEx Network", "CAPEX", "Q1", 200_000_000);
     addBudget(ssTekNet, "Sewa Bandwidth & Firewall", "OPEX", "Q2", 400_000_000);
-    addBudget(ssTekNet, "Ad-hoc OpEx Network", "OPEX", "Q2", 150_000_000);
+    addAdhoc(ssTekNet, 350_000_000);
     addBudget(ssTekCld, "Langganan Cloud Server Produksi", "OPEX", "Q1", 700_000_000);
     addBudget(ssTekCld, "Backup & Disaster Recovery", "OPEX", "Q3", 300_000_000);
     addBudget(ssTekSec, "Lisensi SIEM & Endpoint Protection", "CAPEX", "Q2", 1_000_000_000);

@@ -6,6 +6,7 @@ import { calculateUnitPrice, createCatalogItemSchema } from "@/app/api/catalog/r
 import {
   generateBudgetTemplateBuffer,
   generateCostCenterTemplateBuffer,
+  parseNominalRupiah,
   parseSpreadsheetRows,
 } from "@/lib/excel";
 
@@ -185,5 +186,31 @@ describe("Milestone 2 Business Rules (FR-04 Budgeting & FR-05 Katalog)", () => {
         taxCost: 0,
       }).success,
     ).toBe(false);
+  });
+
+  it("mengurai nominal Rupiah berdesimal (,00 / .00) tanpa mengalikan 100x dan menangani formula Excel tanpa cached result", async () => {
+    expect(parseNominalRupiah("100.000.000,00")).toBe(100_000_000);
+    expect(parseNominalRupiah("100,000,000.00")).toBe(100_000_000);
+    expect(parseNominalRupiah("Rp 50.000.000")).toBe(50_000_000);
+    expect(parseNominalRupiah("Rp. 75.500.000,00")).toBe(75_500_000);
+    expect(parseNominalRupiah("250000000.00")).toBe(250_000_000);
+    expect(parseNominalRupiah("0")).toBe(0);
+    expect(Number.isNaN(parseNominalRupiah(""))).toBe(true);
+    expect(Number.isNaN(parseNominalRupiah("abc"))).toBe(true);
+
+    // Sel formula tanpa result (mis. VLOOKUP belum dievaluasi) tidak boleh menghasilkan "[object Object]"
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet("Anggaran_Tahunan");
+    ws.addRow(["Kode Unit", "Nama Unit", "Mata Anggaran", "Nama Anggaran", "Tipe Anggaran", "Kuartal"]);
+    const r = ws.addRow(["CC-01", "", 100_000_000, "Server", "CapEx", "Q1"]);
+    r.getCell(2).value = { formula: 'VLOOKUP(A2,Master_Cost_Center!$A$2:$B$3,2,FALSE)' };
+    const buf = Buffer.from(await wb.xlsx.writeBuffer());
+    const file = new File([buf], "formula-no-cache.xlsx", {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
+    const parsed = await parseSpreadsheetRows(file);
+    expect(parsed.rows).toHaveLength(1);
+    expect(parsed.rows[0].values.nama_unit).toBe("");
+    expect(parsed.rows[0].values.nama_unit).not.toContain("[object Object]");
   });
 });

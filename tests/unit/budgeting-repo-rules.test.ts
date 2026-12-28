@@ -894,4 +894,133 @@ describe("Repository Budgeting Updated Rules (RepoBudget.drawio.png)", () => {
     });
     expect(blockedCancelled.ok).toBe(false);
   });
+
+  it("menjaga Zero-Sum Pagu saat Realokasi Anggaran antar CC, memindahkan dana Delete ke Ad-hoc, dan memblokir edit induk saat turunan pending", () => {
+    const now = "2026-12-28T12:00:00.000Z";
+    const ccs = makeHierarchy();
+    // Semua paguAmount = 0 agar ownEffectivePagu dinamis mengikuti total alokasi per tahun
+    ccs.forEach((c) => {
+      c.paguAmount = 0;
+    });
+
+    const allocs: BudgetAllocationRecord[] = [
+      {
+        id: "al-unit-opex",
+        costCenterId: "cc-unit",
+        fiscalYear: 2026,
+        budgetName: "Lisensi",
+        budgetType: "OPEX",
+        implementationQuarter: "Q1",
+        annualAmount: 300_000_000,
+        allocatedAmount: 300_000_000,
+        realizedAmount: 0,
+        heldAmount: 0,
+        updatedAt: now,
+      },
+      {
+        id: "al-sub-capex",
+        costCenterId: "cc-sub",
+        fiscalYear: 2026,
+        budgetName: "Server",
+        budgetType: "CAPEX",
+        implementationQuarter: "Q1",
+        annualAmount: 200_000_000,
+        allocatedAmount: 200_000_000,
+        realizedAmount: 0,
+        heldAmount: 0,
+        updatedAt: now,
+      },
+      {
+        id: "al-sub-adhoc",
+        costCenterId: "cc-sub",
+        fiscalYear: 2026,
+        budgetName: "Ad-hoc",
+        budgetType: "ADHOC",
+        implementationQuarter: null,
+        annualAmount: 50_000_000,
+        allocatedAmount: 50_000_000,
+        realizedAmount: 0,
+        heldAmount: 0,
+        updatedAt: now,
+      },
+    ];
+
+    const before = computeBudgetRollupSummary({
+      costCenters: ccs,
+      budgetAllocations: allocs,
+      fiscalYear: 2026,
+    });
+    expect(before.companyEffectivePagu).toBe(550_000_000);
+    expect(before.units[0].ownEffectivePagu).toBe(300_000_000);
+    expect(before.units[0].children[0].ownEffectivePagu).toBe(250_000_000);
+
+    // 1. Realokasi Anggaran 100jt dari Unit IT -> Sub-unit Infra (paguAmount tetap 0)
+    allocs[0].allocatedAmount -= 100_000_000;
+    allocs[0].annualAmount -= 100_000_000;
+    allocs[1].allocatedAmount += 100_000_000;
+    allocs[1].annualAmount += 100_000_000;
+
+    const afterRealloc = computeBudgetRollupSummary({
+      costCenters: ccs,
+      budgetAllocations: allocs,
+      fiscalYear: 2026,
+    });
+    expect(afterRealloc.units[0].ownEffectivePagu).toBe(200_000_000); // Turun 100jt
+    expect(afterRealloc.units[0].children[0].ownEffectivePagu).toBe(350_000_000); // Naik 100jt
+    expect(afterRealloc.units[0].rollupEffectivePagu).toBe(550_000_000); // Rollup Unit tetap
+    expect(afterRealloc.companyEffectivePagu).toBe(550_000_000); // Total Perusahaan tetap Zero-Sum
+
+    // 2. Delete Mata Anggaran "Server" (300jt) -> dana masuk ke Ad-hoc Sub-unit Infra
+    const removed = allocs.splice(1, 1)[0];
+    const adhocSub = allocs.find(
+      (a) => a.costCenterId === removed.costCenterId && a.budgetType === "ADHOC",
+    )!;
+    adhocSub.allocatedAmount += removed.allocatedAmount;
+    adhocSub.annualAmount += removed.allocatedAmount;
+
+    const afterDelete = computeBudgetRollupSummary({
+      costCenters: ccs,
+      budgetAllocations: allocs,
+      fiscalYear: 2026,
+    });
+    expect(adhocSub.allocatedAmount).toBe(350_000_000);
+    expect(afterDelete.units[0].children[0].ownEffectivePagu).toBe(350_000_000);
+    expect(afterDelete.companyEffectivePagu).toBe(550_000_000);
+
+    // 3. canEditCostCenter memblokir edit induk saat turunan punya pending edit batch
+    const childPendingBatch: CostCenterBatchRecord[] = [
+      {
+        id: "batch-child-edit",
+        batchCode: "CCB-2026-0099",
+        batchType: "EDIT_BATCH",
+        sourceFileName: null,
+        createdCostCenterIds: [],
+        editProposal: {
+          targetCostCenterId: "cc-subsub",
+          previousOwnName: "Network",
+          previousFullName: "IT > Infra > Network",
+          previousIsActive: true,
+          proposedOwnName: "NetOps",
+          proposedFullName: "IT > Infra > NetOps",
+          proposedIsActive: true,
+          changeNotes: "Rename",
+          impactedDescendants: [],
+        },
+        status: "PENDING_APPROVAL",
+        submittedBy: "u-1",
+        submittedByName: "Staf Finance",
+        decidedBy: null,
+        decidedByName: null,
+        decisionNotes: null,
+        createdAt: now,
+        decidedAt: null,
+      },
+    ];
+    expect(canEditCostCenter({ costCenters: ccs, costCenterBatches: childPendingBatch }, ccs[0])).toBe(
+      false,
+    );
+    expect(canEditCostCenter({ costCenters: ccs, costCenterBatches: childPendingBatch }, ccs[1])).toBe(
+      false,
+    );
+  });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   ArrowsLeftRight,
   CaretDown,
@@ -9,7 +9,6 @@ import {
   DotsThreeVertical,
   DownloadSimple,
   Eye,
-  FileText,
   Folder,
   FolderOpen,
   PencilSimple,
@@ -24,11 +23,9 @@ import { AnimatedIDR } from "@/components/ui/animated-number";
 import { NominalInput } from "@/components/ui/nominal-input";
 import {
   computeBudgetRollupSummary,
-  computeCostCenterAdhocRemaining,
   evaluateBudgetUsageWithAdhoc,
   getScopedAdhocAllocationsByPriority,
   isAdhocAllocation,
-  isAdhocBudgetName,
   isEligibleReallocationSource,
   type BudgetRollupNode,
 } from "@/lib/domain/budgeting-rules";
@@ -187,6 +184,7 @@ interface OverviewData {
     nextCostCenterCode: string;
     pendingEditIds: string[];
     pendingAncestorEditIds: string[];
+    pendingDescendantEditIds?: string[];
     pendingDeactivationIds: string[];
     usableCostCenterIds: string[];
   };
@@ -196,6 +194,7 @@ interface BudgetPreview {
   fiscalYear: number;
   fileName: string;
   totalRows: number;
+  skippedInactiveCount?: number;
   totalAnnualAmount: number;
   totalAllocatedAmount: number;
   items: {
@@ -406,12 +405,6 @@ export function BudgetingConsole() {
   const [cancelReason, setCancelReason] = useState("");
   const [cancelling, setCancelling] = useState(false);
 
-  // Pengaturan Total Pagu Anggaran Perusahaan
-  const [companyPaguModalOpen, setCompanyPaguModalOpen] = useState(false);
-  const [companyPaguInput, setCompanyPaguInput] = useState("");
-  const [companyPaguError, setCompanyPaguError] = useState<string | null>(null);
-  const [savingCompanyPagu, setSavingCompanyPagu] = useState(false);
-
   // Bagian A: Import Cost Center Modal
   const [openImportMenu, setOpenImportMenu] = useState<"template" | "export" | null>(null);
   const [expandedImportCcIds, setExpandedImportCcIds] = useState<Set<string>>(() => new Set());
@@ -486,30 +479,6 @@ export function BudgetingConsole() {
   const [manualError, setManualError] = useState<string | null>(null);
   const [manualSubmitting, setManualSubmitting] = useState(false);
 
-  // Bagian C4: Anggaran Ad-hoc (1 Cost Center = 1 Ad-hoc, tanpa Tipe Anggaran, Kuartal & Nama Anggaran)
-  const [adhocModalOpen, setAdhocModalOpen] = useState(false);
-  const [adhocYear, setAdhocYear] = useState(new Date().getFullYear());
-  const [adhocCcId, setAdhocCcId] = useState("");
-  const [adhocAmount, setAdhocAmount] = useState("");
-  const [adhocError, setAdhocError] = useState<string | null>(null);
-  const [adhocSubmitting, setAdhocSubmitting] = useState(false);
-
-  // Bagian C3: Realokasi / Transfer Anggaran (Zero-Sum: Total Perusahaan Tetap)
-  const [reallocModalOpen, setReallocModalOpen] = useState(false);
-  const [reallocYear, setReallocYear] = useState(new Date().getFullYear());
-  const [reallocSources, setReallocSources] = useState<
-    { key: string; sourceCostCenterId: string; amount: string }[]
-  >([]);
-  const [reallocTargetCcId, setReallocTargetCcId] = useState("");
-  const [reallocTargetAllocId, setReallocTargetAllocId] = useState("");
-  const [reallocTargetType, setReallocTargetType] = useState<"CAPEX" | "OPEX">("CAPEX");
-  const [reallocTargetName, setReallocTargetName] = useState("");
-  const [reallocTargetQuarter, setReallocTargetQuarter] = useState<"Q1" | "Q2" | "Q3" | "Q4">("Q1");
-  const [reallocNotes, setReallocNotes] = useState("");
-  const [reallocError, setReallocError] = useState<string | null>(null);
-  const [reallocSubmitting, setReallocSubmitting] = useState(false);
-  const [deletingReallocId, setDeletingReallocId] = useState<string | null>(null);
-
   // Bagian C5: Realokasi Anggaran (CapEx/OpEx antar pos eksisting dalam 1 lingkup Unit/Divisi)
   const [budgetReallocOpen, setBudgetReallocOpen] = useState(false);
   const [budgetReallocYear, setBudgetReallocYear] = useState(new Date().getFullYear());
@@ -578,9 +547,7 @@ export function BudgetingConsole() {
         setImportCcModalOpen(false);
         setImpModalOpen(false);
         setManualModalOpen(false);
-        setAdhocModalOpen(false);
-        setCompanyPaguModalOpen(false);
-        setReallocModalOpen(false);
+        setBudgetReallocOpen(false);
         setBudgetDetailTarget(null);
         setOpenImportMenu(null);
         setOpenAllocMenu(null);
@@ -657,22 +624,25 @@ export function BudgetingConsole() {
   const ccMap = new Map(data.costCenters.map((c) => [c.id, c]));
   const pendingEditSet = new Set(data.meta.pendingEditIds);
   const pendingAncestorEditSet = new Set(data.meta.pendingAncestorEditIds ?? []);
+  const pendingDescendantEditSet = new Set(data.meta.pendingDescendantEditIds ?? []);
   const pendingDeactSet = new Set(data.meta.pendingDeactivationIds);
   const usableSet = new Set(data.meta.usableCostCenterIds);
   const usableCostCenters = data.costCenters.filter((c) => usableSet.has(c.id));
 
-  // Ringkasan saldo per CapEx & OpEx untuk CC terpilih (pisahkan Pos Reguler Excel vs Kantong Ad-hoc Unit Induk)
+  // Helper: hitung nominal sumber yang sedang direservasi oleh pengajuan realokasi PENDING_APPROVAL pada tahun tertentu
+  const getPendingReallocOutForYear = (yr: number): Map<string, number> => {
+    const outMap = new Map<string, number>();
+    for (const r of data.budgetReallocations ?? []) {
+      if (r.status !== "PENDING_APPROVAL" || r.fiscalYear !== yr) continue;
+      for (const s of r.sources) {
+        outMap.set(s.sourceAllocationId, (outMap.get(s.sourceAllocationId) ?? 0) + s.amount);
+      }
+    }
+    return outMap;
+  };
+
+  // Ringkasan saldo per CapEx & OpEx untuk CC terpilih (pisahkan Pos Reguler Excel vs Kantong Ad-hoc 1 Lingkup)
   const selectedCcObj = ccMap.get(selectedCcId);
-  const selectedRootUnitCc = selectedCcObj
-    ? selectedCcObj.levelType === "UNIT"
-      ? selectedCcObj
-      : data.costCenters.find(
-          (u) =>
-            u.levelType === "UNIT" &&
-            u.approvalStatus === "ACTIVE" &&
-            u.unitName.trim().toLowerCase() === selectedCcObj.unitName.trim().toLowerCase(),
-        )
-    : undefined;
   const opexAllocs = data.budgetAllocations.filter(
     (a) => a.costCenterId === selectedCcId && a.fiscalYear === selectedYear && a.budgetType === "OPEX",
   );
@@ -688,16 +658,10 @@ export function BudgetingConsole() {
       })
     : null;
   const universalAdhocAllocs = scopedAdhocInfo?.allOrdered ?? [];
-  const opexRegularAllocs = opexAllocs.filter((a) => !isAdhocBudgetName(a.budgetName));
-  const opexAdhocAllocs = [
-    ...universalAdhocAllocs,
-    ...opexAllocs.filter((a) => isAdhocBudgetName(a.budgetName)),
-  ];
-  const capexRegularAllocs = capexAllocs.filter((a) => !isAdhocBudgetName(a.budgetName));
-  const capexAdhocAllocs = [
-    ...universalAdhocAllocs,
-    ...capexAllocs.filter((a) => isAdhocBudgetName(a.budgetName)),
-  ];
+  const opexRegularAllocs = opexAllocs.filter((a) => !isAdhocAllocation(a));
+  const opexAdhocAllocs = universalAdhocAllocs;
+  const capexRegularAllocs = capexAllocs.filter((a) => !isAdhocAllocation(a));
+  const capexAdhocAllocs = universalAdhocAllocs;
 
   const sumRem = (list: BudgetAllocation[]) =>
     list.reduce((s, a) => s + (a.allocatedAmount - a.realizedAmount - a.heldAmount), 0);
@@ -881,44 +845,6 @@ export function BudgetingConsole() {
     }
   };
 
-  const openCompanyPaguModal = () => {
-    const currentVal = data.companyBudgetCeilings?.[String(rollupYear)] ?? 0;
-    setCompanyPaguInput(currentVal > 0 ? String(currentVal) : "");
-    setCompanyPaguError(null);
-    setCompanyPaguModalOpen(true);
-  };
-
-  const handleSaveCompanyPagu = async (e: FormEvent) => {
-    e.preventDefault();
-    setCompanyPaguError(null);
-    setNotice(null);
-    const val = Number(companyPaguInput);
-    if (!Number.isFinite(val) || val < 0) {
-      setCompanyPaguError("Masukkan nominal Total Pagu Perusahaan yang valid (>= 0).");
-      return;
-    }
-    setSavingCompanyPagu(true);
-    try {
-      const res = await fetch("/api/budgeting/company-pagu", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fiscalYear: rollupYear, totalPagu: val }),
-      });
-      const json = (await res.json()) as { ok: boolean; error?: string; message?: string };
-      if (!json.ok) {
-        setCompanyPaguError(json.error ?? "Gagal menyimpan Total Pagu Anggaran Perusahaan.");
-        return;
-      }
-      setCompanyPaguModalOpen(false);
-      setNotice({ type: "ok", text: json.message ?? "Total Pagu Perusahaan diperbarui." });
-      await loadOverview();
-    } catch {
-      setCompanyPaguError("Gangguan jaringan saat menyimpan Total Pagu Perusahaan.");
-    } finally {
-      setSavingCompanyPagu(false);
-    }
-  };
-
   // Bagian A2: Tambah Cost Center via Form
   const openAddCostCenterModal = () => {
     setAddUnitName("");
@@ -1043,15 +969,18 @@ export function BudgetingConsole() {
 
   const openManualBudgetModal = () => {
     const yr = impYear;
+    const pendingOut = getPendingReallocOutForYear(yr);
     setManualYear(yr);
     setManualError(null);
     const defaultCc =
       usableCostCenters.find((c) =>
         data.budgetAllocations.some((a) => {
           if (a.fiscalYear !== yr || isAdhocAllocation(a)) return false;
-          if (Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount) <= 0) {
-            return false;
-          }
+          const rem = Math.max(
+            0,
+            a.allocatedAmount - a.realizedAmount - a.heldAmount - (pendingOut.get(a.id) ?? 0),
+          );
+          if (rem <= 0) return false;
           const srcCc = data.costCenters.find((sc) => sc.id === a.costCenterId);
           return Boolean(srcCc && isEligibleReallocationSource(srcCc, c));
         }),
@@ -1062,7 +991,10 @@ export function BudgetingConsole() {
     const eligibleSrc = defaultCc
       ? data.budgetAllocations.filter((a) => {
           if (a.fiscalYear !== yr || isAdhocAllocation(a)) return false;
-          const rem = Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount);
+          const rem = Math.max(
+            0,
+            a.allocatedAmount - a.realizedAmount - a.heldAmount - (pendingOut.get(a.id) ?? 0),
+          );
           if (rem <= 0) return false;
           const srcCc = data.costCenters.find((c) => c.id === a.costCenterId);
           return Boolean(srcCc && isEligibleReallocationSource(srcCc, defaultCc));
@@ -1151,112 +1083,9 @@ export function BudgetingConsole() {
     }
   };
 
-  const openReallocModal = (preselectedTargetCcId?: string) => {
-    const yr = impYear;
-    const adhocRemByCc = new Map<string, number>();
-    for (const c of data.costCenters) {
-      const rem = computeCostCenterAdhocRemaining(data.budgetAllocations, c.id, yr);
-      if (rem > 0) adhocRemByCc.set(c.id, rem);
-    }
-    const defaultTarget =
-      (preselectedTargetCcId
-        ? usableCostCenters.find((c) => c.id === preselectedTargetCcId)
-        : undefined) ?? usableCostCenters[0];
-    const eligibleSources = defaultTarget
-      ? data.costCenters
-          .filter(
-            (c) =>
-              isEligibleReallocationSource(c, defaultTarget) &&
-              (adhocRemByCc.get(c.id) ?? 0) > 0,
-          )
-          .sort((a, b) => (a.id === defaultTarget.id ? -1 : b.id === defaultTarget.id ? 1 : 0))
-      : [];
-    const defaultTargetAllocs = defaultTarget
-      ? data.budgetAllocations.filter(
-          (a) =>
-            a.costCenterId === defaultTarget.id &&
-            a.fiscalYear === yr &&
-            !isAdhocAllocation(a),
-        )
-      : [];
-    setReallocYear(yr);
-    setReallocError(null);
-    setReallocTargetCcId(defaultTarget?.id ?? "");
-    setReallocTargetAllocId(defaultTargetAllocs[0]?.id ?? "");
-    setReallocSources([
-      {
-        key: makeKey(),
-        sourceCostCenterId: eligibleSources[0]?.id ?? "",
-        amount: "",
-      },
-    ]);
-    setReallocTargetType("CAPEX");
-    setReallocTargetName("");
-    setReallocTargetQuarter("Q1");
-    setReallocNotes("");
-    setReallocModalOpen(true);
-  };
-
-  const handleReallocSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setReallocError(null);
-    setNotice(null);
-    if (reallocSources.length === 0) {
-      setReallocError("Minimal pilih 1 Cost Center sumber.");
-      return;
-    }
-    const payloadSources = [];
-    for (let i = 0; i < reallocSources.length; i++) {
-      const s = reallocSources[i];
-      const amt = Number(s.amount);
-      if (!s.sourceCostCenterId) {
-        setReallocError(`Sumber #${i + 1}: Pilih Cost Center sumber terlebih dahulu.`);
-        return;
-      }
-      if (!Number.isFinite(amt) || amt <= 0) {
-        setReallocError(`Sumber #${i + 1}: Nominal pemotongan wajib lebih dari 0.`);
-        return;
-      }
-      payloadSources.push({ sourceCostCenterId: s.sourceCostCenterId, amount: amt });
-    }
-    if (!reallocTargetCcId) {
-      setReallocError("Pilih Cost Center tujuan terlebih dahulu.");
-      return;
-    }
-
-    setReallocSubmitting(true);
-    try {
-      const res = await fetch("/api/budgeting/reallocations", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          fiscalYear: reallocYear,
-          sources: payloadSources,
-          targetCostCenterId: reallocTargetCcId,
-          notes: reallocNotes.trim(),
-        }),
-      });
-      const json = (await res.json()) as { ok: boolean; error?: string; message?: string };
-      if (!json.ok) {
-        setReallocError(json.error ?? "Gagal mengirim pengajuan realokasi pagu.");
-        return;
-      }
-      setReallocModalOpen(false);
-      setTab("cost-centers");
-      setNotice({
-        type: "ok",
-        text: json.message ?? "Pengajuan Realokasi Pagu dikirim ke List Approval Finance Head.",
-      });
-      await loadOverview();
-    } catch {
-      setReallocError("Gangguan jaringan saat mengirim pengajuan realokasi.");
-    } finally {
-      setReallocSubmitting(false);
-    }
-  };
-
   const openBudgetReallocModal = () => {
     const yr = impYear;
+    const pendingOut = getPendingReallocOutForYear(yr);
     const defaultTarget =
       usableCostCenters.find((c) =>
         data.budgetAllocations.some(
@@ -1278,7 +1107,10 @@ export function BudgetingConsole() {
       ? data.budgetAllocations.filter((a) => {
           if (a.fiscalYear !== yr || isAdhocAllocation(a)) return false;
           if (defaultTargetAllocId && a.id === defaultTargetAllocId) return false;
-          const rem = Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount);
+          const rem = Math.max(
+            0,
+            a.allocatedAmount - a.realizedAmount - a.heldAmount - (pendingOut.get(a.id) ?? 0),
+          );
           if (rem <= 0) return false;
           const srcCc = data.costCenters.find((c) => c.id === a.costCenterId);
           return Boolean(srcCc && isEligibleReallocationSource(srcCc, defaultTarget));
@@ -1366,28 +1198,6 @@ export function BudgetingConsole() {
       setBudgetReallocError("Gangguan jaringan saat mengirim pengajuan realokasi anggaran.");
     } finally {
       setBudgetReallocSubmitting(false);
-    }
-  };
-
-  const handleDeleteReallocation = async (id: string, code: string) => {
-    if (!window.confirm(`Hapus riwayat realokasi pagu ${code}? (Saldo anggaran saat ini tidak berubah)`)) {
-      return;
-    }
-    setDeletingReallocId(id);
-    setNotice(null);
-    try {
-      const res = await fetch(`/api/budgeting/reallocations/${id}`, { method: "DELETE" });
-      const json = (await res.json()) as { ok: boolean; error?: string; message?: string };
-      if (!json.ok) {
-        setNotice({ type: "err", text: json.error ?? "Gagal menghapus riwayat realokasi." });
-        return;
-      }
-      setNotice({ type: "ok", text: json.message ?? `Riwayat ${code} berhasil dihapus.` });
-      await loadOverview();
-    } catch {
-      setNotice({ type: "err", text: "Gangguan jaringan saat menghapus riwayat realokasi." });
-    } finally {
-      setDeletingReallocId(null);
     }
   };
 
@@ -1789,9 +1599,13 @@ export function BudgetingConsole() {
                 const rollupPaguRemaining = node?.rollupEffectiveRemaining ?? 0;
                 const hasPendingEdit = pendingEditSet.has(cc.id);
                 const hasPendingAncestor = pendingAncestorEditSet.has(cc.id);
+                const hasPendingDescendant = pendingDescendantEditSet.has(cc.id);
                 const hasPendingDeact = pendingDeactSet.has(cc.id);
                 const editDisabled =
-                  cc.approvalStatus !== "ACTIVE" || hasPendingEdit || hasPendingAncestor;
+                  cc.approvalStatus !== "ACTIVE" ||
+                  hasPendingEdit ||
+                  hasPendingAncestor ||
+                  hasPendingDescendant;
                 const hasChildren = childCount > 0;
                 const isExpanded = expandedCcIds.has(cc.id);
 
@@ -1908,8 +1722,8 @@ export function BudgetingConsole() {
                                   title={
                                     cc.approvalStatus !== "ACTIVE"
                                       ? "Tunggu approval Finance Head terlebih dahulu"
-                                      : hasPendingEdit || hasPendingAncestor
-                                        ? "Ada usulan edit yang sedang menunggu approval"
+                                      : hasPendingEdit || hasPendingAncestor || hasPendingDescendant
+                                        ? "Ada usulan edit yang sedang menunggu approval pada CC ini, induk, atau turunannya"
                                         : "Edit Cost Center & tambah turunan"
                                   }
                                   onClick={() => openEditCostCenter(cc)}
@@ -2788,26 +2602,21 @@ export function BudgetingConsole() {
               new Set([impYear, new Date().getFullYear(), ...data.budgetAllocations.map((a) => a.fiscalYear)]),
             ).sort((a, b) => b - a);
 
-            // Kumpulkan nama pos anggaran dari batch import yang disetujui untuk tahun terpilih
-            const importItemsByKey = new Map<
-              string,
-              { itemName: string; allocatedBudget: number; fileName: string }[]
-            >();
-            for (const b of data.budgetImportBatches) {
-              if (b.status !== "APPROVED" || b.fiscalYear !== impYear || !b.items) continue;
-              for (const it of b.items) {
-                const key = `${it.costCenterId}::${it.budgetType}`;
-                const list = importItemsByKey.get(key) ?? [];
-                list.push({
-                  itemName: it.itemName?.trim() || `Alokasi ${it.budgetType}`,
-                  allocatedBudget: it.allocatedBudget,
-                  fileName: b.fileName,
-                });
-                importItemsByKey.set(key, list);
-              }
-            }
-
             const yearAllocs = data.budgetAllocations.filter((a) => a.fiscalYear === impYear);
+            const pendingImportBatchForImpYear =
+              data.budgetImportBatches.find(
+                (b) => b.status === "PENDING_APPROVAL" && b.fiscalYear === impYear,
+              ) ?? null;
+            const pendingReallocOutForImpYear = getPendingReallocOutForYear(impYear);
+            const hasAvailableRegularForRealloc = yearAllocs.some(
+              (a) =>
+                !isAdhocAllocation(a) &&
+                a.allocatedAmount -
+                  a.realizedAmount -
+                  a.heldAmount -
+                  (pendingReallocOutForImpYear.get(a.id) ?? 0) >
+                  0,
+            );
             const importRollup = computeBudgetRollupSummary({
               costCenters: data.costCenters as unknown as Parameters<
                 typeof computeBudgetRollupSummary
@@ -3099,13 +2908,7 @@ export function BudgetingConsole() {
                       <>
                         <button
                           type="button"
-                          disabled={
-                            yearAllocs.filter(
-                              (a) =>
-                                !isAdhocAllocation(a) &&
-                                a.allocatedAmount - a.realizedAmount - a.heldAmount > 0,
-                            ).length === 0
-                          }
+                          disabled={!hasAvailableRegularForRealloc}
                           title="Realokasi dana antar mata anggaran CapEx/OpEx dalam 1 lingkup Unit/Divisi (Total Perusahaan tetap)"
                           onClick={openBudgetReallocModal}
                           className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
@@ -3143,23 +2946,12 @@ export function BudgetingConsole() {
                         </button>
                         <button
                           type="button"
-                          disabled={
-                            usableCostCenters.length === 0 ||
-                            !yearAllocs.some(
-                              (a) =>
-                                !isAdhocAllocation(a) &&
-                                a.allocatedAmount - a.realizedAmount - a.heldAmount > 0,
-                            )
-                          }
+                          disabled={usableCostCenters.length === 0 || !hasAvailableRegularForRealloc}
                           title={
                             usableCostCenters.length === 0
                               ? "Aktif setelah kerangka Cost Center di-upload dan disetujui Finance Head"
-                              : !yearAllocs.some(
-                                    (a) =>
-                                      !isAdhocAllocation(a) &&
-                                      a.allocatedAmount - a.realizedAmount - a.heldAmount > 0,
-                                  )
-                                ? "Belum ada sisa mata anggaran CapEx/OpEx aktif untuk dialokasikan ke anggaran baru"
+                              : !hasAvailableRegularForRealloc
+                                ? "Belum ada sisa mata anggaran CapEx/OpEx aktif yang tersedia (atau seluruh sisa sedang menunggu approval realokasi)"
                                 : "Tambah anggaran baru dengan mengambil sisa dari mata anggaran lain dalam 1 lingkup Unit/Divisi (Total Perusahaan tetap)"
                           }
                           onClick={openManualBudgetModal}
@@ -3232,6 +3024,15 @@ export function BudgetingConsole() {
                       Ad-hoc ({adhocCount})
                     </button>
                   </div>
+                  {pendingImportBatchForImpYear && (
+                    <div className="flex items-center gap-2 rounded-[6px] border border-warning/40 bg-warning-bg px-3 py-2 text-xs text-warning">
+                      <WarningCircle size={15} weight="fill" className="shrink-0" aria-hidden="true" />
+                      <span>
+                        Aksi <strong>Edit</strong> dan <strong>Delete</strong> mata anggaran tahun {impYear} sementara dikunci karena pengajuan Import/Update{" "}
+                        <span className="font-mono font-semibold">{pendingImportBatchForImpYear.fileName}</span> sedang menunggu approval Finance Head.
+                      </span>
+                    </div>
+                  )}
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[1220px] border-collapse text-left text-xs">
@@ -3282,7 +3083,7 @@ export function BudgetingConsole() {
                             );
                             const isPureAdhoc = alloc.budgetType === "ADHOC";
                             const namaAnggaranSummary = isPureAdhoc
-                              ? "—"
+                              ? "Ad-hoc"
                               : alloc.budgetName || `Anggaran ${alloc.budgetType} ${alloc.fiscalYear}`;
 
                             return (
@@ -3366,7 +3167,7 @@ export function BudgetingConsole() {
                           const singleIsAdhoc = singleAlloc?.budgetType === "ADHOC";
                           const singleName = singleAlloc
                             ? singleIsAdhoc
-                              ? "—"
+                              ? "Ad-hoc"
                               : singleAlloc.budgetName ||
                                 `Anggaran ${singleAlloc.budgetType} ${singleAlloc.fiscalYear}`
                             : null;
@@ -3520,11 +3321,16 @@ export function BudgetingConsole() {
           })()}
 
           {/* Riwayat Realokasi Anggaran (CapEx/OpEx) */}
-          {(data.budgetReallocations ?? []).filter((r) => r.reallocationType === "BUDGET").length > 0 && (
+          {(() => {
+            const yearBudgetReallocs = (data.budgetReallocations ?? []).filter(
+              (r) => r.reallocationType === "BUDGET" && r.fiscalYear === impYear,
+            );
+            if (yearBudgetReallocs.length === 0) return null;
+            return (
             <section className="rounded-[6px] border border-border bg-panel">
               <div className="border-b border-border px-5 py-3.5">
                 <h2 className="text-sm font-semibold text-ink">
-                  Riwayat Realokasi Anggaran CapEx / OpEx (Total Perusahaan Tetap)
+                  Riwayat Realokasi Anggaran CapEx / OpEx (Tahun {impYear} · Total Perusahaan Tetap)
                 </h2>
               </div>
               <div className="overflow-x-auto">
@@ -3539,9 +3345,7 @@ export function BudgetingConsole() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {(data.budgetReallocations ?? [])
-                      .filter((r) => r.reallocationType === "BUDGET")
-                      .map((r) => (
+                    {yearBudgetReallocs.map((r) => (
                         <tr key={r.id}>
                           <td className="px-4 py-3 font-mono font-semibold text-brand whitespace-nowrap">
                             {r.reallocationCode}
@@ -3588,7 +3392,8 @@ export function BudgetingConsole() {
                 </table>
               </div>
             </section>
-          )}
+            );
+          })()}
 
           <section className="rounded-[6px] border border-border bg-panel">
             <div className="border-b border-border px-5 py-3.5">
@@ -3882,6 +3687,11 @@ export function BudgetingConsole() {
                       <p className="font-mono text-ink-secondary">
                         Total Alokasi: {formatIDR(impPreview.totalAllocatedAmount)}
                       </p>
+                      {(impPreview.skippedInactiveCount ?? 0) > 0 && (
+                        <p className="mt-0.5 text-[11px] font-medium text-success">
+                          {impPreview.skippedInactiveCount} baris Cost Center Nonaktif yang tidak berubah dilewati otomatis.
+                        </p>
+                      )}
                     </div>
                     <button
                       type="button"
@@ -3929,7 +3739,7 @@ export function BudgetingConsole() {
                                 </span>
                               </td>
                               <td className="px-3 py-2 text-ink">
-                                {isAdhocRow ? "—" : (it.budgetName || it.itemName || "-")}
+                                {isAdhocRow ? "Ad-hoc" : (it.budgetName || it.itemName || "-")}
                               </td>
                               <td className="px-3 py-2 font-mono text-ink-secondary">
                                 {isAdhocRow ? "—" : (it.implementationQuarter ?? "Q1")}
@@ -5136,7 +4946,11 @@ export function BudgetingConsole() {
       })()}
 
       {/* DROPDOWN MENU TITIK TIGA POS ANGGARAN (LIHAT DETAIL / EDIT / DELETE) */}
-      {openAllocMenu && (
+      {openAllocMenu && (() => {
+        const hasPendingImportLock = data.budgetImportBatches.some(
+          (b) => b.status === "PENDING_APPROVAL" && b.fiscalYear === openAllocMenu.alloc.fiscalYear,
+        );
+        return (
         <>
           <div
             className="fixed inset-0 z-40"
@@ -5151,7 +4965,7 @@ export function BudgetingConsole() {
               right: openAllocMenu.right,
               transform: openAllocMenu.openUp ? "translateY(-100%)" : undefined,
             }}
-            className="fixed z-50 w-44 rounded-[8px] border border-border bg-panel p-1 shadow-xl"
+            className="fixed z-50 w-52 rounded-[8px] border border-border bg-panel p-1 shadow-xl"
           >
             <button
               type="button"
@@ -5171,12 +4985,18 @@ export function BudgetingConsole() {
                 <button
                   type="button"
                   role="menuitem"
+                  disabled={hasPendingImportLock}
+                  title={
+                    hasPendingImportLock
+                      ? "Terkunci sementara karena ada batch Import/Update menunggu approval Finance Head"
+                      : undefined
+                  }
                   onClick={() => {
                     const target = openAllocMenu.alloc;
                     setOpenAllocMenu(null);
                     openEditAllocModal(target);
                   }}
-                  className="flex w-full items-center gap-2 rounded-[5px] px-3 py-2 text-left text-xs font-medium text-ink transition-colors hover:bg-subtle"
+                  className="flex w-full items-center gap-2 rounded-[5px] px-3 py-2 text-left text-xs font-medium text-ink transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <PencilSimple size={14} weight="bold" className="text-ink-secondary" aria-hidden="true" />
                   <span>Edit</span>
@@ -5185,22 +5005,34 @@ export function BudgetingConsole() {
                 <button
                   type="button"
                   role="menuitem"
+                  disabled={hasPendingImportLock}
+                  title={
+                    hasPendingImportLock
+                      ? "Terkunci sementara karena ada batch Import/Update menunggu approval Finance Head"
+                      : undefined
+                  }
                   onClick={() => {
                     const target = openAllocMenu.alloc;
                     setOpenAllocMenu(null);
                     setDeleteAllocError(null);
                     setDeleteAllocTarget(target);
                   }}
-                  className="flex w-full items-center gap-2 rounded-[5px] px-3 py-2 text-left text-xs font-semibold text-danger transition-colors hover:bg-danger-bg"
+                  className="flex w-full items-center gap-2 rounded-[5px] px-3 py-2 text-left text-xs font-semibold text-danger transition-colors hover:bg-danger-bg disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <Trash size={14} weight="bold" aria-hidden="true" />
                   <span>Delete</span>
                 </button>
+                {hasPendingImportLock && (
+                  <p className="px-3 py-1.5 text-[10px] leading-snug text-warning">
+                    Terkunci: menunggu approval batch Import/Update Excel.
+                  </p>
+                )}
               </>
             )}
           </div>
         </>
-      )}
+        );
+      })()}
 
       {/* MODAL EDIT MATA ANGGARAN */}
       {editAllocTarget && editAllocTarget.budgetType !== "ADHOC" && (() => {
@@ -5386,6 +5218,17 @@ export function BudgetingConsole() {
                   </div>
                 )}
 
+                {!hasUsage && deleteAllocTarget.allocatedAmount > 0 && (
+                  <div className="rounded-[6px] border border-brand/30 bg-brand-subtle/50 px-3.5 py-2.5 text-ink">
+                    Dana sebesar{" "}
+                    <span className="font-mono font-semibold text-brand">
+                      {formatIDR(deleteAllocTarget.allocatedAmount)}
+                    </span>{" "}
+                    akan otomatis dipindahkan ke kantong <strong className="text-warning">Ad-hoc</strong> milik{" "}
+                    <span className="font-mono font-semibold">{cc?.code ?? "Cost Center ini"}</span> (Total Pagu tetap).
+                  </div>
+                )}
+
                 <dl className="divide-y divide-border rounded-[6px] border border-border bg-subtle/40 px-3.5">
                   <div className="flex items-center justify-between py-2">
                     <dt className="text-ink-secondary">Cost Center</dt>
@@ -5447,19 +5290,27 @@ export function BudgetingConsole() {
 
       {/* MODAL ANGGARAN BARU (DARI SISA POS LAIN) */}
       {manualModalOpen && (() => {
+        const pendingOutForManualYear = getPendingReallocOutForYear(manualYear);
         const selectedNewPosCc = usableCostCenters.find((c) => c.id === newPosTargetCcId) ?? null;
         const eligibleNewPosSources = data.budgetAllocations
           .filter((a) => {
             if (a.fiscalYear !== manualYear || isAdhocAllocation(a)) return false;
-            const rem = Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount);
+            const rem = Math.max(
+              0,
+              a.allocatedAmount -
+                a.realizedAmount -
+                a.heldAmount -
+                (pendingOutForManualYear.get(a.id) ?? 0),
+            );
             if (rem <= 0) return false;
             const srcCc = data.costCenters.find((c) => c.id === a.costCenterId);
             return Boolean(srcCc && (!selectedNewPosCc || isEligibleReallocationSource(srcCc, selectedNewPosCc)));
           })
           .map((a) => {
             const srcCc = data.costCenters.find((c) => c.id === a.costCenterId)!;
-            const rem = Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount);
-            return { alloc: a, cc: srcCc, remaining: rem };
+            const pendingOut = pendingOutForManualYear.get(a.id) ?? 0;
+            const rem = Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount - pendingOut);
+            return { alloc: a, cc: srcCc, remaining: rem, pendingOut };
           });
         const newPosTargetCcOptions: SearchableCcOption[] = usableCostCenters.map((cc) => ({
           id: cc.id,
@@ -5474,7 +5325,17 @@ export function BudgetingConsole() {
             data.budgetAllocations
               .filter((a) => {
                 if (a.fiscalYear !== manualYear || isAdhocAllocation(a)) return false;
-                if (Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount) <= 0) return false;
+                if (
+                  Math.max(
+                    0,
+                    a.allocatedAmount -
+                      a.realizedAmount -
+                      a.heldAmount -
+                      (pendingOutForManualYear.get(a.id) ?? 0),
+                  ) <= 0
+                ) {
+                  return false;
+                }
                 const srcCc = data.costCenters.find((c) => c.id === a.costCenterId);
                 return Boolean(srcCc && (!nextCc || isEligibleReallocationSource(srcCc, nextCc)));
               })
@@ -5488,6 +5349,34 @@ export function BudgetingConsole() {
                 : { ...row, sourceAllocationId: firstValidId },
             ),
           );
+        };
+        const handleManualYearChange = (rawValue: string) => {
+          const d = rawValue.replace(/\D/g, "").slice(0, 4);
+          const nextYr = d ? Number(d) : 0;
+          setManualYear(nextYr);
+          if (d.length === 4) {
+            const nextPendingOut = getPendingReallocOutForYear(nextYr);
+            const nextEligible = data.budgetAllocations.filter((a) => {
+              if (a.fiscalYear !== nextYr || isAdhocAllocation(a)) return false;
+              const rem = Math.max(
+                0,
+                a.allocatedAmount -
+                  a.realizedAmount -
+                  a.heldAmount -
+                  (nextPendingOut.get(a.id) ?? 0),
+              );
+              if (rem <= 0) return false;
+              const srcCc = data.costCenters.find((c) => c.id === a.costCenterId);
+              return Boolean(srcCc && (!selectedNewPosCc || isEligibleReallocationSource(srcCc, selectedNewPosCc)));
+            });
+            setNewPosSources([
+              {
+                key: makeKey(),
+                sourceAllocationId: nextEligible[0]?.id ?? "",
+                amount: "",
+              },
+            ]);
+          }
         };
         const totalNewPosTransfer = newPosSources.reduce(
           (sum, s) => sum + (Number.isFinite(Number(s.amount)) ? Math.max(0, Number(s.amount)) : 0),
@@ -5539,10 +5428,7 @@ export function BudgetingConsole() {
                   maxLength={4}
                   required
                   value={manualYear ? String(manualYear) : ""}
-                  onChange={(e) => {
-                    const d = e.target.value.replace(/\D/g, "").slice(0, 4);
-                    setManualYear(d ? Number(d) : 0);
-                  }}
+                  onChange={(e) => handleManualYearChange(e.target.value)}
                   className="field-control-sm font-mono"
                 />
               </div>
@@ -5663,20 +5549,23 @@ export function BudgetingConsole() {
                     );
                   }
                   const rowAllocOptions: SearchableCcOption[] = eligibleNewPosSources
-                    .map(({ alloc, cc, remaining }) => {
+                    .map(({ alloc, cc, remaining, pendingOut }) => {
                       const remLeft = Math.max(
                         0,
                         remaining - (usedByOtherRows.get(alloc.id) ?? 0),
                       );
-                      return { alloc, cc, remLeft };
+                      return { alloc, cc, remLeft, pendingOut };
                     })
                     .filter((item) => item.remLeft > 0)
-                    .map(({ alloc, cc, remLeft }) => ({
+                    .map(({ alloc, cc, remLeft, pendingOut }) => ({
                       id: alloc.id,
                       code: `${cc.code} · ${alloc.budgetType}`,
                       name: `${alloc.budgetName} (${cc.ownName} · ${alloc.implementationQuarter ?? "Q1"})`,
                       levelType: cc.levelType,
-                      sublabel: `Sisa ${formatIDR(remLeft)}`,
+                      sublabel:
+                        pendingOut > 0
+                          ? `Sisa ${formatIDR(remLeft)} (pending ${formatIDR(pendingOut)})`
+                          : `Sisa ${formatIDR(remLeft)}`,
                     }));
                   const chosen = eligibleNewPosSources.find(
                     (item) => item.alloc.id === src.sourceAllocationId,
@@ -5793,401 +5682,9 @@ export function BudgetingConsole() {
         );
       })()}
 
-      {/* MODAL REALOKASI PAGU BERBASIS PRIORITAS AD-HOC (ZERO-SUM: TOTAL PERUSAHAAN TETAP) */}
-      {reallocModalOpen && (() => {
-        const adhocRemByCc = new Map<string, number>();
-        for (const c of data.costCenters) {
-          const rem = computeCostCenterAdhocRemaining(data.budgetAllocations, c.id, reallocYear);
-          if (rem > 0) adhocRemByCc.set(c.id, rem);
-        }
-        const selectedTargetCc = usableCostCenters.find((c) => c.id === reallocTargetCcId) ?? null;
-        const targetLevelType = selectedTargetCc?.levelType ?? null;
-        const targetLevelLabel = targetLevelType ? LEVEL_BADGE[targetLevelType] : "-";
-        const ownAdhocRemaining = selectedTargetCc ? (adhocRemByCc.get(selectedTargetCc.id) ?? 0) : 0;
-
-        const targetRegularAllocs = selectedTargetCc
-          ? data.budgetAllocations.filter(
-              (a) =>
-                a.costCenterId === selectedTargetCc.id &&
-                a.fiscalYear === reallocYear &&
-                !isAdhocAllocation(a),
-            )
-          : [];
-
-        const eligibleSourceCcs = data.costCenters
-          .filter(
-            (c) =>
-              (adhocRemByCc.get(c.id) ?? 0) > 0 &&
-              (!selectedTargetCc || isEligibleReallocationSource(c, selectedTargetCc)),
-          )
-          .sort((a, b) => {
-            if (selectedTargetCc && a.id === selectedTargetCc.id) return -1;
-            if (selectedTargetCc && b.id === selectedTargetCc.id) return 1;
-            return a.code.localeCompare(b.code);
-          })
-          .map((c) => ({
-            cc: c,
-            remaining: adhocRemByCc.get(c.id) ?? 0,
-            isSelf: selectedTargetCc ? c.id === selectedTargetCc.id : false,
-          }));
-
-        const targetOptions: SearchableCcOption[] = usableCostCenters.map((cc) => ({
-          id: cc.id,
-          code: cc.code,
-          name: cc.name,
-          levelType: cc.levelType,
-          sublabel:
-            (adhocRemByCc.get(cc.id) ?? 0) > 0
-              ? `Ad-hoc Sendiri ${formatIDR(adhocRemByCc.get(cc.id) ?? 0)}`
-              : "Ad-hoc Sendiri Rp 0",
-        }));
-
-        const sourceOptions: SearchableCcOption[] = eligibleSourceCcs.map(
-          ({ cc, remaining, isSelf }) => ({
-            id: cc.id,
-            code: cc.code,
-            name: cc.name,
-            levelType: cc.levelType,
-            sublabel: isSelf
-              ? `Prioritas #1 · Ad-hoc Sendiri ${formatIDR(remaining)}`
-              : `Ad-hoc 1 Lingkup ${formatIDR(remaining)}`,
-          }),
-        );
-
-        const handleTargetCcChange = (nextTargetId: string) => {
-          setReallocTargetCcId(nextTargetId);
-          const nextTarget = usableCostCenters.find((c) => c.id === nextTargetId);
-          if (!nextTarget) return;
-          const nextTargetAllocs = data.budgetAllocations.filter(
-            (a) =>
-              a.costCenterId === nextTarget.id &&
-              a.fiscalYear === reallocYear &&
-              !isAdhocAllocation(a),
-          );
-          setReallocTargetAllocId(nextTargetAllocs[0]?.id ?? "");
-          const validSources = data.costCenters
-            .filter(
-              (c) =>
-                isEligibleReallocationSource(c, nextTarget) &&
-                (adhocRemByCc.get(c.id) ?? 0) > 0,
-            )
-            .sort((a, b) => (a.id === nextTarget.id ? -1 : b.id === nextTarget.id ? 1 : 0));
-          const validIdSet = new Set(validSources.map((c) => c.id));
-          setReallocSources((prev) =>
-            prev.map((row) =>
-              validIdSet.has(row.sourceCostCenterId)
-                ? row
-                : { ...row, sourceCostCenterId: validSources[0]?.id ?? "" },
-            ),
-          );
-        };
-
-        const totalTransfer = reallocSources.reduce(
-          (sum, s) => sum + (Number.isFinite(Number(s.amount)) ? Math.max(0, Number(s.amount)) : 0),
-          0,
-        );
-        const ownAdhocTaken = selectedTargetCc
-          ? reallocSources
-              .filter((s) => s.sourceCostCenterId === selectedTargetCc.id)
-              .reduce(
-                (sum, s) =>
-                  sum + (Number.isFinite(Number(s.amount)) ? Math.max(0, Number(s.amount)) : 0),
-                0,
-              )
-          : 0;
-        const usesOtherCcAdhoc = selectedTargetCc
-          ? reallocSources.some(
-              (s) => s.sourceCostCenterId && s.sourceCostCenterId !== selectedTargetCc.id,
-            )
-          : false;
-        const violatesOwnAdhocPriority =
-          usesOtherCcAdhoc && ownAdhocRemaining > 0 && ownAdhocTaken < ownAdhocRemaining;
-
-        return (
-          <div
-            className="calpadia-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Realokasi Pagu Antar Cost Center"
-          >
-            <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-[8px] border border-border bg-panel p-6 shadow-xl">
-              <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
-                <div>
-                  <h2 className="text-base font-semibold text-ink">
-                    Realokasi Pagu (Prioritas Ad-hoc Sendiri → 1 Lingkup)
-                  </h2>
-                  <p className="mt-0.5 text-xs text-ink-secondary">
-                    Realokasi mengambil dana dari Ad-hoc diri sendiri terlebih dahulu. Jika Ad-hoc diri sendiri sudah habis, baru dapat mengambil Ad-hoc dari Cost Center lain dalam 1 lingkup (contoh: Network → Infra / IT). Wajib approval Finance Head.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setReallocModalOpen(false)}
-                  aria-label="Tutup modal realokasi pagu"
-                  className="text-ink-muted hover:text-ink"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
-              <form onSubmit={(e) => void handleReallocSubmit(e)} className="mt-4 space-y-4">
-                {reallocError && (
-                  <div className="rounded-[6px] border border-danger/40 bg-danger-bg px-3.5 py-2.5 text-xs text-danger">
-                    {reallocError}
-                  </div>
-                )}
-
-                {violatesOwnAdhocPriority && selectedTargetCc && (
-                  <div role="alert" className="rounded-[6px] border border-danger bg-danger-bg px-3.5 py-2.5 text-xs text-danger">
-                    <span className="font-semibold">Prioritas Ad-hoc Sendiri:</span>{" "}
-                    {selectedTargetCc.code} masih memiliki Sisa Ad-hoc sendiri{" "}
-                    <span className="font-mono font-semibold">{formatIDR(ownAdhocRemaining)}</span>. Habiskan seluruh Ad-hoc sendiri terlebih dahulu sebelum mengambil Ad-hoc Cost Center lain dalam 1 lingkup.
-                  </div>
-                )}
-
-                <div className="w-40">
-                  <label htmlFor="realloc-year" className="field-label">
-                    Tahun Fiskal *
-                  </label>
-                  <input
-                    id="realloc-year"
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={4}
-                    required
-                    value={reallocYear ? String(reallocYear) : ""}
-                    onChange={(e) => {
-                      const d = e.target.value.replace(/\D/g, "").slice(0, 4);
-                      setReallocYear(d ? Number(d) : 0);
-                    }}
-                    className="field-control-sm font-mono"
-                  />
-                </div>
-
-                {/* 1. Tujuan Penerima Realokasi */}
-                <div className="rounded-[6px] border border-brand/30 bg-brand-subtle/30 p-3.5 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-xs font-semibold text-brand">
-                      1. Cost Center Tujuan (Menerima {formatIDR(totalTransfer)})
-                    </p>
-                    {selectedTargetCc && (
-                      <div className="flex items-center gap-2">
-                        <span className="rounded-[4px] bg-brand-subtle px-2 py-0.5 text-[11px] font-semibold text-brand">
-                          Level: {targetLevelLabel}
-                        </span>
-                        <span
-                          className={`rounded-[4px] px-2 py-0.5 text-[11px] font-semibold ${
-                            ownAdhocRemaining > 0
-                              ? "bg-warning-bg text-warning"
-                              : "bg-subtle text-ink-secondary"
-                          }`}
-                        >
-                          Ad-hoc Sendiri: {formatIDR(ownAdhocRemaining)}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                    <div className="sm:col-span-12">
-                      <label className="field-label">Cost Center Tujuan *</label>
-                      <SearchableCostCenterSelect
-                        value={reallocTargetCcId}
-                        options={targetOptions}
-                        onChange={handleTargetCcChange}
-                        placeholder="Pilih Cost Center tujuan..."
-                        emptyMessage="Cost Center tujuan tidak ditemukan."
-                      />
-                    </div>
-                    <div className="sm:col-span-12">
-                      <label className="field-label">Alasan / Catatan Realokasi (Opsional)</label>
-                      <input
-                        type="text"
-                        value={reallocNotes}
-                        onChange={(e) => setReallocNotes(e.target.value)}
-                        placeholder="Contoh: Tambahan anggaran dari Ad-hoc sendiri / 1 lingkup"
-                        className="field-control-sm"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* 2. Daftar Cost Center Sumber Pemotongan (Ad-hoc) */}
-                <div className="space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-xs font-semibold text-ink">
-                      2. Sumber Dana Ad-hoc — Prioritas #1 Ad-hoc Sendiri, lalu Ad-hoc 1 Lingkup ({selectedTargetCc?.unitName ?? "-"})
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const usedMap = new Map<string, number>();
-                        for (const r of reallocSources) {
-                          if (!r.sourceCostCenterId) continue;
-                          const amt = Number.isFinite(Number(r.amount)) ? Math.max(0, Number(r.amount)) : 0;
-                          usedMap.set(r.sourceCostCenterId, (usedMap.get(r.sourceCostCenterId) ?? 0) + amt);
-                        }
-                        const nextAvailable = eligibleSourceCcs.find(
-                          (item) => item.remaining - (usedMap.get(item.cc.id) ?? 0) > 0,
-                        );
-                        setReallocSources((prev) => [
-                          ...prev,
-                          {
-                            key: makeKey(),
-                            sourceCostCenterId: nextAvailable?.cc.id ?? "",
-                            amount: "",
-                          },
-                        ]);
-                      }}
-                      className="btn-secondary h-8 px-3 text-xs"
-                    >
-                      <Plus size={14} weight="bold" aria-hidden="true" />
-                      <span>Tambah Sumber Ad-hoc</span>
-                    </button>
-                  </div>
-                  {reallocSources.map((src, idx) => {
-                    const usedByOtherRows = new Map<string, number>();
-                    for (const r of reallocSources) {
-                      if (r.key === src.key || !r.sourceCostCenterId) continue;
-                      const amt = Number.isFinite(Number(r.amount)) ? Math.max(0, Number(r.amount)) : 0;
-                      usedByOtherRows.set(
-                        r.sourceCostCenterId,
-                        (usedByOtherRows.get(r.sourceCostCenterId) ?? 0) + amt,
-                      );
-                    }
-                    const rowSourceOptions: SearchableCcOption[] = eligibleSourceCcs
-                      .map(({ cc, remaining, isSelf }) => {
-                        const remLeft = Math.max(0, remaining - (usedByOtherRows.get(cc.id) ?? 0));
-                        return { cc, remLeft, isSelf };
-                      })
-                      .filter((item) => item.remLeft > 0)
-                      .map(({ cc, remLeft, isSelf }) => ({
-                        id: cc.id,
-                        code: cc.code,
-                        name: cc.name,
-                        levelType: cc.levelType,
-                        sublabel: isSelf
-                          ? `Prioritas #1 · Ad-hoc Sendiri ${formatIDR(remLeft)}`
-                          : `Ad-hoc 1 Lingkup ${formatIDR(remLeft)}`,
-                      }));
-                    const chosen = eligibleSourceCcs.find((item) => item.cc.id === src.sourceCostCenterId);
-                    const chosenRem = chosen
-                      ? Math.max(0, chosen.remaining - (usedByOtherRows.get(chosen.cc.id) ?? 0))
-                      : 0;
-                    const amtNum = Number(src.amount || 0);
-                    const overSource = chosen && amtNum > chosenRem;
-
-                    return (
-                      <div
-                        key={src.key}
-                        className="rounded-[6px] border border-border bg-subtle/40 p-3 space-y-2"
-                      >
-                        <div className="flex items-center justify-between text-xs font-semibold text-ink-secondary">
-                          <span>
-                            Sumber #{idx + 1}
-                            {chosen?.isSelf && (
-                              <span className="ml-2 rounded-[4px] bg-warning-bg px-1.5 py-0.5 text-[10px] font-semibold text-warning">
-                                Prioritas #1 · Ad-hoc Sendiri
-                              </span>
-                            )}
-                          </span>
-                          {reallocSources.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setReallocSources((prev) => prev.filter((r) => r.key !== src.key))
-                              }
-                              className="inline-flex items-center gap-1 text-danger hover:underline"
-                            >
-                              <Trash size={13} aria-hidden="true" />
-                              <span>Hapus</span>
-                            </button>
-                          )}
-                        </div>
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                          <div className="sm:col-span-8">
-                            <label className="field-label">
-                              Cost Center Sumber Ad-hoc *
-                            </label>
-                            <SearchableCostCenterSelect
-                              value={src.sourceCostCenterId}
-                              options={rowSourceOptions}
-                              onChange={(nextId) =>
-                                setReallocSources((prev) =>
-                                  prev.map((r) =>
-                                    r.key === src.key ? { ...r, sourceCostCenterId: nextId } : r,
-                                  ),
-                                )
-                              }
-                              placeholder="Pilih sumber Ad-hoc..."
-                              emptyMessage={`Tidak ada sisa dana Ad-hoc tersedia pada lingkup ${selectedTargetCc?.unitName ?? "Unit ini"}.`}
-                            />
-                          </div>
-                          <div className="sm:col-span-4">
-                            <label className="field-label">Nominal Diambil (Rp) *</label>
-                            <NominalInput
-                              required
-                              value={src.amount}
-                              onValueChange={(v) =>
-                                setReallocSources((prev) =>
-                                  prev.map((r) =>
-                                    r.key === src.key ? { ...r, amount: v } : r,
-                                  ),
-                                )
-                              }
-                              placeholder="Contoh: 50.000.000"
-                              className="field-control-sm font-mono"
-                            />
-                            {overSource && (
-                              <p className="mt-1 text-[11px] font-semibold text-danger">
-                                Melebihi Sisa Ad-hoc ({formatIDR(chosenRem)})
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
-                  <div className="text-xs text-ink-secondary">
-                    Total Dipindahkan:{" "}
-                    <span className="font-mono text-sm font-semibold text-brand tabular-nums-strict">
-                      {formatIDR(totalTransfer)}
-                    </span>{" "}
-                    <span className="rounded-[4px] bg-success-bg px-1.5 py-0.5 text-[10px] font-semibold text-success">
-                      Total Perusahaan Tetap
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setReallocModalOpen(false)}
-                      className="btn-secondary h-9 px-4 text-xs"
-                    >
-                      Batal
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={
-                        reallocSubmitting ||
-                        totalTransfer <= 0 ||
-                        violatesOwnAdhocPriority
-                      }
-                      className="btn-primary h-9 px-4 text-xs disabled:opacity-50"
-                    >
-                      {reallocSubmitting ? "Mengirim..." : "Submit Realokasi ke Finance Head"}
-                    </button>
-                  </div>
-                </div>
-              </form>
-            </div>
-          </div>
-        );
-      })()}
-
       {/* MODAL REALOKASI ANGGARAN CAPEX/OPEX (ANTAR POS DALAM 1 LINGKUP UNIT/DIVISI) */}
       {budgetReallocOpen && (() => {
+        const pendingOutForReallocYear = getPendingReallocOutForYear(budgetReallocYear);
         const selectedTargetCc = usableCostCenters.find((c) => c.id === budgetReallocTargetCcId) ?? null;
         const targetRegularAllocs = selectedTargetCc
           ? data.budgetAllocations.filter(
@@ -6204,15 +5701,22 @@ export function BudgetingConsole() {
           .filter((a) => {
             if (a.fiscalYear !== budgetReallocYear || isAdhocAllocation(a)) return false;
             if (excludeTargetAllocId && a.id === excludeTargetAllocId) return false;
-            const rem = Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount);
+            const rem = Math.max(
+              0,
+              a.allocatedAmount -
+                a.realizedAmount -
+                a.heldAmount -
+                (pendingOutForReallocYear.get(a.id) ?? 0),
+            );
             if (rem <= 0) return false;
             const srcCc = data.costCenters.find((c) => c.id === a.costCenterId);
             return Boolean(srcCc && (!selectedTargetCc || isEligibleReallocationSource(srcCc, selectedTargetCc)));
           })
           .map((a) => {
             const srcCc = data.costCenters.find((c) => c.id === a.costCenterId)!;
-            const rem = Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount);
-            return { alloc: a, cc: srcCc, remaining: rem };
+            const pendingOut = pendingOutForReallocYear.get(a.id) ?? 0;
+            const rem = Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount - pendingOut);
+            return { alloc: a, cc: srcCc, remaining: rem, pendingOut };
           });
 
         const ccsWithRegular = usableCostCenters.filter((c) =>
@@ -6248,7 +5752,17 @@ export function BudgetingConsole() {
               .filter((a) => {
                 if (a.fiscalYear !== budgetReallocYear || isAdhocAllocation(a)) return false;
                 if (nextAllocId && a.id === nextAllocId) return false;
-                if (Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount) <= 0) return false;
+                if (
+                  Math.max(
+                    0,
+                    a.allocatedAmount -
+                      a.realizedAmount -
+                      a.heldAmount -
+                      (pendingOutForReallocYear.get(a.id) ?? 0),
+                  ) <= 0
+                ) {
+                  return false;
+                }
                 const srcCc = data.costCenters.find((c) => c.id === a.costCenterId);
                 return Boolean(srcCc && (!nextCc || isEligibleReallocationSource(srcCc, nextCc)));
               })
@@ -6262,6 +5776,46 @@ export function BudgetingConsole() {
                 : { ...row, sourceAllocationId: firstValidId },
             ),
           );
+        };
+
+        const handleBudgetReallocYearChange = (rawValue: string) => {
+          const d = rawValue.replace(/\D/g, "").slice(0, 4);
+          const nextYr = d ? Number(d) : 0;
+          setBudgetReallocYear(nextYr);
+          if (d.length === 4) {
+            const nextPendingOut = getPendingReallocOutForYear(nextYr);
+            const nextTargetAllocs = selectedTargetCc
+              ? data.budgetAllocations.filter(
+                  (a) =>
+                    a.costCenterId === selectedTargetCc.id &&
+                    a.fiscalYear === nextYr &&
+                    !isAdhocAllocation(a),
+                )
+              : [];
+            const nextTargetAllocId = nextTargetAllocs[0]?.id ?? "";
+            setBudgetReallocTargetAllocId(nextTargetAllocId);
+            const nextEligibleSrc = data.budgetAllocations.filter((a) => {
+              if (a.fiscalYear !== nextYr || isAdhocAllocation(a)) return false;
+              if (nextTargetAllocId && a.id === nextTargetAllocId) return false;
+              const rem = Math.max(
+                0,
+                a.allocatedAmount -
+                  a.realizedAmount -
+                  a.heldAmount -
+                  (nextPendingOut.get(a.id) ?? 0),
+              );
+              if (rem <= 0) return false;
+              const srcCc = data.costCenters.find((c) => c.id === a.costCenterId);
+              return Boolean(srcCc && (!selectedTargetCc || isEligibleReallocationSource(srcCc, selectedTargetCc)));
+            });
+            setBudgetReallocSources([
+              {
+                key: makeKey(),
+                sourceAllocationId: nextEligibleSrc[0]?.id ?? "",
+                amount: "",
+              },
+            ]);
+          }
         };
 
         const totalBudgetTransfer = budgetReallocSources.reduce(
@@ -6314,10 +5868,7 @@ export function BudgetingConsole() {
                     maxLength={4}
                     required
                     value={budgetReallocYear ? String(budgetReallocYear) : ""}
-                    onChange={(e) => {
-                      const d = e.target.value.replace(/\D/g, "").slice(0, 4);
-                      setBudgetReallocYear(d ? Number(d) : 0);
-                    }}
+                    onChange={(e) => handleBudgetReallocYearChange(e.target.value)}
                     className="field-control-sm font-mono"
                   />
                 </div>
@@ -6431,17 +5982,20 @@ export function BudgetingConsole() {
                       );
                     }
                     const rowAllocOptions: SearchableCcOption[] = eligibleSourceAllocs
-                      .map(({ alloc, cc, remaining }) => {
+                      .map(({ alloc, cc, remaining, pendingOut }) => {
                         const remLeft = Math.max(0, remaining - (usedByOtherRows.get(alloc.id) ?? 0));
-                        return { alloc, cc, remLeft };
+                        return { alloc, cc, remLeft, pendingOut };
                       })
                       .filter((item) => item.remLeft > 0)
-                      .map(({ alloc, cc, remLeft }) => ({
+                      .map(({ alloc, cc, remLeft, pendingOut }) => ({
                         id: alloc.id,
                         code: `${cc.code} · ${alloc.budgetType}`,
                         name: `${alloc.budgetName} (${cc.ownName} · ${alloc.implementationQuarter ?? "Q1"})`,
                         levelType: cc.levelType,
-                        sublabel: `Sisa ${formatIDR(remLeft)}`,
+                        sublabel:
+                          pendingOut > 0
+                            ? `Sisa ${formatIDR(remLeft)} (pending ${formatIDR(pendingOut)})`
+                            : `Sisa ${formatIDR(remLeft)}`,
                       }));
                     const chosen = eligibleSourceAllocs.find(
                       (item) => item.alloc.id === src.sourceAllocationId,

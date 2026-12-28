@@ -35,10 +35,10 @@ export async function GET(request: Request) {
 
   const yearAllocsAll = store.budgetAllocations.filter((a) => a.fiscalYear === fiscalYear);
   const summaryTotalCapex = yearAllocsAll
-    .filter((a) => a.budgetType === "CAPEX")
+    .filter((a) => !isAdhocAllocation(a) && a.budgetType === "CAPEX")
     .reduce((s, a) => s + a.allocatedAmount, 0);
   const summaryTotalOpex = yearAllocsAll
-    .filter((a) => a.budgetType === "OPEX")
+    .filter((a) => !isAdhocAllocation(a) && a.budgetType === "OPEX")
     .reduce((s, a) => s + a.allocatedAmount, 0);
   const ccRollupSummary = computeBudgetRollupSummary({
     costCenters: store.costCenters,
@@ -64,7 +64,9 @@ export async function GET(request: Request) {
     };
     indexNodes(rollup.units);
 
-    const sortedCcs = [...store.costCenters].sort((a, b) => a.code.localeCompare(b.code));
+    const sortedCcs = store.costCenters
+      .filter((c) => c.approvalStatus !== "REJECTED")
+      .sort((a, b) => a.code.localeCompare(b.code));
     const ccExportRows = sortedCcs.map((cc) => {
       const node = nodeById.get(cc.id);
       const adhocRem = computeCostCenterAdhocRemaining(store.budgetAllocations, cc.id, fiscalYear);
@@ -252,10 +254,11 @@ export async function GET(request: Request) {
     const cc = ccById.get(alloc.costCenterId);
     const isAdhoc = isAdhocAllocation(alloc);
     return {
+      allocationId: alloc.id,
       code: cc?.code ?? "-",
       name: cc?.name ?? "-",
-      type: isAdhoc ? "AD-HOC" : alloc.budgetType,
-      budgetName: isAdhoc ? "-" : alloc.budgetName,
+      type: isAdhoc ? "Adhoc" : alloc.budgetType === "CAPEX" ? "CapEx" : "OpEx",
+      budgetName: isAdhoc ? "Ad-hoc" : alloc.budgetName,
       quarter: isAdhoc ? "-" : (alloc.implementationQuarter ?? "Q1"),
       allocated: alloc.allocatedAmount,
       realized: alloc.realizedAmount,
@@ -275,6 +278,7 @@ export async function GET(request: Request) {
     { key: "realized", width: 20 },
     { key: "held", width: 20 },
     { key: "remaining", width: 20 },
+    { key: "allocationId", width: 38, hidden: true },
   ];
 
   const EXPORT_DATA_START = 6;
@@ -286,20 +290,20 @@ export async function GET(request: Request) {
   ws.getCell("A1").fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEFF6FF" } };
 
   const totalCapexVal = budgetExportRows
-    .filter((r) => r.type === "CAPEX")
+    .filter((r) => r.type === "CapEx")
     .reduce((s, r) => s + r.allocated, 0);
   const totalOpexVal = budgetExportRows
-    .filter((r) => r.type === "OPEX")
+    .filter((r) => r.type === "OpEx")
     .reduce((s, r) => s + r.allocated, 0);
   const totalAdhocVal = budgetExportRows
-    .filter((r) => r.type === "AD-HOC")
+    .filter((r) => r.type === "Adhoc")
     .reduce((s, r) => s + r.allocated, 0);
   const totalRemVal = budgetExportRows.reduce((s, r) => s + r.remaining, 0);
 
   ws.getCell("A2").value = "Total CapEx";
   ws.getCell("A2").font = { bold: true };
   ws.getCell("B2").value = {
-    formula: `SUMIF($C$${EXPORT_DATA_START}:$C$${exportDataEnd},"CAPEX",$F$${EXPORT_DATA_START}:$F$${exportDataEnd})`,
+    formula: `SUMIF($C$${EXPORT_DATA_START}:$C$${exportDataEnd},"CapEx",$F$${EXPORT_DATA_START}:$F$${exportDataEnd})`,
     result: totalCapexVal,
   };
   ws.getCell("B2").numFmt = "#,##0";
@@ -308,7 +312,7 @@ export async function GET(request: Request) {
   ws.getCell("C2").value = "Total OpEx";
   ws.getCell("C2").font = { bold: true };
   ws.getCell("D2").value = {
-    formula: `SUMIF($C$${EXPORT_DATA_START}:$C$${exportDataEnd},"OPEX",$F$${EXPORT_DATA_START}:$F$${exportDataEnd})`,
+    formula: `SUMIF($C$${EXPORT_DATA_START}:$C$${exportDataEnd},"OpEx",$F$${EXPORT_DATA_START}:$F$${exportDataEnd})`,
     result: totalOpexVal,
   };
   ws.getCell("D2").numFmt = "#,##0";
@@ -317,17 +321,19 @@ export async function GET(request: Request) {
   ws.getCell("E2").value = "Total Ad-hoc";
   ws.getCell("E2").font = { bold: true };
   ws.getCell("F2").value = {
-    formula: `SUMIF($C$${EXPORT_DATA_START}:$C$${exportDataEnd},"AD-HOC",$F$${EXPORT_DATA_START}:$F$${exportDataEnd})`,
+    formula: `SUMIF($C$${EXPORT_DATA_START}:$C$${exportDataEnd},"Adhoc",$F$${EXPORT_DATA_START}:$F$${exportDataEnd})`,
     result: totalAdhocVal,
   };
   ws.getCell("F2").numFmt = "#,##0";
   ws.getCell("F2").font = { bold: true, color: { argb: "FFB45309" } };
 
+  const totalExportAllocated = totalCapexVal + totalOpexVal + totalAdhocVal;
+
   ws.getCell("A3").value = "Total Pagu Anggaran";
   ws.getCell("A3").font = { bold: true };
   ws.getCell("B3").value = {
     formula: `SUM($F$${EXPORT_DATA_START}:$F$${exportDataEnd})`,
-    result: summaryTotalPagu,
+    result: totalExportAllocated,
   };
   ws.getCell("B3").numFmt = "#,##0";
   ws.getCell("B3").font = { bold: true, size: 11, color: { argb: "FF047857" } };
@@ -351,6 +357,7 @@ export async function GET(request: Request) {
     "Realisasi (PR)",
     "Sedang Di-hold",
     "Sisa Tersedia",
+    "ID Anggaran",
   ];
   const exportHeaderRow = ws.getRow(5);
   exportHeaders.forEach((label, idx) => {
@@ -375,6 +382,7 @@ export async function GET(request: Request) {
     r.getCell(7).value = row.realized;
     r.getCell(8).value = row.held;
     r.getCell(9).value = row.remaining;
+    r.getCell(10).value = row.allocationId;
   });
 
   const budgetReallocs = (store.budgetReallocations ?? []).filter(

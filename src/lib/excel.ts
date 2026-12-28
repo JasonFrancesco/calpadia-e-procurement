@@ -191,14 +191,67 @@ export async function generateBudgetTemplateBuffer(
 function cellToString(val: ExcelJS.CellValue): string {
   if (val === null || val === undefined) return "";
   if (typeof val === "object") {
-    if ("result" in val && val.result !== undefined) return String(val.result).trim();
+    if ("formula" in val || "sharedFormula" in val) {
+      if ("result" in val && val.result !== undefined && val.result !== null) {
+        if (typeof val.result === "object") {
+          if ("error" in val.result) return "";
+          if (val.result instanceof Date) return val.result.toISOString().slice(0, 10);
+          return "";
+        }
+        return String(val.result).trim();
+      }
+      return "";
+    }
+    if ("result" in val && val.result !== undefined && val.result !== null) {
+      if (typeof val.result === "object") return "";
+      return String(val.result).trim();
+    }
     if ("text" in val && typeof val.text === "string") return val.text.trim();
     if ("richText" in val && Array.isArray(val.richText)) {
       return val.richText.map((r) => r.text).join("").trim();
     }
     if (val instanceof Date) return val.toISOString().slice(0, 10);
+    if ("error" in val) return "";
+    return "";
   }
   return String(val).trim();
+}
+
+/**
+ * Mengurai string nominal Rupiah dari Excel secara aman tanpa mengalikan desimal 100x.
+ * Contoh:
+ * - "100.000.000,00" -> 100000000
+ * - "100,000,000.00" -> 100000000
+ * - "Rp 50.000.000"  -> 50000000
+ * - "50000000.5"     -> 50000001
+ * - "" / "-"         -> NaN
+ */
+export function parseNominalRupiah(raw: string): number {
+  const cleaned = raw
+    .trim()
+    .replace(/^rp\.?\s*/i, "")
+    .replace(/\s+/g, "");
+  if (!cleaned) return Number.NaN;
+
+  // Format Indonesia: ribuan '.', desimal ',' (mis. "100.000.000,00" atau "500000,50")
+  if (/^-?\d{1,3}(\.\d{3})*(,\d{1,2})?$/.test(cleaned) || /^-?\d+(,\d{1,2})$/.test(cleaned)) {
+    const normalized = cleaned.replace(/\./g, "").replace(",", ".");
+    const num = Number(normalized);
+    return Number.isFinite(num) ? Math.round(num) : Number.NaN;
+  }
+
+  // Format internasional / Excel number string: ribuan ',', desimal '.' (mis. "100,000,000.00" atau "100000000.00")
+  if (/^-?\d{1,3}(,\d{3})*(\.\d{1,2})?$/.test(cleaned) || /^-?\d+(\.\d{1,2})$/.test(cleaned)) {
+    const normalized = cleaned.replace(/,/g, "");
+    const num = Number(normalized);
+    return Number.isFinite(num) ? Math.round(num) : Number.NaN;
+  }
+
+  // Fallback angka bulat dengan pemisah ribuan '.' atau ',' (tanpa desimal 1-2 digit)
+  const digitsOnly = cleaned.replace(/[.,]/g, "");
+  if (!/^-?\d+$/.test(digitsOnly)) return Number.NaN;
+  const num = Number(digitsOnly);
+  return Number.isFinite(num) ? num : Number.NaN;
 }
 
 export async function parseSpreadsheetRows(

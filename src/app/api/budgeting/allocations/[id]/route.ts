@@ -1,7 +1,11 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { isAdhocAllocation } from "@/lib/domain/budgeting-rules";
+import {
+  computeRemainingBudget,
+  isAdhocAllocation,
+  isAdhocBudgetName,
+} from "@/lib/domain/budgeting-rules";
 import { formatIDR } from "@/lib/format";
 import { getCurrentSession, hasAnyRole } from "@/lib/session";
 import { appendAuditLog, mutateStore } from "@/lib/store";
@@ -64,6 +68,30 @@ export async function PATCH(
       return {
         status: 400 as const,
         body: { ok: false, error: "Mata anggaran Ad-hoc tidak dapat diedit." },
+      };
+    }
+
+    if (isAdhocBudgetName(input.budgetName)) {
+      return {
+        status: 400 as const,
+        body: {
+          ok: false,
+          error:
+            'Nama Anggaran CapEx/OpEx tidak boleh menggunakan kata "Ad-hoc". Gunakan tipe anggaran Adhoc untuk dana Ad-hoc.',
+        },
+      };
+    }
+
+    const pendingImportBatch = data.budgetImportBatches.find(
+      (b) => b.status === "PENDING_APPROVAL" && b.fiscalYear === alloc.fiscalYear,
+    );
+    if (pendingImportBatch) {
+      return {
+        status: 409 as const,
+        body: {
+          ok: false,
+          error: `Tidak dapat mengedit mata anggaran karena masih ada pengajuan Import/Update Data Anggaran tahun ${alloc.fiscalYear} (${pendingImportBatch.fileName}) yang menunggu approval Finance Head.`,
+        },
       };
     }
 
@@ -224,6 +252,19 @@ export async function DELETE(
       };
     }
 
+    const pendingImportBatch = data.budgetImportBatches.find(
+      (b) => b.status === "PENDING_APPROVAL" && b.fiscalYear === alloc.fiscalYear,
+    );
+    if (pendingImportBatch) {
+      return {
+        status: 409 as const,
+        body: {
+          ok: false,
+          error: `Tidak dapat menghapus mata anggaran karena masih ada pengajuan Import/Update Data Anggaran tahun ${alloc.fiscalYear} (${pendingImportBatch.fileName}) yang menunggu approval Finance Head.`,
+        },
+      };
+    }
+
     if (alloc.realizedAmount > 0 || alloc.heldAmount > 0) {
       return {
         status: 409 as const,
@@ -271,19 +312,80 @@ export async function DELETE(
     const ccCode = cc?.code ?? "-";
     const now = new Date().toISOString();
 
-    data.budgetLedgerHistories.unshift({
-      id: crypto.randomUUID(),
-      budgetAllocationId: removed.id,
-      budgetPlanId: null,
-      costCenterCode: ccCode,
-      budgetType: removed.budgetType,
-      movementType: "RELEASE_CANCEL",
-      amountDelta: -removed.allocatedAmount,
-      balanceAfter: 0,
-      notes: `Hapus Mata Anggaran [${removed.budgetName} · ${removed.implementationQuarter ?? "Q1"} ${removed.fiscalYear}] (${formatIDR(removed.allocatedAmount)})`,
-      actorUsername: session.username,
-      createdAt: now,
-    });
+    if (removed.allocatedAmount > 0) {
+      // Pindahkan dana mata anggaran yang dihapus ke kantong Ad-hoc Cost Center yang sama (Total Pagu tetap)
+      let adhocAlloc = data.budgetAllocations.find(
+        (a) =>
+          a.costCenterId === removed.costCenterId &&
+          a.fiscalYear === removed.fiscalYear &&
+          isAdhocAllocation(a),
+      );
+      if (!adhocAlloc) {
+        adhocAlloc = {
+          id: crypto.randomUUID(),
+          costCenterId: removed.costCenterId,
+          fiscalYear: removed.fiscalYear,
+          budgetName: "Ad-hoc",
+          budgetType: "ADHOC",
+          implementationQuarter: null,
+          annualAmount: 0,
+          allocatedAmount: 0,
+          realizedAmount: 0,
+          heldAmount: 0,
+          updatedAt: now,
+        };
+        data.budgetAllocations.push(adhocAlloc);
+      }
+
+      adhocAlloc.budgetName = "Ad-hoc";
+      adhocAlloc.budgetType = "ADHOC";
+      adhocAlloc.implementationQuarter = null;
+      adhocAlloc.annualAmount += removed.allocatedAmount;
+      adhocAlloc.allocatedAmount += removed.allocatedAmount;
+      adhocAlloc.updatedAt = now;
+
+      data.budgetLedgerHistories.unshift({
+        id: crypto.randomUUID(),
+        budgetAllocationId: removed.id,
+        budgetPlanId: null,
+        costCenterCode: ccCode,
+        budgetType: removed.budgetType,
+        movementType: "REALLOCATE_OUT",
+        amountDelta: -removed.allocatedAmount,
+        balanceAfter: 0,
+        notes: `Hapus Mata Anggaran [${removed.budgetName} · ${removed.implementationQuarter ?? "Q1"} ${removed.fiscalYear}] — dana dipindahkan ke Ad-hoc ${ccCode}`,
+        actorUsername: session.username,
+        createdAt: now,
+      });
+
+      data.budgetLedgerHistories.unshift({
+        id: crypto.randomUUID(),
+        budgetAllocationId: adhocAlloc.id,
+        budgetPlanId: null,
+        costCenterCode: ccCode,
+        budgetType: "ADHOC",
+        movementType: "REALLOCATE_IN",
+        amountDelta: removed.allocatedAmount,
+        balanceAfter: computeRemainingBudget(adhocAlloc),
+        notes: `Dana masuk ke Ad-hoc ${ccCode} dari penghapusan Mata Anggaran [${removed.budgetName} · ${removed.implementationQuarter ?? "Q1"} ${removed.fiscalYear}] (${formatIDR(removed.allocatedAmount)})`,
+        actorUsername: session.username,
+        createdAt: now,
+      });
+    } else {
+      data.budgetLedgerHistories.unshift({
+        id: crypto.randomUUID(),
+        budgetAllocationId: removed.id,
+        budgetPlanId: null,
+        costCenterCode: ccCode,
+        budgetType: removed.budgetType,
+        movementType: "RELEASE_CANCEL",
+        amountDelta: 0,
+        balanceAfter: 0,
+        notes: `Hapus Mata Anggaran [${removed.budgetName} · ${removed.implementationQuarter ?? "Q1"} ${removed.fiscalYear}] (Rp 0)`,
+        actorUsername: session.username,
+        createdAt: now,
+      });
+    }
 
     appendAuditLog(data, {
       actorUserId: session.id,
@@ -302,14 +404,23 @@ export async function DELETE(
         implementationQuarter: removed.implementationQuarter,
         allocatedAmount: removed.allocatedAmount,
       },
-      notes: `Menghapus mata anggaran ${ccCode} · ${removed.budgetType} "${removed.budgetName}" (${removed.implementationQuarter ?? "Q1"} ${removed.fiscalYear}) senilai ${formatIDR(removed.allocatedAmount)}.`,
+      newValues: {
+        transferredToAdhocAmount: removed.allocatedAmount,
+      },
+      notes:
+        removed.allocatedAmount > 0
+          ? `Menghapus mata anggaran ${ccCode} · ${removed.budgetType} "${removed.budgetName}" (${removed.implementationQuarter ?? "Q1"} ${removed.fiscalYear}); dana ${formatIDR(removed.allocatedAmount)} dipindahkan ke Ad-hoc ${ccCode} (Total Pagu tetap).`
+          : `Menghapus mata anggaran ${ccCode} · ${removed.budgetType} "${removed.budgetName}" (${removed.implementationQuarter ?? "Q1"} ${removed.fiscalYear}).`,
     });
 
     return {
       status: 200 as const,
       body: {
         ok: true,
-        message: `Mata anggaran "${removed.budgetName}" berhasil dihapus.`,
+        message:
+          removed.allocatedAmount > 0
+            ? `Mata anggaran "${removed.budgetName}" berhasil dihapus dan dananya (${formatIDR(removed.allocatedAmount)}) otomatis dipindahkan ke Ad-hoc ${ccCode}.`
+            : `Mata anggaran "${removed.budgetName}" berhasil dihapus.`,
       },
     };
   });

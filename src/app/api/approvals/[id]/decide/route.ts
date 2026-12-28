@@ -7,7 +7,8 @@ import {
   computeCostCenterAvailablePagu,
   computeRemainingBudget,
   hasActiveBudgetHoldInSubtree,
-  validateBudgetItemsAgainstPagu,
+  isAdhocAllocation,
+  isNameUniqueUnderParent,
 } from "@/lib/domain/budgeting-rules";
 import {
   releaseBudgetHold,
@@ -124,6 +125,40 @@ export async function POST(
             return {
               status: 404 as const,
               body: { ok: false, error: "Cost Center target pada usulan edit tidak ditemukan." },
+            };
+          }
+
+          if (batch.editProposal.proposedIsActive && targetCc.parentCostCenterId) {
+            const parentCc = data.costCenters.find(
+              (c) => c.id === targetCc.parentCostCenterId,
+            );
+            if (!parentCc || parentCc.approvalStatus !== "ACTIVE" || !parentCc.isActive) {
+              return {
+                status: 409 as const,
+                body: {
+                  ok: false,
+                  error:
+                    "Approval pengaktifan ditolak karena Cost Center induknya berstatus Nonaktif atau belum Aktif.",
+                },
+              };
+            }
+          }
+
+          if (
+            !isNameUniqueUnderParent(
+              data.costCenters,
+              targetCc.parentCostCenterId,
+              targetCc.levelType,
+              batch.editProposal.proposedOwnName,
+              targetCc.id,
+            )
+          ) {
+            return {
+              status: 409 as const,
+              body: {
+                ok: false,
+                error: `Approval ditolak karena nama "${batch.editProposal.proposedOwnName}" sudah digunakan Cost Center lain pada induk yang sama.`,
+              },
             };
           }
 
@@ -402,55 +437,102 @@ export async function POST(
       const uploader = data.users.find((u) => u.id === batch.uploadedBy);
 
       if (decision === "APPROVED") {
-        // Simpan per pos anggaran: (costCenterId, fiscalYear, budgetName, budgetType, implementationQuarter)
-        // sehingga 1 Sub sub-unit dapat memiliki banyak Nama Anggaran & Kuartal Implementasi
-        const matchAlloc = (
-          a: (typeof data.budgetAllocations)[number],
-          item: (typeof batch.items)[number],
-        ) => {
+        // Cocokkan pos eksisting: prioritas via hidden targetAllocationId (agar rename/ubah kuartal menimpa pos lama),
+        // fallback via key (costCenterId, fiscalYear, budgetType, budgetName, implementationQuarter)
+        const findMatchedAlloc = (item: (typeof batch.items)[number]) => {
+          if (item.targetAllocationId) {
+            const byId = data.budgetAllocations.find(
+              (a) =>
+                a.id === item.targetAllocationId &&
+                a.costCenterId === item.costCenterId &&
+                a.fiscalYear === batch.fiscalYear,
+            );
+            if (byId) return byId;
+          }
           if (item.budgetType === "ADHOC") {
-            return (
-              a.costCenterId === item.costCenterId &&
-              a.fiscalYear === batch.fiscalYear &&
-              a.budgetType === "ADHOC"
+            return data.budgetAllocations.find(
+              (a) =>
+                a.costCenterId === item.costCenterId &&
+                a.fiscalYear === batch.fiscalYear &&
+                isAdhocAllocation(a),
             );
           }
-          const bName = (item.budgetName ?? item.itemName ?? `Anggaran ${item.budgetType}`).toLowerCase();
+          const bName = (item.budgetName ?? item.itemName ?? `Anggaran ${item.budgetType}`)
+            .trim()
+            .toLowerCase();
           const bQuarter = item.implementationQuarter ?? "Q1";
-          return (
-            a.costCenterId === item.costCenterId &&
-            a.fiscalYear === batch.fiscalYear &&
-            a.budgetType === item.budgetType &&
-            a.budgetName.toLowerCase() === bName &&
-            a.implementationQuarter === bQuarter
+          return data.budgetAllocations.find(
+            (a) =>
+              a.costCenterId === item.costCenterId &&
+              a.fiscalYear === batch.fiscalYear &&
+              !isAdhocAllocation(a) &&
+              a.budgetType === item.budgetType &&
+              a.budgetName.trim().toLowerCase() === bName &&
+              (a.implementationQuarter ?? "Q1") === bQuarter,
           );
         };
 
         for (const item of batch.items) {
-          const existingAlloc = data.budgetAllocations.find((a) => matchAlloc(a, item));
-          if (
-            existingAlloc &&
-            item.allocatedBudget < existingAlloc.realizedAmount + existingAlloc.heldAmount
-          ) {
+          const ccRec = data.costCenters.find((c) => c.id === item.costCenterId);
+          if (!ccRec || ccRec.approvalStatus !== "ACTIVE" || !ccRec.isActive) {
             return {
               status: 400 as const,
               body: {
                 ok: false,
-                error: `Alokasi baru untuk ${item.costCenterCode} - ${item.budgetType === "ADHOC" ? "Adhoc" : (item.budgetName ?? item.itemName)} lebih kecil dari dana yang sudah terpakai/di-hold.`,
+                error: `Cost Center ${item.costCenterCode} sudah tidak aktif atau tidak ditemukan.`,
               },
             };
+          }
+          const existingAlloc = findMatchedAlloc(item);
+          if (existingAlloc) {
+            const minUsed = existingAlloc.realizedAmount + existingAlloc.heldAmount;
+            if (item.allocatedBudget < minUsed) {
+              return {
+                status: 400 as const,
+                body: {
+                  ok: false,
+                  error: `Alokasi baru untuk ${item.costCenterCode} - ${item.budgetType === "ADHOC" ? "Ad-hoc" : (item.budgetName ?? item.itemName)} (${formatIDR(item.allocatedBudget)}) lebih kecil dari dana yang sudah terpakai/di-hold (${formatIDR(minUsed)}).`,
+                },
+              };
+            }
+            if (
+              item.budgetType !== "ADHOC" &&
+              existingAlloc.budgetType !== item.budgetType &&
+              minUsed > 0
+            ) {
+              return {
+                status: 400 as const,
+                body: {
+                  ok: false,
+                  error: `Tipe anggaran ${item.costCenterCode} - ${existingAlloc.budgetName} tidak dapat diubah karena sudah memiliki Budget Hold atau realisasi PR.`,
+                },
+              };
+            }
           }
         }
 
         for (const item of batch.items) {
           const isAdhocItem = item.budgetType === "ADHOC";
-          const bName = isAdhocItem ? "" : (item.budgetName ?? item.itemName ?? `Anggaran ${item.budgetType}`);
+          const bName = isAdhocItem
+            ? "Ad-hoc"
+            : (item.budgetName ?? item.itemName ?? `Anggaran ${item.budgetType}`).trim();
           const bQuarter = isAdhocItem ? null : (item.implementationQuarter ?? "Q1");
-          let alloc = data.budgetAllocations.find((a) => matchAlloc(a, item));
+          let alloc = findMatchedAlloc(item);
           if (alloc) {
+            const prevName = alloc.budgetName;
+            alloc.budgetType = item.budgetType;
+            alloc.budgetName = bName;
+            alloc.implementationQuarter = bQuarter;
             alloc.annualAmount = item.annualBudget;
             alloc.allocatedAmount = item.allocatedBudget;
             alloc.updatedAt = now;
+            if (!isAdhocItem && prevName !== bName) {
+              for (const plan of data.budgetPlans) {
+                if (plan.budgetAllocationId === alloc.id) {
+                  plan.budgetName = bName;
+                }
+              }
+            }
           } else {
             alloc = {
               id: crypto.randomUUID(),
@@ -485,16 +567,19 @@ export async function POST(
             createdAt: now,
           });
 
-          // Jika baris menyertakan dana Ad-hoc (> 0), aktifkan/tambahkan ke kantong Ad-hoc milik Cost Center tersebut (Unit / Sub-unit / Sub sub-unit)
+          // Jika baris menyertakan dana Ad-hoc (> 0) dari format lama, tambahkan ke kantong Ad-hoc Cost Center tersebut
           const rowAdhocAmt = Math.max(0, Number(item.adhocAmount ?? 0));
           if (!isAdhocItem && rowAdhocAmt > 0) {
             let adhocAlloc = data.budgetAllocations.find(
               (a) =>
                 a.costCenterId === item.costCenterId &&
                 a.fiscalYear === batch.fiscalYear &&
-                a.budgetType === "ADHOC",
+                isAdhocAllocation(a),
             );
             if (adhocAlloc) {
+              adhocAlloc.budgetType = "ADHOC";
+              adhocAlloc.budgetName = "Ad-hoc";
+              adhocAlloc.implementationQuarter = null;
               adhocAlloc.annualAmount += rowAdhocAmt;
               adhocAlloc.allocatedAmount += rowAdhocAmt;
               adhocAlloc.updatedAt = now;
@@ -503,7 +588,7 @@ export async function POST(
                 id: crypto.randomUUID(),
                 costCenterId: item.costCenterId,
                 fiscalYear: batch.fiscalYear,
-                budgetName: "",
+                budgetName: "Ad-hoc",
                 budgetType: "ADHOC",
                 implementationQuarter: null,
                 annualAmount: rowAdhocAmt,
@@ -603,20 +688,33 @@ export async function POST(
       if (decision === "REVISION") {
         return {
           status: 400 as const,
-          body: { ok: false, error: "Approval Realokasi Pagu hanya mendukung Approve atau Reject." },
+          body: { ok: false, error: "Approval Realokasi Anggaran hanya mendukung Approve atau Reject." },
         };
       }
       const realloc = (data.budgetReallocations ?? []).find((r) => r.id === id);
       if (!realloc) {
-        return { status: 404 as const, body: { ok: false, error: "Pengajuan realokasi pagu tidak ditemukan." } };
+        return { status: 404 as const, body: { ok: false, error: "Pengajuan realokasi anggaran tidak ditemukan." } };
       }
       if (realloc.status !== "PENDING_APPROVAL") {
-        return { status: 409 as const, body: { ok: false, error: "Pengajuan realokasi pagu ini sudah diputuskan." } };
+        return { status: 409 as const, body: { ok: false, error: "Pengajuan realokasi anggaran ini sudah diputuskan." } };
       }
 
+      const isBudgetRealloc = realloc.reallocationType === "BUDGET";
+      const reallocLabel = isBudgetRealloc ? "Realokasi Anggaran" : "Realokasi Pagu";
       const submitter = data.users.find((u) => u.id === realloc.submittedBy);
 
       if (decision === "APPROVED") {
+        const targetCcRec = data.costCenters.find((c) => c.id === realloc.targetCostCenterId);
+        if (!targetCcRec || targetCcRec.approvalStatus !== "ACTIVE" || !targetCcRec.isActive) {
+          return {
+            status: 400 as const,
+            body: {
+              ok: false,
+              error: `Cost Center tujuan (${realloc.targetCostCenterCode}) berstatus Nonaktif atau tidak ditemukan.`,
+            },
+          };
+        }
+
         // Re-validasi ketersediaan Sisa Pagu / Tersedia di setiap sumber saat approval
         for (const src of realloc.sources) {
           if (src.sourceAllocationId === "PAGU_UNALLOCATED") {
@@ -668,7 +766,10 @@ export async function POST(
           }
         }
 
-        // 1) Kurangi pagu / alokasi di setiap sumber (REALLOCATE_OUT)
+        // 1) Kurangi alokasi di setiap sumber (REALLOCATE_OUT)
+        // Catatan Zero-Sum Pagu: Pagu CC selalu diturunkan dinamis dari total alokasi aktif (cc.paguAmount = 0),
+        // sehingga mengurangi srcAlloc.allocatedAmount dan menambah targetAlloc.allocatedAmount otomatis
+        // memperbarui Pagu CC sumber (-X), Pagu CC tujuan (+X), dan menjaga Total Pagu Perusahaan 100% tetap.
         let allocatedTransferAmount = 0;
         for (const src of realloc.sources) {
           const srcCcRec = data.costCenters.find((c) => c.id === src.sourceCostCenterId);
@@ -705,8 +806,9 @@ export async function POST(
           srcAlloc.annualAmount = Math.max(0, srcAlloc.annualAmount - src.amount);
           srcAlloc.updatedAt = now;
           allocatedTransferAmount += src.amount;
-          if (srcCcRec && typeof srcCcRec.paguAmount === "number") {
-            srcCcRec.paguAmount = Math.max(0, srcCcRec.paguAmount - src.amount);
+          if (srcCcRec) {
+            srcCcRec.paguAmount = 0;
+            srcCcRec.updatedAt = now;
           }
           const balanceAfter = computeRemainingBudget(srcAlloc);
           data.budgetLedgerHistories.unshift({
@@ -724,15 +826,11 @@ export async function POST(
           });
         }
 
-        // 2) Tambah pagu di Cost Center tujuan (dan tambah alokasi bila ada dana dari pos teralokasi)
-        const targetCcRec = data.costCenters.find((c) => c.id === realloc.targetCostCenterId);
-        if (targetCcRec) {
-          targetCcRec.paguAmount = (targetCcRec.paguAmount ?? 0) + realloc.totalAmount;
-          targetCcRec.updatedAt = now;
-        }
-
+        // 2) Tambah alokasi di mata anggaran tujuan (Zero-Sum: paguAmount tetap 0 agar rollup mengikuti total alokasi)
         if (allocatedTransferAmount > 0) {
-          const isBudgetRealloc = realloc.reallocationType === "BUDGET";
+          targetCcRec.paguAmount = 0;
+          targetCcRec.updatedAt = now;
+
           const targetNorm = realloc.targetBudgetName.trim().toLowerCase();
           let targetAlloc = realloc.targetAllocationId
             ? data.budgetAllocations.find((a) => a.id === realloc.targetAllocationId)
@@ -741,6 +839,7 @@ export async function POST(
                   (a) =>
                     a.costCenterId === realloc.targetCostCenterId &&
                     a.fiscalYear === realloc.fiscalYear &&
+                    !isAdhocAllocation(a) &&
                     a.budgetType === realloc.targetBudgetType &&
                     a.budgetName.trim().toLowerCase() === targetNorm &&
                     (a.implementationQuarter ?? "Q1") === realloc.targetQuarter,
@@ -749,7 +848,7 @@ export async function POST(
                   (a) =>
                     a.costCenterId === realloc.targetCostCenterId &&
                     a.fiscalYear === realloc.fiscalYear &&
-                    a.budgetType === "ADHOC",
+                    isAdhocAllocation(a),
                 );
           if (!targetAlloc) {
             const createAsRegular = Boolean(realloc.targetAllocationId) || isBudgetRealloc;
@@ -757,7 +856,7 @@ export async function POST(
               id: crypto.randomUUID(),
               costCenterId: realloc.targetCostCenterId,
               fiscalYear: realloc.fiscalYear,
-              budgetName: createAsRegular ? realloc.targetBudgetName : "",
+              budgetName: createAsRegular ? realloc.targetBudgetName : "Ad-hoc",
               budgetType: createAsRegular ? realloc.targetBudgetType : "ADHOC",
               implementationQuarter: createAsRegular ? realloc.targetQuarter : null,
               annualAmount: allocatedTransferAmount,
@@ -788,13 +887,13 @@ export async function POST(
             createdAt: now,
           });
         } else {
-          const targetPaguAfter = targetCcRec
-            ? computeCostCenterAvailablePagu({
-                costCenter: targetCcRec,
-                allocations: data.budgetAllocations,
-                fiscalYear: realloc.fiscalYear,
-              })
-            : realloc.totalAmount;
+          targetCcRec.paguAmount = (targetCcRec.paguAmount ?? 0) + realloc.totalAmount;
+          targetCcRec.updatedAt = now;
+          const targetPaguAfter = computeCostCenterAvailablePagu({
+            costCenter: targetCcRec,
+            allocations: data.budgetAllocations,
+            fiscalYear: realloc.fiscalYear,
+          });
           data.budgetLedgerHistories.unshift({
             id: crypto.randomUUID(),
             budgetAllocationId: `pagu:${realloc.targetCostCenterId}`,
@@ -819,8 +918,8 @@ export async function POST(
         if (submitter) {
           queueEmailOutbox(data, {
             to: submitter.email,
-            subject: `[E-Procurement Calpadia] Realokasi Pagu ${realloc.reallocationCode} Disetujui`,
-            bodyText: `Realokasi pagu ${realloc.reallocationCode} sebesar ${formatIDR(realloc.totalAmount)} ke ${realloc.targetCostCenterCode} (${realloc.targetBudgetName}) telah disetujui oleh ${session.fullName}. Total Anggaran Perusahaan tetap.`,
+            subject: `[E-Procurement Calpadia] ${reallocLabel} ${realloc.reallocationCode} Disetujui`,
+            bodyText: `${reallocLabel} ${realloc.reallocationCode} sebesar ${formatIDR(realloc.totalAmount)} ke ${realloc.targetCostCenterCode} (${realloc.targetBudgetName}) telah disetujui oleh ${session.fullName}. Pagu masing-masing unit telah diperbarui dan Total Anggaran Perusahaan tetap.`,
             actionUrl: "/budgeting",
           });
         }
@@ -839,14 +938,14 @@ export async function POST(
             totalAmount: realloc.totalAmount,
             targetCostCenterCode: realloc.targetCostCenterCode,
           },
-          notes: `Menyetujui realokasi pagu ${realloc.reallocationCode} sebesar ${formatIDR(realloc.totalAmount)} ke ${realloc.targetCostCenterCode}.`,
+          notes: `Menyetujui ${reallocLabel.toLowerCase()} ${realloc.reallocationCode} sebesar ${formatIDR(realloc.totalAmount)} ke ${realloc.targetCostCenterCode}.`,
         });
 
         return {
           status: 200 as const,
           body: {
             ok: true,
-            message: `Realokasi Pagu ${realloc.reallocationCode} (${formatIDR(realloc.totalAmount)}) berhasil disetujui. Total Anggaran Perusahaan tetap.`,
+            message: `${reallocLabel} ${realloc.reallocationCode} (${formatIDR(realloc.totalAmount)}) berhasil disetujui. Pagu unit diperbarui & Total Anggaran Perusahaan tetap.`,
           },
         };
       }
@@ -860,8 +959,8 @@ export async function POST(
       if (submitter) {
         queueEmailOutbox(data, {
           to: submitter.email,
-          subject: `[E-Procurement Calpadia] Realokasi Pagu ${realloc.reallocationCode} Ditolak`,
-          bodyText: `Pengajuan realokasi pagu ${realloc.reallocationCode} ditolak oleh ${session.fullName}. Alasan: ${notes}`,
+          subject: `[E-Procurement Calpadia] ${reallocLabel} ${realloc.reallocationCode} Ditolak`,
+          bodyText: `Pengajuan ${reallocLabel.toLowerCase()} ${realloc.reallocationCode} ditolak oleh ${session.fullName}. Alasan: ${notes}`,
           actionUrl: "/budgeting",
         });
       }
@@ -876,10 +975,10 @@ export async function POST(
         entityType: "BUDGET_REALLOCATION",
         entityId: realloc.id,
         newValues: { status: "REJECTED", notes },
-        notes: `Menolak realokasi pagu ${realloc.reallocationCode}: ${notes}`,
+        notes: `Menolak ${reallocLabel.toLowerCase()} ${realloc.reallocationCode}: ${notes}`,
       });
 
-      return { status: 200 as const, body: { ok: true, message: `Realokasi Pagu ${realloc.reallocationCode} ditolak.` } };
+      return { status: 200 as const, body: { ok: true, message: `${reallocLabel} ${realloc.reallocationCode} ditolak.` } };
     }
 
     // Helper pelepasan Budget Hold (Reguler + semua kantong Ad-hoc) jika PR ditolak permanen

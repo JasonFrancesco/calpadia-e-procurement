@@ -274,6 +274,7 @@ export interface CostCenterChangeRequestRecord {
 }
 
 export interface BudgetImportItemRecord {
+  targetAllocationId?: string | null;
   costCenterId: string;
   costCenterCode: string;
   costCenterName: string;
@@ -1081,13 +1082,9 @@ async function normalizeLoadedStore(
         subSubUnitId: legacy.subSubUnitId ?? null,
         approvalStatus: legacy.approvalStatus ?? "ACTIVE",
         isActive: cc.isActive,
-        paguAmount:
-          typeof legacy.paguAmount === "number"
-            ? legacy.paguAmount
-            : (parsed.budgetAllocations ?? [])
-                .filter((a) => a.costCenterId === cc.id)
-                .reduce((sum, a) => sum + (Number(a.allocatedAmount) || 0), 0),
-        adhocAmount: typeof legacy.adhocAmount === "number" ? legacy.adhocAmount : 0,
+        // Fitur Set Pagu sudah dihapus: pagu CC selalu dihitung dinamis dari total Mata Anggaran aktif per tahun fiskal
+        paguAmount: 0,
+        adhocAmount: 0,
         batchId: legacy.batchId ?? null,
         createdAt: cc.createdAt,
         updatedAt: cc.updatedAt,
@@ -1100,22 +1097,23 @@ async function normalizeLoadedStore(
       ...b,
       items: (b.items ?? []).map((it) => {
         const legacy = it as Partial<BudgetImportItemRecord>;
+        const rawName = (legacy.budgetName ?? legacy.itemName ?? "").trim();
+        const isAdhocItem =
+          it.budgetType === "ADHOC" || /\bad[\s-]?hoc\b/i.test(rawName);
         return {
           ...it,
-          budgetName: legacy.budgetName ?? legacy.itemName ?? `Anggaran ${it.budgetType}`,
-          implementationQuarter: legacy.implementationQuarter ?? "Q1",
+          budgetType: isAdhocItem ? ("ADHOC" as const) : it.budgetType,
+          budgetName: isAdhocItem
+            ? "Ad-hoc"
+            : rawName || `Anggaran ${it.budgetType}`,
+          implementationQuarter: isAdhocItem
+            ? null
+            : (legacy.implementationQuarter ?? "Q1"),
         };
       }),
     })),
     budgetReallocations: parsed.budgetReallocations ?? [],
-    budgetAllocations: (parsed.budgetAllocations ?? []).map((a) => {
-      const legacy = a as Partial<BudgetAllocationRecord>;
-      return {
-        ...a,
-        budgetName: legacy.budgetName ?? `Anggaran ${a.budgetType}`,
-        implementationQuarter: legacy.implementationQuarter ?? "Q1",
-      };
-    }),
+    budgetAllocations: [],
     budgetPlans: parsed.budgetPlans ?? [],
     budgetLedgerHistories: parsed.budgetLedgerHistories ?? [],
     catalogItems: parsed.catalogItems ?? [],
@@ -1126,7 +1124,91 @@ async function normalizeLoadedStore(
     emailOutbox: parsed.emailOutbox ?? [],
     auditLogs: parsed.auditLogs ?? [],
   };
-  return { normalized, changed: addedRoleAccounts };
+
+  // Normalisasi & gabungkan seluruh Ad-hoc lama (CapEx/OpEx bernama "Ad-hoc") menjadi 1 baris ADHOC per Cost Center per Tahun
+  let migratedAllocationsOrPagu = (parsed.costCenters ?? []).some(
+    (c) => typeof (c as Partial<CostCenterRecord>).paguAmount === "number" && (c as Partial<CostCenterRecord>).paguAmount !== 0,
+  );
+  const mergedAdhocIdMap = new Map<string, string>();
+  const adhocByCcYear = new Map<string, BudgetAllocationRecord>();
+  const normalizedAllocs: BudgetAllocationRecord[] = [];
+
+  for (const a of parsed.budgetAllocations ?? []) {
+    const legacy = a as Partial<BudgetAllocationRecord>;
+    const rawName = (legacy.budgetName ?? "").trim();
+    const isAdhocItem = a.budgetType === "ADHOC" || /\bad[\s-]?hoc\b/i.test(rawName);
+
+    if (isAdhocItem) {
+      const key = `${a.costCenterId}::${a.fiscalYear}`;
+      const existing = adhocByCcYear.get(key);
+      if (
+        a.budgetType !== "ADHOC" ||
+        rawName !== "Ad-hoc" ||
+        legacy.implementationQuarter !== null
+      ) {
+        migratedAllocationsOrPagu = true;
+      }
+      if (existing) {
+        migratedAllocationsOrPagu = true;
+        existing.annualAmount += Number(a.annualAmount) || 0;
+        existing.allocatedAmount += Number(a.allocatedAmount) || 0;
+        existing.realizedAmount += Number(a.realizedAmount) || 0;
+        existing.heldAmount += Number(a.heldAmount) || 0;
+        mergedAdhocIdMap.set(a.id, existing.id);
+      } else {
+        const cleanAdhoc: BudgetAllocationRecord = {
+          ...a,
+          budgetType: "ADHOC",
+          budgetName: "Ad-hoc",
+          implementationQuarter: null,
+        };
+        adhocByCcYear.set(key, cleanAdhoc);
+        normalizedAllocs.push(cleanAdhoc);
+      }
+    } else {
+      normalizedAllocs.push({
+        ...a,
+        budgetName: rawName || `Anggaran ${a.budgetType}`,
+        implementationQuarter: legacy.implementationQuarter ?? "Q1",
+      });
+    }
+  }
+  normalized.budgetAllocations = normalizedAllocs;
+
+  // Repoint referensi plan & realokasi jika ada Ad-hoc yang digabung
+  if (mergedAdhocIdMap.size > 0) {
+    for (const p of normalized.budgetPlans) {
+      if (mergedAdhocIdMap.has(p.budgetAllocationId)) {
+        p.budgetAllocationId = mergedAdhocIdMap.get(p.budgetAllocationId)!;
+      }
+      if (p.adhocAllocationId && mergedAdhocIdMap.has(p.adhocAllocationId)) {
+        p.adhocAllocationId = mergedAdhocIdMap.get(p.adhocAllocationId)!;
+      }
+      if (p.adhocHoldBreakdown && p.adhocHoldBreakdown.length > 0) {
+        const combined = new Map<string, number>();
+        for (const item of p.adhocHoldBreakdown) {
+          const targetId = mergedAdhocIdMap.get(item.allocationId) ?? item.allocationId;
+          combined.set(targetId, (combined.get(targetId) ?? 0) + item.amount);
+        }
+        p.adhocHoldBreakdown = Array.from(combined.entries()).map(([allocationId, amount]) => ({
+          allocationId,
+          amount,
+        }));
+      }
+    }
+    for (const r of normalized.budgetReallocations) {
+      if (r.targetAllocationId && mergedAdhocIdMap.has(r.targetAllocationId)) {
+        r.targetAllocationId = mergedAdhocIdMap.get(r.targetAllocationId)!;
+      }
+      for (const s of r.sources) {
+        if (mergedAdhocIdMap.has(s.sourceAllocationId)) {
+          s.sourceAllocationId = mergedAdhocIdMap.get(s.sourceAllocationId)!;
+        }
+      }
+    }
+  }
+
+  return { normalized, changed: addedRoleAccounts || migratedAllocationsOrPagu };
 }
 
 async function readStoreFromPostgres(): Promise<EprocStoreData> {

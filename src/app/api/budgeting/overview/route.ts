@@ -3,6 +3,7 @@ import {
   generateNextCostCenterCode,
   hasPendingAncestorEdit,
   hasPendingDeactivationForCostCenter,
+  hasPendingDescendantEdit,
   hasPendingEditBatch,
   isCostCenterUsableForBudget,
 } from "@/lib/domain/budgeting-rules";
@@ -34,6 +35,14 @@ export async function GET() {
   const pendingAncestorEditIds = visibleCostCenters
     .filter((cc) =>
       hasPendingAncestorEdit(
+        { costCenters: visibleCostCenters, costCenterBatches: data.costCenterBatches },
+        cc.id,
+      ),
+    )
+    .map((cc) => cc.id);
+  const pendingDescendantEditIds = visibleCostCenters
+    .filter((cc) =>
+      hasPendingDescendantEdit(
         { costCenters: visibleCostCenters, costCenterBatches: data.costCenterBatches },
         cc.id,
       ),
@@ -77,6 +86,7 @@ export async function GET() {
       nextCostCenterCode,
       pendingEditIds,
       pendingAncestorEditIds,
+      pendingDescendantEditIds,
       pendingDeactivationIds,
       usableCostCenterIds,
     },

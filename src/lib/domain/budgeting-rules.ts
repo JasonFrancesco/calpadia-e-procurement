@@ -253,6 +253,25 @@ export function hasPendingAncestorEdit(
   );
 }
 
+export function hasPendingDescendantEdit(
+  params: {
+    costCenters: CostCenterRecord[];
+    costCenterBatches: CostCenterBatchRecord[];
+  },
+  ccId: string,
+): boolean {
+  const descendants = getDescendantCostCenters(params.costCenters, ccId);
+  if (descendants.length === 0) return false;
+  const descendantIds = new Set(descendants.map((d) => d.id));
+  return params.costCenterBatches.some(
+    (b) =>
+      b.status === "PENDING_APPROVAL" &&
+      b.batchType === "EDIT_BATCH" &&
+      b.editProposal !== null &&
+      descendantIds.has(b.editProposal.targetCostCenterId),
+  );
+}
+
 export function canEditCostCenter(
   params: {
     costCenters?: CostCenterRecord[];
@@ -264,10 +283,14 @@ export function canEditCostCenter(
   if (hasPendingEditBatch(params.costCenterBatches, cc.id)) return false;
   if (
     params.costCenters &&
-    hasPendingAncestorEdit(
+    (hasPendingAncestorEdit(
       { costCenters: params.costCenters, costCenterBatches: params.costCenterBatches },
       cc.id,
-    )
+    ) ||
+      hasPendingDescendantEdit(
+        { costCenters: params.costCenters, costCenterBatches: params.costCenterBatches },
+        cc.id,
+      ))
   ) {
     return false;
   }

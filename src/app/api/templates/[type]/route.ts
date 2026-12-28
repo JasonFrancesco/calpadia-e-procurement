@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isCostCenterUsableForBudget } from "@/lib/domain/budgeting-rules";
 import {
   generateBudgetTemplateBuffer,
   generateCostCenterTemplateBuffer,
@@ -38,7 +39,12 @@ export async function GET(
   if (type === "budget") {
     const store = await readStore();
     const activeRows = store.costCenters
-      .filter((c) => c.approvalStatus === "ACTIVE" && c.isActive)
+      .filter((c) =>
+        isCostCenterUsableForBudget(
+          { costCenters: store.costCenters, costCenterBatches: store.costCenterBatches },
+          c,
+        ),
+      )
       .sort((a, b) => a.code.localeCompare(b.code));
     const activeCostCenters = activeRows.map((c) => ({ code: c.code, name: c.name }));
     const totalCompanyPagu = activeRows.reduce(

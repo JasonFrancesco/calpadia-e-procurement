@@ -5,6 +5,7 @@ import {
   computeCostCenterAdhocRemaining,
   computeRemainingBudget,
   isAdhocAllocation,
+  isAdhocBudgetName,
   isCostCenterUsableForBudget,
   isEligibleReallocationSource,
 } from "@/lib/domain/budgeting-rules";
@@ -54,7 +55,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ok: false,
-        error: parsed.error.issues[0]?.message ?? "Isian pengajuan realokasi pagu belum valid.",
+        error: parsed.error.issues[0]?.message ?? "Isian pengajuan realokasi anggaran belum valid.",
       },
       { status: 400 },
     );
@@ -112,6 +113,25 @@ export async function POST(request: Request) {
       }
     }
 
+    // Hitung reservasi dana dari pengajuan realokasi lain yang masih PENDING_APPROVAL pada tahun fiskal yang sama
+    const pendingOutByAllocId = new Map<string, number>();
+    const pendingOutByAdhocCcId = new Map<string, number>();
+    for (const r of data.budgetReallocations ?? []) {
+      if (r.status !== "PENDING_APPROVAL" || r.fiscalYear !== input.fiscalYear) continue;
+      for (const s of r.sources) {
+        pendingOutByAllocId.set(
+          s.sourceAllocationId,
+          (pendingOutByAllocId.get(s.sourceAllocationId) ?? 0) + s.amount,
+        );
+        if (s.sourceBudgetType === "ADHOC") {
+          pendingOutByAdhocCcId.set(
+            s.sourceCostCenterId,
+            (pendingOutByAdhocCcId.get(s.sourceCostCenterId) ?? 0) + s.amount,
+          );
+        }
+      }
+    }
+
     const resolvedSources: BudgetReallocationSourceItem[] = [];
 
     for (let i = 0; i < mergedSources.length; i++) {
@@ -146,16 +166,21 @@ export async function POST(request: Request) {
               isAdhocAllocation(a),
           )
           .sort((a, b) => computeRemainingBudget(b) - computeRemainingBudget(a));
-        const totalAdhocRemaining = adhocAllocs.reduce(
+        const rawAdhocRemaining = adhocAllocs.reduce(
           (sum, a) => sum + Math.max(0, computeRemainingBudget(a)),
           0,
         );
+        const pendingAdhocOut = pendingOutByAdhocCcId.get(srcCc.id) ?? 0;
+        const totalAdhocRemaining = Math.max(0, rawAdhocRemaining - pendingAdhocOut);
         if (totalAdhocRemaining <= 0 || adhocAllocs.length === 0) {
           return {
             status: 400 as const,
             body: {
               ok: false,
-              error: `Sumber #${i + 1} (${srcCc.code} — ${srcCc.name}): Tidak memiliki Sisa Ad-hoc pada tahun ${input.fiscalYear}.`,
+              error:
+                pendingAdhocOut > 0
+                  ? `Sumber #${i + 1} (${srcCc.code} — ${srcCc.name}): Seluruh Sisa Ad-hoc (${formatIDR(pendingAdhocOut)}) sedang diajukan pada realokasi lain yang menunggu approval.`
+                  : `Sumber #${i + 1} (${srcCc.code} — ${srcCc.name}): Tidak memiliki Sisa Ad-hoc pada tahun ${input.fiscalYear}.`,
             },
           };
         }
@@ -164,7 +189,7 @@ export async function POST(request: Request) {
             status: 400 as const,
             body: {
               ok: false,
-              error: `Sumber #${i + 1} (${srcCc.code} — ${srcCc.name}): Nominal pemotongan (${formatIDR(s.amount)}) melebihi Sisa Ad-hoc tersedia (${formatIDR(totalAdhocRemaining)}).`,
+              error: `Sumber #${i + 1} (${srcCc.code} — ${srcCc.name}): Nominal pemotongan (${formatIDR(s.amount)}) melebihi Sisa Ad-hoc tersedia (${formatIDR(totalAdhocRemaining)}${pendingAdhocOut > 0 ? `, sudah terpakai ${formatIDR(pendingAdhocOut)} di pengajuan realokasi pending` : ""}).`,
             },
           };
         }
@@ -230,13 +255,18 @@ export async function POST(request: Request) {
         };
       }
 
-      const remaining = computeRemainingBudget(alloc);
+      const rawRemaining = computeRemainingBudget(alloc);
+      const pendingReserved = pendingOutByAllocId.get(alloc.id) ?? 0;
+      const remaining = Math.max(0, rawRemaining - pendingReserved);
       if (remaining <= 0) {
         return {
           status: 400 as const,
           body: {
             ok: false,
-            error: `Sumber #${i + 1} (${alloc.budgetName}): Tidak memiliki Sisa Tersedia pada tahun ${input.fiscalYear}.`,
+            error:
+              pendingReserved > 0
+                ? `Sumber #${i + 1} (${alloc.budgetName}): Seluruh sisa dana (${formatIDR(pendingReserved)}) sedang diajukan pada pengajuan realokasi lain yang menunggu approval Finance Head.`
+                : `Sumber #${i + 1} (${alloc.budgetName}): Tidak memiliki Sisa Tersedia pada tahun ${input.fiscalYear}.`,
           },
         };
       }
@@ -245,7 +275,7 @@ export async function POST(request: Request) {
           status: 400 as const,
           body: {
             ok: false,
-            error: `Sumber #${i + 1} (${alloc.budgetName}): Nominal pemotongan (${formatIDR(s.amount)}) melebihi Sisa Tersedia (${formatIDR(remaining)}). Dana yang sedang di-hold atau terealisasi tidak dapat dipindahkan.`,
+            error: `Sumber #${i + 1} (${alloc.budgetName}): Nominal pemotongan (${formatIDR(s.amount)}) melebihi Sisa Tersedia (${formatIDR(remaining)}${pendingReserved > 0 ? `, karena ${formatIDR(pendingReserved)} sedang direservasi pengajuan realokasi pending` : ""}). Dana yang sedang di-hold, direalokasi pending, atau terealisasi tidak dapat dipindahkan.`,
           },
         };
       }
@@ -315,7 +345,8 @@ export async function POST(request: Request) {
       resolvedTargetBudgetName = tAlloc.budgetName;
       resolvedTargetQuarter = tAlloc.implementationQuarter ?? "Q1";
     } else if (isBudgetMode) {
-      if (input.targetBudgetName.trim().length < 2) {
+      const trimmedNewName = input.targetBudgetName.trim();
+      if (trimmedNewName.length < 2) {
         return {
           status: 400 as const,
           body: {
@@ -324,13 +355,69 @@ export async function POST(request: Request) {
           },
         };
       }
+      if (isAdhocBudgetName(trimmedNewName)) {
+        return {
+          status: 400 as const,
+          body: {
+            ok: false,
+            error:
+              'Nama Anggaran baru CapEx/OpEx tidak boleh menggunakan kata "Ad-hoc".',
+          },
+        };
+      }
+      const existingSameTarget = data.budgetAllocations.find(
+        (a) =>
+          a.costCenterId === targetCc.id &&
+          a.fiscalYear === input.fiscalYear &&
+          !isAdhocAllocation(a) &&
+          a.budgetType === input.targetBudgetType &&
+          (a.implementationQuarter ?? "Q1") === input.targetQuarter &&
+          a.budgetName.trim().toLowerCase() === trimmedNewName.toLowerCase(),
+      );
+      if (existingSameTarget) {
+        return {
+          status: 409 as const,
+          body: {
+            ok: false,
+            error: `Mata anggaran "${trimmedNewName}" (${input.targetBudgetType} · ${input.targetQuarter}) sudah ada pada Cost Center ${targetCc.code}. Gunakan fitur Realokasi Anggaran untuk menambah dananya.`,
+          },
+        };
+      }
+      const pendingSameTarget = (data.budgetReallocations ?? []).find(
+        (r) =>
+          r.status === "PENDING_APPROVAL" &&
+          r.reallocationType === "BUDGET" &&
+          !r.targetAllocationId &&
+          r.targetCostCenterId === targetCc.id &&
+          r.fiscalYear === input.fiscalYear &&
+          r.targetBudgetType === input.targetBudgetType &&
+          r.targetQuarter === input.targetQuarter &&
+          r.targetBudgetName.trim().toLowerCase() === trimmedNewName.toLowerCase(),
+      );
+      if (pendingSameTarget) {
+        return {
+          status: 409 as const,
+          body: {
+            ok: false,
+            error: `Pengajuan mata anggaran baru "${trimmedNewName}" (${input.targetBudgetType} · ${input.targetQuarter}) sudah menunggu approval (${pendingSameTarget.reallocationCode}).`,
+          },
+        };
+      }
     }
 
     const totalAmount = resolvedSources.reduce((sum, s) => sum + s.amount, 0);
     const codePrefix = isBudgetMode ? "REAL-ANG" : "REAL";
-    const reallocationCode = `${codePrefix}-${input.fiscalYear}-${String(
-      (data.budgetReallocations?.length ?? 0) + 1,
-    ).padStart(4, "0")}`;
+    const seqPattern = new RegExp(`^${codePrefix}-${input.fiscalYear}-(\\d+)$`);
+    let maxSeq = 0;
+    for (const r of data.budgetReallocations ?? []) {
+      const m = seqPattern.exec(r.reallocationCode);
+      if (m) {
+        const n = Number(m[1]);
+        if (Number.isFinite(n) && n > maxSeq) maxSeq = n;
+      }
+    }
+    const reallocationCode = `${codePrefix}-${input.fiscalYear}-${String(maxSeq + 1).padStart(4, "0")}`;
+    const reallocLabel = isBudgetMode ? "Realokasi Anggaran" : "Realokasi Pagu";
 
     const record: BudgetReallocationRecord = {
       id: crypto.randomUUID(),
@@ -366,8 +453,8 @@ export async function POST(request: Request) {
     for (const fh of financeHeads) {
       queueEmailOutbox(data, {
         to: fh.email,
-        subject: `[E-Procurement Calpadia] Menunggu Approval Realokasi Pagu ${reallocationCode}`,
-        bodyText: `${session.fullName} mengajukan realokasi pagu ${reallocationCode} sebesar ${formatIDR(totalAmount)} dari ${resolvedSources.length} sumber ke ${targetCc.code} (${resolvedTargetBudgetName} · ${input.targetBudgetType} ${input.targetQuarter}). Total Anggaran Perusahaan tetap. Silakan review di List Approval.`,
+        subject: `[E-Procurement Calpadia] Menunggu Approval ${reallocLabel} ${reallocationCode}`,
+        bodyText: `${session.fullName} mengajukan ${reallocLabel.toLowerCase()} ${reallocationCode} sebesar ${formatIDR(totalAmount)} dari ${resolvedSources.length} sumber ke ${targetCc.code} (${resolvedTargetBudgetName} · ${resolvedTargetBudgetType} ${resolvedTargetQuarter}). Total Anggaran Perusahaan tetap. Silakan review di List Approval.`,
         actionUrl: "/approvals",
         meta: { entityType: "BUDGET_REALLOCATION", reallocationId: record.id },
       });
@@ -389,7 +476,7 @@ export async function POST(request: Request) {
         targetCostCenterCode: targetCc.code,
         targetBudgetName: resolvedTargetBudgetName,
       },
-      notes: `Mengajukan realokasi pagu ${reallocationCode} sebesar ${formatIDR(totalAmount)} ke ${targetCc.code} (${resolvedTargetBudgetName}) — Total Perusahaan tetap.`,
+      notes: `Mengajukan ${reallocLabel.toLowerCase()} ${reallocationCode} sebesar ${formatIDR(totalAmount)} ke ${targetCc.code} (${resolvedTargetBudgetName}) — Total Perusahaan tetap.`,
     });
 
     return {
@@ -397,7 +484,7 @@ export async function POST(request: Request) {
       body: {
         ok: true,
         data: record,
-        message: `Pengajuan Realokasi Pagu ${reallocationCode} (${formatIDR(totalAmount)} · Total Perusahaan tetap) berhasil dikirim ke List Approval Finance Head.`,
+        message: `Pengajuan ${reallocLabel} ${reallocationCode} (${formatIDR(totalAmount)} · Total Perusahaan tetap) berhasil dikirim ke List Approval Finance Head.`,
       },
     };
   });

@@ -190,6 +190,7 @@ export async function GET() {
             budgetName: realloc.targetBudgetName,
             quarter: realloc.targetQuarter,
             totalAmount: realloc.totalAmount,
+            isNewBudget: !realloc.targetAllocationId,
           },
           changeNotes: realloc.notes,
         },

@@ -1,8 +1,12 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import { parseSpreadsheetRows } from "@/lib/excel";
+import { parseNominalRupiah, parseSpreadsheetRows } from "@/lib/excel";
 import { formatIDR } from "@/lib/format";
-import { validateBudgetItemsAgainstPagu } from "@/lib/domain/budgeting-rules";
+import {
+  isAdhocAllocation,
+  isAdhocBudgetName,
+  isCostCenterUsableForBudget,
+} from "@/lib/domain/budgeting-rules";
 import { getCurrentSession, hasAnyRole } from "@/lib/session";
 import {
   appendAuditLog,
@@ -95,7 +99,9 @@ export async function POST(request: Request) {
 
   const rowErrors: ImportRowError[] = [];
   const seenKeys = new Set<string>();
+  const seenTargetAllocIds = new Set<string>();
   const items: BudgetImportItemRecord[] = [];
+  let skippedInactiveCount = 0;
   const isLegacySeparateAdhocCol =
     parsedSheet.headers.includes("nominal") &&
     (parsedSheet.headers.includes("ad_hoc") || parsedSheet.headers.includes("adhoc"));
@@ -117,41 +123,110 @@ export async function POST(request: Request) {
     const quarterRaw = (row.values.kuartal ?? row.values.kuartal_implementasi ?? "")
       .trim()
       .toUpperCase();
-    const nominalRaw = (
+    const rawNominalCell = (
       row.values.mata_anggaran ??
       row.values.nominal ??
       row.values.total_alokasi ??
       ""
-    )
-      .trim()
-      .replace(/^rp\s*/i, "")
-      .replace(/[.,\s]/g, "")
-      .trim();
+    ).trim();
     const legacyAdhocRaw = isLegacySeparateAdhocCol
-      ? (row.values.ad_hoc ?? row.values.adhoc ?? row.values.anggaran_adhoc ?? "")
-          .replace(/[.,\s]/g, "")
-          .trim()
+      ? (row.values.ad_hoc ?? row.values.adhoc ?? row.values.anggaran_adhoc ?? "").trim()
       : "";
+    const targetAllocIdRaw = (row.values.id_anggaran ?? "").trim();
 
     // Lewati baris kosong / baris pre-generated yang belum diisi anggarannya oleh Tim Finance
-    if (!tipeNormalized && !itemName && !quarterRaw && !nominalRaw && !legacyAdhocRaw) {
+    if (!tipeNormalized && !itemName && !quarterRaw && !rawNominalCell && !legacyAdhocRaw) {
       continue;
     }
 
-    const cc = snapshot.costCenters.find(
-      (c) => c.code.toUpperCase() === ccCode && c.approvalStatus === "ACTIVE" && c.isActive,
+    const rowErrorStart = rowErrors.length;
+    const isValidType =
+      tipeNormalized === "CAPEX" || tipeNormalized === "OPEX" || tipeNormalized === "ADHOC";
+    const isAdhocRow = tipeNormalized === "ADHOC";
+
+    // Parse nominal secara aman (mencegah "100.000.000,00" terkali 100x)
+    const parsedNominal = rawNominalCell === "" ? 0 : parseNominalRupiah(rawNominalCell);
+    const nominalNum = Number.isFinite(parsedNominal) ? parsedNominal : Number.NaN;
+    const nominalValid = isAdhocRow
+      ? rawNominalCell === "" || (Number.isFinite(nominalNum) && nominalNum >= 0)
+      : rawNominalCell.length > 0 && Number.isFinite(nominalNum) && nominalNum > 0;
+
+    // Cari CC termasuk yang nonaktif (non-rejected) untuk membedakan CC Nonaktif vs belum terdaftar
+    const ccAny = snapshot.costCenters.find(
+      (c) => c.code.toUpperCase() === ccCode && c.approvalStatus !== "REJECTED",
     );
+
+    // Jika file merupakan re-upload dari Export Data Anggaran yang memuat baris CC Nonaktif
+    // dan baris tersebut tidak diubah sama sekali, lewati dengan aman agar upload tidak gagal.
+    if (ccAny && ccAny.approvalStatus === "ACTIVE" && !ccAny.isActive) {
+      const existingInactiveAlloc =
+        (targetAllocIdRaw
+          ? snapshot.budgetAllocations.find(
+              (a) =>
+                a.id === targetAllocIdRaw &&
+                a.costCenterId === ccAny.id &&
+                a.fiscalYear === fiscalYear,
+            )
+          : null) ??
+        snapshot.budgetAllocations.find((a) => {
+          if (a.costCenterId !== ccAny.id || a.fiscalYear !== fiscalYear) return false;
+          if (isAdhocRow) return isAdhocAllocation(a);
+          return (
+            !isAdhocAllocation(a) &&
+            a.budgetType === tipeNormalized &&
+            a.budgetName.trim().toLowerCase() === itemName.toLowerCase() &&
+            (a.implementationQuarter ?? "Q1") === quarterRaw
+          );
+        });
+
+      const isUnchangedInactive =
+        existingInactiveAlloc &&
+        isValidType &&
+        nominalValid &&
+        existingInactiveAlloc.allocatedAmount === nominalNum &&
+        (isAdhocRow
+          ? isAdhocAllocation(existingInactiveAlloc)
+          : !isAdhocAllocation(existingInactiveAlloc) &&
+            existingInactiveAlloc.budgetType === tipeNormalized &&
+            existingInactiveAlloc.budgetName.trim().toLowerCase() === itemName.toLowerCase() &&
+            (existingInactiveAlloc.implementationQuarter ?? "Q1") === quarterRaw);
+
+      if (isUnchangedInactive) {
+        skippedInactiveCount += 1;
+        continue;
+      }
+
+      rowErrors.push({
+        rowNo: row.rowNo,
+        column: "Kode Unit",
+        value: ccCode,
+        message: `Cost Center ${ccCode} berstatus Nonaktif: mata anggaran pada unit nonaktif tidak dapat ditambah atau diubah.`,
+      });
+      continue;
+    }
+
+    const cc =
+      ccAny &&
+      isCostCenterUsableForBudget(
+        { costCenters: snapshot.costCenters, costCenterBatches: snapshot.costCenterBatches },
+        ccAny,
+      )
+        ? ccAny
+        : null;
+
     if (!cc) {
       rowErrors.push({
         rowNo: row.rowNo,
         column: "Kode Unit",
         value: ccCode,
-        message: "Kode Unit tidak terdaftar, masih Menunggu Approval, atau berstatus Nonaktif.",
+        message: ccAny
+          ? ccAny.approvalStatus !== "ACTIVE"
+            ? `Kode Unit ${ccCode} masih Menunggu Approval Finance Head.`
+            : `Kode Unit ${ccCode} sedang diusulkan Nonaktif pada batch edit Cost Center.`
+          : "Kode Unit tidak terdaftar, masih Menunggu Approval, atau berstatus Nonaktif.",
       });
     }
 
-    const isValidType =
-      tipeNormalized === "CAPEX" || tipeNormalized === "OPEX" || tipeNormalized === "ADHOC";
     if (!isValidType) {
       rowErrors.push({
         rowNo: row.rowNo,
@@ -161,15 +236,39 @@ export async function POST(request: Request) {
       });
     }
 
-    const isAdhocRow = tipeNormalized === "ADHOC";
-
-    if (!isAdhocRow && !itemName) {
-      rowErrors.push({
-        rowNo: row.rowNo,
-        column: "Nama Anggaran",
-        value: itemName,
-        message: "Nama Anggaran wajib diisi untuk tipe CapEx/OpEx (contoh: Mobil, Server, Lisensi).",
-      });
+    // Validasi Nama Anggaran:
+    // - CapEx / OpEx wajib diisi (>= 2 karakter) dan tidak boleh mengandung kata "Ad-hoc"
+    // - Adhoc: nama standarnya "Ad-hoc" (menerima "Ad-hoc", "Adhoc", "-", atau kosong)
+    const normalizedAdhocNameValid =
+      itemName === "" || itemName === "-" || /^ad[\s-]*hoc$/i.test(itemName);
+    if (isAdhocRow) {
+      if (!normalizedAdhocNameValid) {
+        rowErrors.push({
+          rowNo: row.rowNo,
+          column: "Nama Anggaran",
+          value: itemName,
+          message:
+            'Untuk Tipe Anggaran Adhoc, Nama Anggaran cukup diisi "Ad-hoc" (atau dikosongkan).',
+        });
+      }
+    } else if (isValidType) {
+      if (!itemName || itemName.length < 2) {
+        rowErrors.push({
+          rowNo: row.rowNo,
+          column: "Nama Anggaran",
+          value: itemName,
+          message:
+            "Nama Anggaran wajib diisi (min. 2 karakter) untuk tipe CapEx/OpEx (contoh: Mobil, Server, Lisensi).",
+        });
+      } else if (isAdhocBudgetName(itemName)) {
+        rowErrors.push({
+          rowNo: row.rowNo,
+          column: "Nama Anggaran",
+          value: itemName,
+          message:
+            'Nama Anggaran CapEx/OpEx tidak boleh menggunakan kata "Ad-hoc". Pilih Tipe Anggaran = Adhoc untuk dana Ad-hoc.',
+        });
+      }
     }
 
     // Adhoc tidak memiliki kuartal (selalu null); CapEx/OpEx wajib Q1-Q4
@@ -192,7 +291,9 @@ export async function POST(request: Request) {
         rowErrors.push({
           rowNo: row.rowNo,
           column: isAdhocRow ? "Tipe Anggaran" : "Nama Anggaran",
-          value: isAdhocRow ? `${ccCode} / Adhoc` : `${ccCode} / ${itemName} (${tipeNormalized} ${quarterRaw})`,
+          value: isAdhocRow
+            ? `${ccCode} / Ad-hoc`
+            : `${ccCode} / ${itemName} (${tipeNormalized} ${quarterRaw})`,
           message: isAdhocRow
             ? `Baris duplikat: ${ccCode} sudah memiliki baris Adhoc di file ini (cukup 1 baris Adhoc per Cost Center).`
             : "Baris duplikat untuk kombinasi Kode Unit, Nama Anggaran, Tipe Anggaran, dan Kuartal yang sama.",
@@ -201,54 +302,119 @@ export async function POST(request: Request) {
       seenKeys.add(dupKey);
     }
 
-    // Untuk Adhoc: Mata Anggaran bersifat opsional (boleh kosong / 0 atau > 0). Untuk CapEx/OpEx: wajib > 0.
-    const isDigitsOnly = /^\d+$/.test(nominalRaw);
-    const nominalNum = nominalRaw === "" ? 0 : Number(nominalRaw);
-    const nominalValid = isAdhocRow
-      ? nominalRaw === "" || (isDigitsOnly && Number.isFinite(nominalNum) && nominalNum >= 0)
-      : nominalRaw.length > 0 && isDigitsOnly && Number.isFinite(nominalNum) && nominalNum > 0;
     if (!nominalValid) {
       rowErrors.push({
         rowNo: row.rowNo,
         column: "Mata Anggaran",
-        value: row.values.mata_anggaran ?? row.values.nominal ?? row.values.total_alokasi ?? "",
+        value: rawNominalCell,
         message: isAdhocRow
           ? "Mata Anggaran untuk tipe Adhoc wajib berupa angka numerik >= 0 (atau kosongkan jika 0)."
           : "Mata Anggaran wajib berupa angka numerik lebih dari 0.",
       });
     }
 
+    const parsedLegacyAdhoc = legacyAdhocRaw === "" ? 0 : parseNominalRupiah(legacyAdhocRaw);
     const adhocValid =
-      !legacyAdhocRaw ||
-      (/^\d+$/.test(legacyAdhocRaw) && Number.isFinite(Number(legacyAdhocRaw)) && Number(legacyAdhocRaw) >= 0);
-    const adhocNum = legacyAdhocRaw && adhocValid ? Number(legacyAdhocRaw) : 0;
+      legacyAdhocRaw === "" || (Number.isFinite(parsedLegacyAdhoc) && parsedLegacyAdhoc >= 0);
+    const adhocNum = legacyAdhocRaw && adhocValid ? parsedLegacyAdhoc : 0;
     if (!adhocValid) {
       rowErrors.push({
         rowNo: row.rowNo,
         column: "Ad-hoc",
-        value: row.values.ad_hoc ?? row.values.adhoc ?? "",
+        value: legacyAdhocRaw,
         message: "Ad-hoc wajib berupa angka numerik >= 0 (atau kosongkan jika 0).",
       });
     }
 
-    if (
-      cc &&
-      isValidType &&
-      (isAdhocRow || itemName.length > 0) &&
-      quarterValid &&
-      nominalValid &&
-      adhocValid
-    ) {
+    // Cocokkan dengan mata anggaran eksisting via hidden ID Anggaran (Update Data Anggaran) atau key
+    let matchedExistingById: (typeof snapshot.budgetAllocations)[number] | null = null;
+    if (targetAllocIdRaw && cc) {
+      const candidate = snapshot.budgetAllocations.find(
+        (a) =>
+          a.id === targetAllocIdRaw &&
+          a.costCenterId === cc.id &&
+          a.fiscalYear === fiscalYear,
+      );
+      if (candidate) {
+        if (seenTargetAllocIds.has(candidate.id)) {
+          rowErrors.push({
+            rowNo: row.rowNo,
+            column: "Nama Anggaran",
+            value: itemName || ccCode,
+            message:
+              "ID Anggaran terduplikasi pada file ini. Untuk membuat mata anggaran baru, isi pada baris kosong baru (jangan menyalin baris yang sudah ada).",
+          });
+        } else {
+          seenTargetAllocIds.add(candidate.id);
+          matchedExistingById = candidate;
+        }
+      }
+    }
+
+    const existingAlloc =
+      matchedExistingById ??
+      (cc && isValidType
+        ? snapshot.budgetAllocations.find((a) => {
+            if (a.costCenterId !== cc.id || a.fiscalYear !== fiscalYear) return false;
+            if (isAdhocRow) return isAdhocAllocation(a);
+            return (
+              !isAdhocAllocation(a) &&
+              a.budgetType === tipeNormalized &&
+              a.budgetName.trim().toLowerCase() === itemName.toLowerCase() &&
+              (a.implementationQuarter ?? "Q1") === quarterRaw
+            );
+          }) ?? null
+        : null);
+
+    if (existingAlloc && isValidType) {
+      if (matchedExistingById && isAdhocAllocation(existingAlloc) !== isAdhocRow) {
+        rowErrors.push({
+          rowNo: row.rowNo,
+          column: "Tipe Anggaran",
+          value: row.values.tipe_anggaran ?? "",
+          message:
+            "Tidak dapat mengubah tipe mata anggaran eksisting antara Adhoc dan CapEx/OpEx.",
+        });
+      }
+
+      const minUsed = existingAlloc.realizedAmount + existingAlloc.heldAmount;
+      if (
+        matchedExistingById &&
+        !isAdhocRow &&
+        existingAlloc.budgetType !== tipeNormalized &&
+        minUsed > 0
+      ) {
+        rowErrors.push({
+          rowNo: row.rowNo,
+          column: "Tipe Anggaran",
+          value: row.values.tipe_anggaran ?? "",
+          message: `Tipe anggaran (${existingAlloc.budgetType}) tidak dapat diubah ke ${tipeNormalized} karena sudah memiliki Budget Hold atau realisasi PR (${formatIDR(minUsed)}).`,
+        });
+      }
+
+      // HARD BLOCK langsung saat Preview / Submit bila nominal baru < dana yang sudah di-hold / terpakai PR
+      if (nominalValid && nominalNum < minUsed) {
+        rowErrors.push({
+          rowNo: row.rowNo,
+          column: "Mata Anggaran",
+          value: rawNominalCell,
+          message: `HARD BLOCK: Nominal baru (${formatIDR(nominalNum)}) lebih kecil dari dana yang sedang di-hold / terpakai PR (${formatIDR(minUsed)}).`,
+        });
+      }
+    }
+
+    if (cc && rowErrors.length === rowErrorStart) {
       items.push({
         costCenterId: cc.id,
         costCenterCode: cc.code,
         costCenterName: cc.name,
-        budgetName: isAdhocRow ? "" : itemName,
+        targetAllocationId: matchedExistingById?.id ?? null,
+        budgetName: isAdhocRow ? "Ad-hoc" : itemName,
         budgetType: tipeNormalized as "CAPEX" | "OPEX" | "ADHOC",
         implementationQuarter: isAdhocRow
           ? null
           : (quarterRaw as "Q1" | "Q2" | "Q3" | "Q4"),
-        itemName: isAdhocRow ? "Adhoc" : itemName,
+        itemName: isAdhocRow ? "Ad-hoc" : itemName,
         annualBudget: nominalNum,
         allocatedBudget: nominalNum,
         adhocAmount: isAdhocRow ? 0 : adhocNum,
@@ -260,7 +426,10 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ok: false,
-        error: "Belum ada baris anggaran yang diisi (kolom Kode Unit, Mata Anggaran, dan Tipe Anggaran masih kosong semua).",
+        error:
+          skippedInactiveCount > 0
+            ? `Semua ${skippedInactiveCount} baris pada file ini merupakan data Cost Center Nonaktif yang tidak berubah. Tidak ada data anggaran aktif yang diperbarui.`
+            : "Belum ada baris anggaran yang diisi (kolom Kode Unit, Mata Anggaran, dan Tipe Anggaran masih kosong semua).",
       },
       { status: 400 },
     );
@@ -277,30 +446,6 @@ export async function POST(request: Request) {
     );
   }
 
-  const paguViolations = validateBudgetItemsAgainstPagu({
-    fiscalYear,
-    costCenters: snapshot.costCenters,
-    existingAllocations: snapshot.budgetAllocations,
-    incomingItems: items.map((it) => ({
-      costCenterId: it.costCenterId,
-      budgetType: it.budgetType,
-      budgetName: it.budgetName ?? it.itemName ?? "",
-      implementationQuarter: it.implementationQuarter ?? null,
-      allocatedBudget: it.allocatedBudget,
-    })),
-  });
-
-  if (paguViolations.length > 0) {
-    const first = paguViolations[0];
-    return NextResponse.json(
-      {
-        ok: false,
-        error: `HARD BLOCK: Total Mata Anggaran untuk ${first.costCenterCode} (${first.costCenterName}) menjadi ${formatIDR(first.projectedTotal)}, melebihi Pagu Cost Center sebesar ${formatIDR(first.paguAmount)} (kelebihan ${formatIDR(first.excessAmount)}).`,
-      },
-      { status: 400 },
-    );
-  }
-
   const totalAnnualAmount = items.reduce((s, i) => s + i.annualBudget + (i.adhocAmount ?? 0), 0);
   const totalAllocatedAmount = items.reduce((s, i) => s + i.allocatedBudget + (i.adhocAmount ?? 0), 0);
 
@@ -311,6 +456,7 @@ export async function POST(request: Request) {
         fiscalYear,
         fileName: file.name,
         totalRows: items.length,
+        skippedInactiveCount,
         totalAnnualAmount,
         totalAllocatedAmount,
         items,
@@ -372,7 +518,10 @@ export async function POST(request: Request) {
     {
       ok: true,
       data: batch,
-      message: "Import Data Anggaran berhasil dikirim ke List Approval Finance Head (status belum aktif hingga disetujui).",
+      message:
+        skippedInactiveCount > 0
+          ? `Import Data Anggaran berhasil dikirim ke List Approval Finance Head (${skippedInactiveCount} baris Cost Center Nonaktif yang tidak berubah dilewati otomatis).`
+          : "Import Data Anggaran berhasil dikirim ke List Approval Finance Head (status belum aktif hingga disetujui).",
     },
     { status: 201 },
   );

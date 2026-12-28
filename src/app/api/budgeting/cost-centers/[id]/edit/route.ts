@@ -95,9 +95,24 @@ export async function POST(
         body: {
           ok: false,
           error:
-            "Cost Center berstatus Menunggu Approval atau sudah memiliki usulan edit (pada CC ini atau induknya) yang menunggu approval Finance Head.",
+            "Cost Center berstatus Menunggu Approval atau sudah memiliki usulan edit (pada CC ini, induk, atau turunannya) yang menunggu approval Finance Head.",
         },
       };
+    }
+
+    // Tidak boleh mengaktifkan anak bila Cost Center induknya berstatus Nonaktif
+    if (input.proposedIsActive && cc.parentCostCenterId) {
+      const parentCc = data.costCenters.find((c) => c.id === cc.parentCostCenterId);
+      if (!parentCc || parentCc.approvalStatus !== "ACTIVE" || !parentCc.isActive) {
+        return {
+          status: 400 as const,
+          body: {
+            ok: false,
+            error:
+              "Tidak dapat mengaktifkan Cost Center ini karena Cost Center induknya berstatus Nonaktif.",
+          },
+        };
+      }
     }
 
     // Validasi aturan tombol "+" sesuai level CC
@@ -132,7 +147,7 @@ export async function POST(
       };
     }
 
-    // Validasi nama unik pada induk yang sama
+    // Validasi nama unik pada induk yang sama (termasuk terhadap usulan edit saudara yang masih pending)
     if (
       !isNameUniqueUnderParent(
         data.costCenters,
@@ -147,6 +162,28 @@ export async function POST(
         body: {
           ok: false,
           error: `Nama "${proposedOwnName}" sudah digunakan pada induk yang sama.`,
+        },
+      };
+    }
+
+    const pendingSiblingCollision = data.costCenterBatches.some((b) => {
+      if (b.status !== "PENDING_APPROVAL" || b.batchType !== "EDIT_BATCH" || !b.editProposal) {
+        return false;
+      }
+      const otherCc = data.costCenters.find((c) => c.id === b.editProposal!.targetCostCenterId);
+      if (!otherCc || otherCc.id === cc.id) return false;
+      return (
+        otherCc.levelType === cc.levelType &&
+        otherCc.parentCostCenterId === cc.parentCostCenterId &&
+        normalizeKeySegment(b.editProposal.proposedOwnName) === normalizeKeySegment(proposedOwnName)
+      );
+    });
+    if (pendingSiblingCollision) {
+      return {
+        status: 409 as const,
+        body: {
+          ok: false,
+          error: `Nama "${proposedOwnName}" sedang diusulkan oleh Cost Center saudara lain yang menunggu approval Finance Head.`,
         },
       };
     }
@@ -255,12 +292,12 @@ export async function POST(
       }
     }
 
-    // Pastikan memang ada perubahan atau penambahan CC baru
+    // Pastikan memang ada perubahan atau penambahan CC baru (termasuk perubahan kapitalisasi huruf)
     const currentPagu = cc.paguAmount ?? 0;
     const proposedPagu =
       typeof input.proposedPaguAmount === "number" ? input.proposedPaguAmount : currentPagu;
     const hasFieldChange =
-      normalizeKeySegment(proposedOwnName) !== normalizeKeySegment(cc.ownName) ||
+      proposedOwnName !== normalizeHierarchySegment(cc.ownName) ||
       input.proposedIsActive !== cc.isActive ||
       proposedPagu !== currentPagu;
     const hasNewChildren = newSubUnitsClean.length > 0 || newSubSubUnitsClean.length > 0;
