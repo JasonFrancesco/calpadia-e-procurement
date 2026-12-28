@@ -384,8 +384,8 @@ export async function GET(request: Request) {
   wsRealloc.columns = [
     { header: "Kode", key: "code", width: 20 },
     { header: "Tahun", key: "year", width: 10 },
-    { header: "Pos Anggaran Sumber", key: "sources", width: 52 },
-    { header: "Pos Anggaran Tujuan", key: "target", width: 46 },
+    { header: "Mata Anggaran Sumber", key: "sources", width: 52 },
+    { header: "Mata Anggaran Tujuan", key: "target", width: 46 },
     { header: "Nominal Transfer", key: "amount", width: 20 },
     { header: "Status", key: "status", width: 18 },
     { header: "Catatan", key: "notes", width: 32 },

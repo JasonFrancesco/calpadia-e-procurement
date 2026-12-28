@@ -36,7 +36,7 @@ export async function PATCH(
     return NextResponse.json(
       {
         ok: false,
-        error: parsed.error.issues[0]?.message ?? "Data perubahan pos anggaran tidak valid.",
+        error: parsed.error.issues[0]?.message ?? "Data perubahan mata anggaran tidak valid.",
       },
       { status: 400 },
     );
@@ -52,7 +52,7 @@ export async function PATCH(
     if (!alloc) {
       return {
         status: 404 as const,
-        body: { ok: false, error: "Pos anggaran tidak ditemukan." },
+        body: { ok: false, error: "Mata anggaran tidak ditemukan." },
       };
     }
 
@@ -67,7 +67,7 @@ export async function PATCH(
         status: 409 as const,
         body: {
           ok: false,
-          error: `Pos anggaran ini sedang terlibat dalam pengajuan realokasi ${pendingRealloc.reallocationCode} yang menunggu approval Finance Head.`,
+          error: `Mata anggaran ini sedang terlibat dalam pengajuan realokasi ${pendingRealloc.reallocationCode} yang menunggu approval Finance Head.`,
         },
       };
     }
@@ -147,7 +147,7 @@ export async function PATCH(
           status: 409 as const,
           body: {
             ok: false,
-            error: `Pos anggaran "${input.budgetName.trim()}" (${input.budgetType} · ${input.implementationQuarter}) sudah ada pada Cost Center dan tahun ini.`,
+            error: `Mata anggaran "${input.budgetName.trim()}" (${input.budgetType} · ${input.implementationQuarter}) sudah ada pada Cost Center dan tahun ini.`,
           },
         };
       }
@@ -200,7 +200,7 @@ export async function PATCH(
         balanceAfter: remainingAfter,
         notes: currentlyAdhoc
           ? `Edit Anggaran Ad-hoc ${ccCode} [${alloc.fiscalYear}]: ${formatIDR(oldValues.allocatedAmount)} → ${formatIDR(alloc.allocatedAmount)}`
-          : `Edit Pos Anggaran [${alloc.budgetName} · ${alloc.implementationQuarter} ${alloc.fiscalYear}]: ${formatIDR(oldValues.allocatedAmount)} → ${formatIDR(alloc.allocatedAmount)}`,
+          : `Edit Mata Anggaran [${alloc.budgetName} · ${alloc.implementationQuarter} ${alloc.fiscalYear}]: ${formatIDR(oldValues.allocatedAmount)} → ${formatIDR(alloc.allocatedAmount)}`,
         actorUsername: session.username,
         createdAt: now,
       });
@@ -224,14 +224,14 @@ export async function PATCH(
       },
       notes: currentlyAdhoc
         ? `Memperbarui dana Ad-hoc ${ccCode} (${alloc.fiscalYear}) menjadi ${formatIDR(alloc.allocatedAmount)}.`
-        : `Memperbarui pos anggaran ${ccCode} · ${alloc.budgetType} "${alloc.budgetName}" (${alloc.implementationQuarter} ${alloc.fiscalYear}) menjadi ${formatIDR(alloc.allocatedAmount)}.`,
+        : `Memperbarui mata anggaran ${ccCode} · ${alloc.budgetType} "${alloc.budgetName}" (${alloc.implementationQuarter} ${alloc.fiscalYear}) menjadi ${formatIDR(alloc.allocatedAmount)}.`,
     });
 
     return {
       status: 200 as const,
       body: {
         ok: true,
-        message: "Pos anggaran berhasil diperbarui.",
+        message: "Mata anggaran berhasil diperbarui.",
         data: alloc,
       },
     };
@@ -261,7 +261,7 @@ export async function DELETE(
     if (idx === -1) {
       return {
         status: 404 as const,
-        body: { ok: false, error: "Pos anggaran tidak ditemukan." },
+        body: { ok: false, error: "Mata anggaran tidak ditemukan." },
       };
     }
 
@@ -272,7 +272,7 @@ export async function DELETE(
         body: {
           ok: false,
           error:
-            "Pos anggaran tidak dapat dihapus karena sudah memiliki Budget Hold aktif atau realisasi PR.",
+            "Mata anggaran tidak dapat dihapus karena sudah memiliki Budget Hold aktif atau realisasi PR.",
         },
       };
     }
@@ -287,7 +287,7 @@ export async function DELETE(
         status: 409 as const,
         body: {
           ok: false,
-          error: `Pos anggaran masih terikat dengan rencana belanja aktif (${activePlan.planCode}).`,
+          error: `Mata anggaran masih terikat dengan rencana belanja aktif (${activePlan.planCode}).`,
         },
       };
     }
@@ -303,7 +303,7 @@ export async function DELETE(
         status: 409 as const,
         body: {
           ok: false,
-          error: `Pos anggaran sedang terlibat dalam pengajuan realokasi ${pendingRealloc.reallocationCode} yang menunggu approval Finance Head.`,
+          error: `Mata anggaran sedang terlibat dalam pengajuan realokasi ${pendingRealloc.reallocationCode} yang menunggu approval Finance Head.`,
         },
       };
     }
@@ -325,7 +325,7 @@ export async function DELETE(
       balanceAfter: 0,
       notes: isAdhoc
         ? `Hapus Anggaran Ad-hoc ${ccCode} [${removed.fiscalYear}] (${formatIDR(removed.allocatedAmount)})`
-        : `Hapus Pos Anggaran [${removed.budgetName} · ${removed.implementationQuarter ?? "Q1"} ${removed.fiscalYear}] (${formatIDR(removed.allocatedAmount)})`,
+        : `Hapus Mata Anggaran [${removed.budgetName} · ${removed.implementationQuarter ?? "Q1"} ${removed.fiscalYear}] (${formatIDR(removed.allocatedAmount)})`,
       actorUsername: session.username,
       createdAt: now,
     });
@@ -348,8 +348,8 @@ export async function DELETE(
         allocatedAmount: removed.allocatedAmount,
       },
       notes: isAdhoc
-        ? `Menghapus pos Ad-hoc ${ccCode} (${removed.fiscalYear}) senilai ${formatIDR(removed.allocatedAmount)}.`
-        : `Menghapus pos anggaran ${ccCode} · ${removed.budgetType} "${removed.budgetName}" (${removed.implementationQuarter ?? "Q1"} ${removed.fiscalYear}) senilai ${formatIDR(removed.allocatedAmount)}.`,
+        ? `Menghapus mata anggaran Ad-hoc ${ccCode} (${removed.fiscalYear}) senilai ${formatIDR(removed.allocatedAmount)}.`
+        : `Menghapus mata anggaran ${ccCode} · ${removed.budgetType} "${removed.budgetName}" (${removed.implementationQuarter ?? "Q1"} ${removed.fiscalYear}) senilai ${formatIDR(removed.allocatedAmount)}.`,
     });
 
     return {
@@ -357,8 +357,8 @@ export async function DELETE(
       body: {
         ok: true,
         message: isAdhoc
-          ? `Pos anggaran Ad-hoc (${ccCode}) berhasil dihapus.`
-          : `Pos anggaran "${removed.budgetName}" berhasil dihapus.`,
+          ? `Mata anggaran Ad-hoc (${ccCode}) berhasil dihapus.`
+          : `Mata anggaran "${removed.budgetName}" berhasil dihapus.`,
       },
     };
   });

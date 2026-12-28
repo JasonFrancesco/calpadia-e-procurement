@@ -194,7 +194,7 @@ export async function POST(request: Request) {
           status: 404 as const,
           body: {
             ok: false,
-            error: `Sumber #${i + 1}: Pos anggaran sumber untuk tahun ${input.fiscalYear} tidak ditemukan.`,
+            error: `Sumber #${i + 1}: Mata anggaran sumber untuk tahun ${input.fiscalYear} tidak ditemukan.`,
           },
         };
       }
@@ -204,7 +204,7 @@ export async function POST(request: Request) {
           status: 400 as const,
           body: {
             ok: false,
-            error: `Sumber #${i + 1}: Realokasi Anggaran hanya boleh mengambil dari pos CapEx atau OpEx (bukan Ad-hoc).`,
+            error: `Sumber #${i + 1}: Realokasi Anggaran hanya boleh mengambil dari mata anggaran CapEx atau OpEx (bukan Ad-hoc).`,
           },
         };
       }
@@ -214,7 +214,7 @@ export async function POST(request: Request) {
           status: 400 as const,
           body: {
             ok: false,
-            error: `Sumber #${i + 1} (${alloc.budgetName}): Pos anggaran sumber tidak boleh sama dengan pos anggaran tujuan.`,
+            error: `Sumber #${i + 1} (${alloc.budgetName}): Mata anggaran sumber tidak boleh sama dengan mata anggaran tujuan.`,
           },
         };
       }
@@ -225,7 +225,7 @@ export async function POST(request: Request) {
           status: 400 as const,
           body: {
             ok: false,
-            error: `Sumber #${i + 1} (${srcCc?.code ?? "-"} — ${alloc.budgetName}): Pos anggaran sumber harus berada dalam 1 lingkup Unit/Divisi dengan Cost Center tujuan (${targetCc.unitName}).`,
+            error: `Sumber #${i + 1} (${srcCc?.code ?? "-"} — ${alloc.budgetName}): Mata anggaran sumber harus berada dalam 1 lingkup Unit/Divisi dengan Cost Center tujuan (${targetCc.unitName}).`,
           },
         };
       }
@@ -286,7 +286,7 @@ export async function POST(request: Request) {
       }
     }
 
-    // Validasi Pos Anggaran tujuan
+    // Validasi Mata Anggaran tujuan
     let resolvedTargetAllocId: string | null = null;
     let resolvedTargetBudgetType: "CAPEX" | "OPEX" = input.targetBudgetType;
     let resolvedTargetBudgetName =
@@ -306,7 +306,7 @@ export async function POST(request: Request) {
           status: 400 as const,
           body: {
             ok: false,
-            error: "Pos Anggaran tujuan tidak ditemukan pada Cost Center dan Tahun Fiskal tersebut.",
+            error: "Mata Anggaran tujuan tidak ditemukan pada Cost Center dan Tahun Fiskal tersebut.",
           },
         };
       }
@@ -320,7 +320,7 @@ export async function POST(request: Request) {
           status: 400 as const,
           body: {
             ok: false,
-            error: "Pilih Pos Anggaran tujuan yang sudah ada atau isi Nama Anggaran baru (min. 2 karakter).",
+            error: "Pilih Mata Anggaran tujuan yang sudah ada atau isi Nama Anggaran baru (min. 2 karakter).",
           },
         };
       }

@@ -1095,7 +1095,7 @@ export function BudgetingConsole() {
       return;
     }
     if (newPosSources.length === 0) {
-      setManualError("Minimal pilih 1 Pos Anggaran sumber.");
+      setManualError("Minimal pilih 1 Mata Anggaran sumber.");
       return;
     }
     const payloadSources = [];
@@ -1103,7 +1103,7 @@ export function BudgetingConsole() {
       const s = newPosSources[i];
       const amt = Number(s.amount);
       if (!s.sourceAllocationId) {
-        setManualError(`Sumber #${i + 1}: Pilih Pos Anggaran sumber terlebih dahulu.`);
+        setManualError(`Sumber #${i + 1}: Pilih Mata Anggaran sumber terlebih dahulu.`);
         return;
       }
       if (!Number.isFinite(amt) || amt <= 0) {
@@ -1307,11 +1307,11 @@ export function BudgetingConsole() {
       return;
     }
     if (!budgetReallocTargetAllocId) {
-      setBudgetReallocError("Pilih Pos Anggaran tujuan terlebih dahulu.");
+      setBudgetReallocError("Pilih Mata Anggaran tujuan terlebih dahulu.");
       return;
     }
     if (budgetReallocSources.length === 0) {
-      setBudgetReallocError("Minimal pilih 1 Pos Anggaran sumber.");
+      setBudgetReallocError("Minimal pilih 1 Mata Anggaran sumber.");
       return;
     }
     const payloadSources = [];
@@ -1319,7 +1319,7 @@ export function BudgetingConsole() {
       const s = budgetReallocSources[i];
       const amt = Number(s.amount);
       if (!s.sourceAllocationId) {
-        setBudgetReallocError(`Sumber #${i + 1}: Pilih Pos Anggaran sumber terlebih dahulu.`);
+        setBudgetReallocError(`Sumber #${i + 1}: Pilih Mata Anggaran sumber terlebih dahulu.`);
         return;
       }
       if (!Number.isFinite(amt) || amt <= 0) {
@@ -1491,14 +1491,14 @@ export function BudgetingConsole() {
       });
       const json = (await res.json()) as { ok: boolean; error?: string; message?: string };
       if (!json.ok) {
-        setEditAllocError(json.error ?? "Gagal memperbarui pos anggaran.");
+        setEditAllocError(json.error ?? "Gagal memperbarui mata anggaran.");
         return;
       }
       setEditAllocTarget(null);
-      setNotice({ type: "ok", text: json.message ?? "Pos anggaran berhasil diperbarui." });
+      setNotice({ type: "ok", text: json.message ?? "Mata anggaran berhasil diperbarui." });
       await loadOverview();
     } catch {
-      setEditAllocError("Gangguan jaringan saat memperbarui pos anggaran.");
+      setEditAllocError("Gangguan jaringan saat memperbarui mata anggaran.");
     } finally {
       setEditAllocSubmitting(false);
     }
@@ -1515,14 +1515,14 @@ export function BudgetingConsole() {
       });
       const json = (await res.json()) as { ok: boolean; error?: string; message?: string };
       if (!json.ok) {
-        setDeleteAllocError(json.error ?? "Gagal menghapus pos anggaran.");
+        setDeleteAllocError(json.error ?? "Gagal menghapus mata anggaran.");
         return;
       }
       setDeleteAllocTarget(null);
-      setNotice({ type: "ok", text: json.message ?? "Pos anggaran berhasil dihapus." });
+      setNotice({ type: "ok", text: json.message ?? "Mata anggaran berhasil dihapus." });
       await loadOverview();
     } catch {
-      setDeleteAllocError("Gangguan jaringan saat menghapus pos anggaran.");
+      setDeleteAllocError("Gangguan jaringan saat menghapus mata anggaran.");
     } finally {
       setDeleteAllocSubmitting(false);
     }
@@ -2432,7 +2432,7 @@ export function BudgetingConsole() {
                       disabled={activeRegularAllocs.length === 0}
                     >
                       {activeRegularAllocs.length === 0 && (
-                        <option value="">Belum ada pos anggaran aktif</option>
+                        <option value="">Belum ada mata anggaran aktif</option>
                       )}
                       {activeRegularAllocs.map((a) => {
                         const rem = Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount);
@@ -2611,7 +2611,7 @@ export function BudgetingConsole() {
                           <p className="font-medium text-ink">{plan.title}</p>
                           {plan.budgetName && (
                             <p className="mt-0.5 text-[11px] text-ink-muted">
-                              Pos Anggaran: <span className="font-medium text-ink-secondary">{plan.budgetName}</span>
+                              Mata Anggaran: <span className="font-medium text-ink-secondary">{plan.budgetName}</span>
                             </p>
                           )}
                           {plan.usesAdhoc && (plan.adhocHoldAmount ?? 0) > 0 && (
@@ -3099,7 +3099,7 @@ export function BudgetingConsole() {
                                 a.allocatedAmount - a.realizedAmount - a.heldAmount > 0,
                             ).length === 0
                           }
-                          title="Realokasi dana antar pos anggaran CapEx/OpEx dalam 1 lingkup Unit/Divisi (Total Perusahaan tetap)"
+                          title="Realokasi dana antar mata anggaran CapEx/OpEx dalam 1 lingkup Unit/Divisi (Total Perusahaan tetap)"
                           onClick={openBudgetReallocModal}
                           className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
                         >
@@ -3152,8 +3152,8 @@ export function BudgetingConsole() {
                                       !isAdhocAllocation(a) &&
                                       a.allocatedAmount - a.realizedAmount - a.heldAmount > 0,
                                   )
-                                ? "Belum ada sisa pos CapEx/OpEx aktif untuk dialokasikan ke anggaran baru"
-                                : "Tambah anggaran baru dengan mengambil sisa dari pos lain dalam 1 lingkup Unit/Divisi (Total Perusahaan tetap)"
+                                ? "Belum ada sisa mata anggaran CapEx/OpEx aktif untuk dialokasikan ke anggaran baru"
+                                : "Tambah anggaran baru dengan mengambil sisa dari mata anggaran lain dalam 1 lingkup Unit/Divisi (Total Perusahaan tetap)"
                           }
                           onClick={openManualBudgetModal}
                           className="inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-brand px-3 text-xs font-semibold text-brand-fg hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
@@ -3287,7 +3287,7 @@ export function BudgetingConsole() {
                                     className="flex items-center gap-1.5 text-[11px]"
                                   >
                                     <span aria-hidden="true">↳</span>
-                                    <span>Pos Anggaran</span>
+                                    <span>Mata Anggaran</span>
                                   </div>
                                 </td>
                                 <td className="px-4 py-2" />
@@ -3324,7 +3324,7 @@ export function BudgetingConsole() {
                                 <td className="px-4 py-2 text-right whitespace-nowrap">
                                   <button
                                     type="button"
-                                    aria-label="Menu aksi pos anggaran"
+                                    aria-label="Menu aksi mata anggaran"
                                     aria-haspopup="menu"
                                     aria-expanded={openAllocMenu?.alloc.id === alloc.id}
                                     onClick={(e) => {
@@ -3467,7 +3467,7 @@ export function BudgetingConsole() {
                                   >
                                     <button
                                       type="button"
-                                      aria-label="Menu aksi pos anggaran"
+                                      aria-label="Menu aksi mata anggaran"
                                       aria-haspopup="menu"
                                       aria-expanded={openAllocMenu?.alloc.id === singleAlloc.id}
                                       onClick={(e) => {
@@ -3484,7 +3484,7 @@ export function BudgetingConsole() {
                                 <>
                                   <td className="px-4 py-2.5 text-ink-muted">—</td>
                                   <td className="px-4 py-2.5 text-ink-secondary font-normal">
-                                    {directAllocs.length} pos anggaran
+                                    {directAllocs.length} mata anggaran
                                   </td>
                                   <td className="px-4 py-2.5 text-ink-muted">—</td>
                                   <td className="px-4 py-2.5 text-right font-mono font-semibold text-ink tabular-nums-strict whitespace-nowrap">
@@ -3525,8 +3525,8 @@ export function BudgetingConsole() {
                   <thead>
                     <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
                       <th className="px-4 py-2.5">Kode</th>
-                      <th className="px-4 py-2.5">Pos Anggaran Sumber</th>
-                      <th className="px-4 py-2.5">Pos Anggaran Tujuan</th>
+                      <th className="px-4 py-2.5">Mata Anggaran Sumber</th>
+                      <th className="px-4 py-2.5">Mata Anggaran Tujuan</th>
                       <th className="px-4 py-2.5 text-right">Nominal Transfer</th>
                       <th className="px-4 py-2.5">Status</th>
                     </tr>
@@ -5013,7 +5013,7 @@ export function BudgetingConsole() {
                 {relatedImportItems.length > 0 && (
                   <div>
                     <h3 className="mb-2 text-xs font-semibold text-ink">
-                      Rincian Pos Anggaran (Hasil Import Disetujui)
+                      Rincian Mata Anggaran (Hasil Import Disetujui)
                     </h3>
                     <div className="overflow-x-auto rounded-[6px] border border-border">
                       <table className="w-full border-collapse text-left text-xs">
@@ -5107,7 +5107,7 @@ export function BudgetingConsole() {
           />
           <div
             role="menu"
-            aria-label="Aksi Pos Anggaran"
+            aria-label="Aksi Mata Anggaran"
             style={{
               top: openAllocMenu.top,
               right: openAllocMenu.right,
@@ -5176,7 +5176,7 @@ export function BudgetingConsole() {
             className="calpadia-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
             role="dialog"
             aria-modal="true"
-            aria-label="Edit Pos Anggaran"
+            aria-label="Edit Mata Anggaran"
           >
             <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[8px] border border-border bg-panel p-6 shadow-xl">
               <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
@@ -5185,7 +5185,7 @@ export function BudgetingConsole() {
                     {cc?.code ?? "-"} · Tahun {editAllocTarget.fiscalYear}
                   </p>
                   <h2 className="mt-0.5 text-base font-semibold text-ink">
-                    Edit Pos Anggaran
+                    Edit Mata Anggaran
                   </h2>
                   <p className="mt-0.5 text-xs text-ink-secondary">
                     {cc?.name ?? "-"}
@@ -5194,7 +5194,7 @@ export function BudgetingConsole() {
                 <button
                   type="button"
                   onClick={() => setEditAllocTarget(null)}
-                  aria-label="Tutup modal edit pos anggaran"
+                  aria-label="Tutup modal edit mata anggaran"
                   className="rounded-[4px] p-1 text-ink-secondary hover:bg-subtle"
                 >
                   <X size={18} aria-hidden="true" />
@@ -5321,22 +5321,22 @@ export function BudgetingConsole() {
             className="calpadia-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
             role="dialog"
             aria-modal="true"
-            aria-label="Hapus Pos Anggaran"
+            aria-label="Hapus Mata Anggaran"
           >
             <div className="w-full max-w-md rounded-[8px] border border-border bg-panel p-6 shadow-xl">
               <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
                 <div>
                   <h2 className="text-base font-semibold text-ink">
-                    Hapus Pos Anggaran
+                    Hapus Mata Anggaran
                   </h2>
                   <p className="mt-0.5 text-xs text-ink-secondary">
-                    Tindakan ini menghapus pos anggaran dari daftar aktif tahun {deleteAllocTarget.fiscalYear}.
+                    Tindakan ini menghapus mata anggaran dari daftar aktif tahun {deleteAllocTarget.fiscalYear}.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setDeleteAllocTarget(null)}
-                  aria-label="Tutup modal hapus pos anggaran"
+                  aria-label="Tutup modal hapus mata anggaran"
                   className="rounded-[4px] p-1 text-ink-secondary hover:bg-subtle"
                 >
                   <X size={18} aria-hidden="true" />
@@ -5352,7 +5352,7 @@ export function BudgetingConsole() {
 
                 {hasUsage && (
                   <div className="rounded-[6px] border border-danger/40 bg-danger-bg px-3.5 py-2.5 text-danger">
-                    Pos anggaran ini sudah memiliki Budget Hold aktif ({formatIDR(deleteAllocTarget.heldAmount)}) atau realisasi PR ({formatIDR(deleteAllocTarget.realizedAmount)}), sehingga tidak dapat dihapus.
+                    Mata anggaran ini sudah memiliki Budget Hold aktif ({formatIDR(deleteAllocTarget.heldAmount)}) atau realisasi PR ({formatIDR(deleteAllocTarget.realizedAmount)}), sehingga tidak dapat dihapus.
                   </div>
                 )}
 
@@ -5406,7 +5406,7 @@ export function BudgetingConsole() {
                     className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-danger px-4 text-xs font-semibold text-white transition-colors hover:bg-danger/90 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Trash size={14} weight="bold" aria-hidden="true" />
-                    <span>{deleteAllocSubmitting ? "Menghapus..." : "Hapus Pos"}</span>
+                    <span>{deleteAllocSubmitting ? "Menghapus..." : "Hapus Mata Anggaran"}</span>
                   </button>
                 </div>
               </div>
@@ -5478,7 +5478,7 @@ export function BudgetingConsole() {
                   Anggaran Baru
                 </h2>
                 <p className="mt-0.5 text-xs text-ink-secondary">
-                  Buat anggaran CapEx/OpEx baru dengan memindahkan sisa anggaran dari pos lain dalam 1 lingkup Unit/Divisi (Total Perusahaan tetap). Wajib approval Finance Head.
+                  Buat anggaran CapEx/OpEx baru dengan memindahkan sisa anggaran dari mata anggaran lain dalam 1 lingkup Unit/Divisi (Total Perusahaan tetap). Wajib approval Finance Head.
                 </p>
               </div>
               <button
@@ -5585,7 +5585,7 @@ export function BudgetingConsole() {
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-xs font-semibold text-ink">
-                    2. Pos Anggaran Sumber (CapEx / OpEx dalam 1 Lingkup {selectedNewPosCc?.unitName ?? "-"} · Sisa &gt; 0)
+                    2. Mata Anggaran Sumber (CapEx / OpEx dalam 1 Lingkup {selectedNewPosCc?.unitName ?? "-"} · Sisa &gt; 0)
                   </p>
                   <button
                     type="button"
@@ -5616,7 +5616,7 @@ export function BudgetingConsole() {
                     className="btn-secondary h-8 px-3 text-xs"
                   >
                     <Plus size={14} weight="bold" aria-hidden="true" />
-                    <span>Tambah Pos Sumber</span>
+                    <span>Tambah Mata Anggaran Sumber</span>
                   </button>
                 </div>
 
@@ -5684,7 +5684,7 @@ export function BudgetingConsole() {
                       </div>
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
                         <div className="sm:col-span-8">
-                          <label className="field-label">Pos Anggaran Sumber *</label>
+                          <label className="field-label">Mata Anggaran Sumber *</label>
                           <SearchableCostCenterSelect
                             value={src.sourceAllocationId}
                             options={rowAllocOptions}
@@ -5697,8 +5697,8 @@ export function BudgetingConsole() {
                                 ),
                               )
                             }
-                            placeholder="Cari pos anggaran CapEx/OpEx sumber..."
-                            emptyMessage={`Tidak ada sisa pos CapEx/OpEx tersedia dalam 1 lingkup ${selectedNewPosCc?.unitName ?? "Unit ini"}.`}
+                            placeholder="Cari mata anggaran CapEx/OpEx sumber..."
+                            emptyMessage={`Tidak ada sisa mata anggaran CapEx/OpEx tersedia dalam 1 lingkup ${selectedNewPosCc?.unitName ?? "Unit ini"}.`}
                           />
                         </div>
                         <div className="sm:col-span-4">
@@ -6253,7 +6253,7 @@ export function BudgetingConsole() {
                     Realokasi Anggaran CapEx / OpEx (Total Perusahaan Tetap)
                   </h2>
                   <p className="mt-0.5 text-xs text-ink-secondary">
-                    Pindahkan sisa anggaran dari pos CapEx/OpEx lain dalam 1 lingkup Unit/Divisi (pos sendiri, teman selevel, di atas, maupun di bawahnya) ke pos anggaran tujuan. Wajib approval Finance Head.
+                    Pindahkan sisa anggaran dari mata anggaran CapEx/OpEx lain dalam 1 lingkup Unit/Divisi (sendiri, teman selevel, di atas, maupun di bawahnya) ke mata anggaran tujuan. Wajib approval Finance Head.
                   </p>
                 </div>
                 <button
@@ -6311,7 +6311,7 @@ export function BudgetingConsole() {
                     </div>
 
                     <div className="sm:col-span-6">
-                      <label className="field-label">Pos Anggaran Tujuan *</label>
+                      <label className="field-label">Mata Anggaran Tujuan *</label>
                       <select
                         value={budgetReallocTargetAllocId}
                         onChange={(e) => {
@@ -6332,7 +6332,7 @@ export function BudgetingConsole() {
                         required
                       >
                         {targetRegularAllocs.length === 0 && (
-                          <option value="">Belum ada pos CapEx/OpEx di CC ini</option>
+                          <option value="">Belum ada mata anggaran CapEx/OpEx di CC ini</option>
                         )}
                         {targetRegularAllocs.map((a) => (
                           <option key={a.id} value={a.id}>
@@ -6349,18 +6349,18 @@ export function BudgetingConsole() {
                         type="text"
                         value={budgetReallocNotes}
                         onChange={(e) => setBudgetReallocNotes(e.target.value)}
-                        placeholder="Contoh: Tambah anggaran CapEx Server dari sisa pos 1 lingkup"
+                        placeholder="Contoh: Tambah anggaran CapEx Server dari sisa mata anggaran 1 lingkup"
                         className="field-control-sm"
                       />
                     </div>
                   </div>
                 </div>
 
-                {/* 2. Pos Anggaran Sumber (CapEx / OpEx 1 Lingkup) */}
+                {/* 2. Mata Anggaran Sumber (CapEx / OpEx 1 Lingkup) */}
                 <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs font-semibold text-ink">
-                      2. Pos Anggaran Sumber (CapEx / OpEx dalam 1 Lingkup {selectedTargetCc?.unitName ?? "-"} · Sisa &gt; 0)
+                      2. Mata Anggaran Sumber (CapEx / OpEx dalam 1 Lingkup {selectedTargetCc?.unitName ?? "-"} · Sisa &gt; 0)
                     </p>
                     <button
                       type="button"
@@ -6386,7 +6386,7 @@ export function BudgetingConsole() {
                       className="btn-secondary h-8 px-3 text-xs"
                     >
                       <Plus size={14} weight="bold" aria-hidden="true" />
-                      <span>Tambah Pos Sumber</span>
+                      <span>Tambah Mata Anggaran Sumber</span>
                     </button>
                   </div>
 
@@ -6446,7 +6446,7 @@ export function BudgetingConsole() {
                         </div>
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
                           <div className="sm:col-span-8">
-                            <label className="field-label">Pos Anggaran Sumber *</label>
+                            <label className="field-label">Mata Anggaran Sumber *</label>
                             <SearchableCostCenterSelect
                               value={src.sourceAllocationId}
                               options={rowAllocOptions}
@@ -6459,8 +6459,8 @@ export function BudgetingConsole() {
                                   ),
                                 )
                               }
-                              placeholder="Cari pos anggaran CapEx/OpEx sumber..."
-                              emptyMessage={`Tidak ada sisa pos CapEx/OpEx tersedia dalam 1 lingkup ${selectedTargetCc?.unitName ?? "Unit ini"}.`}
+                              placeholder="Cari mata anggaran CapEx/OpEx sumber..."
+                              emptyMessage={`Tidak ada sisa mata anggaran CapEx/OpEx tersedia dalam 1 lingkup ${selectedTargetCc?.unitName ?? "Unit ini"}.`}
                             />
                           </div>
                           <div className="sm:col-span-4">

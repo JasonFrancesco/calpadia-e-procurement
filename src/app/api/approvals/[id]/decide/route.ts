@@ -648,7 +648,7 @@ export async function POST(
               status: 400 as const,
               body: {
                 ok: false,
-                error: `Pos sumber "${src.sourceBudgetName}" (${src.sourceCostCenterCode}) sudah tidak ditemukan.`,
+                error: `Mata anggaran sumber "${src.sourceBudgetName}" (${src.sourceCostCenterCode}) sudah tidak ditemukan.`,
               },
             };
           }
@@ -658,7 +658,7 @@ export async function POST(
               status: 400 as const,
               body: {
                 ok: false,
-                error: `Gagal Approve: Sisa Tersedia pada pos sumber "${src.sourceBudgetName}" (${src.sourceCostCenterCode}) sekarang hanya ${formatIDR(rem)}, kurang dari nominal realokasi ${formatIDR(src.amount)}.`,
+                error: `Gagal Approve: Sisa Tersedia pada mata anggaran sumber "${src.sourceBudgetName}" (${src.sourceCostCenterCode}) sekarang hanya ${formatIDR(rem)}, kurang dari nominal realokasi ${formatIDR(src.amount)}.`,
               },
             };
           }

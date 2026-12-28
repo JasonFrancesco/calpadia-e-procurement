@@ -858,7 +858,7 @@ export function ApprovalConsole() {
                         </span>{" "}
                         Total Pagu Perusahaan <strong>tetap</strong> (tidak bertambah/berkurang).{" "}
                         {isBudgetRealloc
-                          ? "Dana diambil dari sisa pos anggaran CapEx/OpEx sumber dalam 1 lingkup dan dipindahkan ke pos anggaran tujuan."
+                          ? "Dana diambil dari sisa mata anggaran CapEx/OpEx sumber dalam 1 lingkup dan dipindahkan ke mata anggaran tujuan."
                           : "Dana diambil dari dana Ad-hoc sumber (prioritas sendiri → 1 lingkup) dan dipindahkan ke tujuan."}
                       </div>
 
@@ -880,7 +880,7 @@ export function ApprovalConsole() {
                         </p>
                         {isBudgetRealloc && (
                           <p className="mt-0.5 text-ink">
-                            Pos Tujuan:{" "}
+                            Mata Anggaran Tujuan:{" "}
                             <span className="font-mono font-semibold text-brand">
                               {activeSelected.detail.reallocationTarget.budgetType} · {activeSelected.detail.reallocationTarget.quarter}
                             </span>{" "}
@@ -897,14 +897,14 @@ export function ApprovalConsole() {
 
                       <div className="space-y-1.5">
                         <p className="text-xs font-semibold text-ink">
-                          2. {isBudgetRealloc ? "Pos Anggaran Sumber Pemotongan" : "Cost Center Sumber Pemotongan"} ({activeSelected.detail.reallocationSources?.length ?? 0} sumber)
+                          2. {isBudgetRealloc ? "Mata Anggaran Sumber Pemotongan" : "Cost Center Sumber Pemotongan"} ({activeSelected.detail.reallocationSources?.length ?? 0} sumber)
                         </p>
                         <div className="overflow-x-auto rounded-[6px] border border-border">
                           <table className="w-full border-collapse text-left text-xs">
                             <thead>
                               <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
                                 <th className="px-3 py-2">
-                                  {isBudgetRealloc ? "Cost Center & Pos Sumber" : "Cost Center Sumber"}
+                                  {isBudgetRealloc ? "Cost Center & Mata Anggaran Sumber" : "Cost Center Sumber"}
                                 </th>
                                 <th className="px-3 py-2 text-right">Nominal Dipotong</th>
                               </tr>
