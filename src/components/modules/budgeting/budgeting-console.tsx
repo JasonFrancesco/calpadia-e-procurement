@@ -1535,7 +1535,7 @@ export function BudgetingConsole() {
             </div>
             <div className="border-l border-border pl-5 lg:text-right">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted whitespace-nowrap">
-                Total Pagu Anggaran Tersisa
+                Total Anggaran Terpakai
               </p>
               <p className="mt-0.5 font-mono text-lg font-bold text-brand tabular-nums-strict whitespace-nowrap">
                 <AnimatedIDR value={totalPaguAnggaranTersisa} />
