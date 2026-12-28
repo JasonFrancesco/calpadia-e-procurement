@@ -408,6 +408,7 @@ export function BudgetingConsole() {
   const [savingCompanyPagu, setSavingCompanyPagu] = useState(false);
 
   // Bagian A: Import Cost Center Modal
+  const [openImportMenu, setOpenImportMenu] = useState<"template" | "export" | null>(null);
   const [importCcModalOpen, setImportCcModalOpen] = useState(false);
   const [ccFile, setCcFile] = useState<File | null>(null);
   const [ccPreview, setCcPreview] = useState<CostCenterImportPreviewRow[] | null>(null);
@@ -566,6 +567,7 @@ export function BudgetingConsole() {
         setCompanyPaguModalOpen(false);
         setReallocModalOpen(false);
         setBudgetDetailTarget(null);
+        setOpenImportMenu(null);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -1502,8 +1504,8 @@ export function BudgetingConsole() {
   const showMasterActions = activeTab === "cost-centers";
   const yearAllocs = data.budgetAllocations.filter((a) => a.fiscalYear === rollupYear);
   const totalPaguAnggaran = yearAllocs.reduce((sum, a) => sum + a.allocatedAmount, 0);
-  const totalPaguAnggaranTersisa = yearAllocs.reduce(
-    (sum, a) => sum + a.heldAmount + a.realizedAmount,
+  const totalAnggaranSisa = yearAllocs.reduce(
+    (sum, a) => sum + Math.max(0, a.allocatedAmount - a.heldAmount - a.realizedAmount),
     0,
   );
   const totalAdhocPerusahaan = yearAllocs
@@ -1517,11 +1519,13 @@ export function BudgetingConsole() {
           <div className="min-w-0 flex-1">
             <h2 className="text-base font-semibold text-ink">
               {showMasterActions
-                ? `Master Cost Center & Ringkasan Anggaran (Tahun ${rollupYear})`
+                ? `Master Cost Center (Tahun ${rollupYear})`
                 : `Ringkasan Anggaran Perusahaan & Per Unit (Tahun ${rollupYear})`}
             </h2>
             <p className="mt-0.5 text-xs text-ink-secondary">
-              Total anggaran tiap Unit otomatis dihitung dari anggaran sendiri ditambah seluruh Sub-unit &amp; Sub sub-unit di bawahnya.
+              {showMasterActions
+                ? "Struktur hierarki Unit, Sub-unit, dan Sub sub-unit Cost Center perusahaan."
+                : "Total anggaran tiap Unit otomatis dihitung dari pagu sendiri ditambah seluruh Sub-unit & Sub sub-unit di bawahnya."}
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-5 lg:justify-end">
@@ -1535,10 +1539,10 @@ export function BudgetingConsole() {
             </div>
             <div className="border-l border-border pl-5 lg:text-right">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted whitespace-nowrap">
-                Total Anggaran Terpakai
+                Total Anggaran Sisa
               </p>
               <p className="mt-0.5 font-mono text-lg font-bold text-brand tabular-nums-strict whitespace-nowrap">
-                <AnimatedIDR value={totalPaguAnggaranTersisa} />
+                <AnimatedIDR value={totalAnggaranSisa} />
               </p>
             </div>
           </div>
@@ -1583,36 +1587,6 @@ export function BudgetingConsole() {
                   <UploadSimple size={14} weight="bold" aria-hidden="true" />
                   <span>Import Cost Center</span>
                 </button>
-                {usableCostCenters.length > 0 ? (
-                  <>
-                    <a
-                      href="/api/templates/budget?format=xlsx"
-                      title="Unduh template Excel Data Anggaran (Kode Unit dropdown, Nama Unit auto-fill, Tipe CapEx/OpEx/Adhoc, Kuartal Q1-Q4)"
-                      className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-success/60 bg-success-bg px-3 text-xs font-semibold text-success hover:bg-success hover:text-white transition-colors"
-                    >
-                      <DownloadSimple size={14} weight="bold" aria-hidden="true" />
-                      <span>Template Anggaran (.xlsx)</span>
-                    </a>
-                    <a
-                      href="/api/templates/budget?format=csv"
-                      title="Unduh template CSV Data Anggaran (Kode Unit, Nama Unit, Mata Anggaran, Nama Anggaran, Tipe Anggaran, Kuartal)"
-                      className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-success/60 bg-success-bg px-3 text-xs font-semibold text-success hover:bg-success hover:text-white transition-colors"
-                    >
-                      <DownloadSimple size={14} weight="bold" aria-hidden="true" />
-                      <span>Template Anggaran (.csv)</span>
-                    </a>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    disabled
-                    title="Aktif setelah kerangka Cost Center di-upload dan disetujui Finance Head"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink-muted opacity-50 cursor-not-allowed"
-                  >
-                    <DownloadSimple size={14} weight="bold" aria-hidden="true" />
-                    <span>Template Anggaran (Excel/CSV)</span>
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={openAddCostCenterModal}
@@ -1621,26 +1595,6 @@ export function BudgetingConsole() {
                   <Plus size={14} weight="bold" aria-hidden="true" />
                   <span>Tambah Cost Center</span>
                 </button>
-              </>
-            )}
-            {(isFinanceTeam || isFinanceHead || isSuperAdmin) && data.costCenters.length > 0 && (
-              <>
-                <a
-                  href={`/api/budgeting/export?type=cost-centers&year=${rollupYear}&format=xlsx`}
-                  title="Ekspor struktur Master Cost Center & Ringkasan Anggaran terbaru ke Excel (.xlsx)"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
-                >
-                  <DownloadSimple size={14} weight="bold" aria-hidden="true" />
-                  <span>Export Excel</span>
-                </a>
-                <a
-                  href={`/api/budgeting/export?type=cost-centers&year=${rollupYear}&format=csv`}
-                  title="Ekspor struktur Master Cost Center & Ringkasan Anggaran terbaru ke CSV (.csv)"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
-                >
-                  <DownloadSimple size={14} weight="bold" aria-hidden="true" />
-                  <span>Export CSV</span>
-                </a>
               </>
             )}
           </div>
@@ -1653,30 +1607,34 @@ export function BudgetingConsole() {
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[920px] border-collapse text-left text-xs">
+          <table
+            className={`w-full border-collapse text-left text-xs ${
+              showMasterActions ? "min-w-[540px]" : "min-w-[780px]"
+            }`}
+          >
             <thead>
               <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
                 <th className="px-4 py-2.5 align-top">Unit / Sub-unit / Sub sub-unit</th>
-                <th className="px-4 py-2.5 text-right align-top">
-                  <div>Anggaran Sendiri</div>
-                  <div className="text-[10px] font-normal text-ink-muted">Khusus level ini</div>
-                </th>
-                <th className="px-4 py-2.5 text-right align-top">
-                  <div>Ad-hoc</div>
-                  <div className="text-[10px] font-normal text-ink-muted">Sisa ad-hoc level ini</div>
-                </th>
-                <th className="px-4 py-2.5 text-right align-top">
-                  <div>Total dari Bawahan</div>
-                  <div className="text-[10px] font-normal text-ink-muted">Sub unit dan sub sub unit dibawahnya</div>
-                </th>
-                <th className="px-4 py-2.5 text-right align-top">
-                  <div>Total Anggaran</div>
-                  <div className="text-[10px] font-normal text-ink-muted">Sendiri + Bawahan</div>
-                </th>
-                <th className="px-4 py-2.5 text-right align-top">
-                  <div>Sisa Tersedia</div>
-                  <div className="text-[10px] font-normal text-ink-muted">Belum terpakai / di-hold</div>
-                </th>
+                {!showMasterActions && (
+                  <>
+                    <th className="px-4 py-2.5 text-right align-top">
+                      <div>Pagu</div>
+                      <div className="text-[10px] font-normal text-ink-muted">Khusus level ini</div>
+                    </th>
+                    <th className="px-4 py-2.5 text-right align-top">
+                      <div>Total dari Bawahan</div>
+                      <div className="text-[10px] font-normal text-ink-muted">Sub unit dan sub sub unit dibawahnya</div>
+                    </th>
+                    <th className="px-4 py-2.5 text-right align-top">
+                      <div>Total Anggaran</div>
+                      <div className="text-[10px] font-normal text-ink-muted">Sendiri + Bawahan</div>
+                    </th>
+                    <th className="px-4 py-2.5 text-right align-top">
+                      <div>Sisa Tersedia</div>
+                      <div className="text-[10px] font-normal text-ink-muted">Belum terpakai / di-hold</div>
+                    </th>
+                  </>
+                )}
                 {showMasterActions && (
                   <>
                     <th className="px-4 py-2.5 align-top">Status</th>
@@ -1691,7 +1649,6 @@ export function BudgetingConsole() {
               {masterHierarchyRows.map(({ cc, depth, childCount }) => {
                 const node = rollupNodeById.get(cc.id);
                 const ownAllocated = node?.ownAllocated ?? 0;
-                const ownAdhocRemaining = computeCostCenterAdhocRemaining(yearAllocs, cc.id, rollupYear);
                 const childrenAllocated = node?.childrenAllocated ?? 0;
                 const rollupAllocated = node?.rollupAllocated ?? 0;
                 const rollupRemaining = node?.rollupRemaining ?? 0;
@@ -1702,10 +1659,6 @@ export function BudgetingConsole() {
                   cc.approvalStatus !== "ACTIVE" || hasPendingEdit || hasPendingAncestor;
                 const hasChildren = childCount > 0;
                 const isExpanded = expandedCcIds.has(cc.id);
-                const childCountLabel =
-                  cc.levelType === "UNIT"
-                    ? `${childCount} sub-unit`
-                    : `${childCount} sub sub-unit`;
 
                 return (
                   <tr
@@ -1752,35 +1705,24 @@ export function BudgetingConsole() {
                           {cc.code}
                         </span>
                         <span className="text-ink">{cc.ownName}</span>
-                        <span className="rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
-                          {LEVEL_BADGE[cc.levelType]}
-                        </span>
-                        {hasChildren && (
-                          <span className="rounded-full bg-brand-subtle px-2 py-0.5 text-[10px] font-semibold text-brand">
-                            {childCountLabel}
-                          </span>
-                        )}
                       </div>
                     </td>
-                    <td className="px-4 py-2.5 text-right font-mono tabular-nums-strict whitespace-nowrap">
-                      {formatIDR(ownAllocated)}
-                    </td>
-                    <td className="px-4 py-2.5 text-right font-mono tabular-nums-strict whitespace-nowrap">
-                      {ownAdhocRemaining > 0 ? (
-                        <span className="font-semibold text-warning">{formatIDR(ownAdhocRemaining)}</span>
-                      ) : (
-                        <span className="text-ink-muted">-</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-2.5 text-right font-mono tabular-nums-strict text-ink-secondary whitespace-nowrap">
-                      {childCount > 0 ? formatIDR(childrenAllocated) : "-"}
-                    </td>
-                    <td className="px-4 py-2.5 text-right font-mono font-semibold text-ink tabular-nums-strict whitespace-nowrap">
-                      {formatIDR(rollupAllocated)}
-                    </td>
-                    <td className="px-4 py-2.5 text-right font-mono font-semibold text-success tabular-nums-strict whitespace-nowrap">
-                      {formatIDR(rollupRemaining)}
-                    </td>
+                    {!showMasterActions && (
+                      <>
+                        <td className="px-4 py-2.5 text-right font-mono tabular-nums-strict whitespace-nowrap">
+                          {formatIDR(ownAllocated)}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono tabular-nums-strict text-ink-secondary whitespace-nowrap">
+                          {childCount > 0 ? formatIDR(childrenAllocated) : "-"}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono font-semibold text-ink tabular-nums-strict whitespace-nowrap">
+                          {formatIDR(rollupAllocated)}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono font-semibold text-success tabular-nums-strict whitespace-nowrap">
+                          {formatIDR(rollupRemaining)}
+                        </td>
+                      </>
+                    )}
                     {showMasterActions && (
                       <>
                         <td className="px-4 py-2.5 whitespace-nowrap">
@@ -2780,98 +2722,245 @@ export function BudgetingConsole() {
             }
 
             const yearAllocs = data.budgetAllocations.filter((a) => a.fiscalYear === impYear);
+            const importTotalPagu = yearAllocs.reduce((sum, a) => sum + a.allocatedAmount, 0);
+            const importTotalSisa = yearAllocs.reduce(
+              (sum, a) => sum + Math.max(0, a.allocatedAmount - a.heldAmount - a.realizedAmount),
+              0,
+            );
+            const importRollup = computeBudgetRollupSummary({
+              costCenters: data.costCenters as unknown as Parameters<
+                typeof computeBudgetRollupSummary
+              >[0]["costCenters"],
+              budgetAllocations: data.budgetAllocations as unknown as Parameters<
+                typeof computeBudgetRollupSummary
+              >[0]["budgetAllocations"],
+              fiscalYear: impYear,
+            });
+            const importRollupById = new Map<string, BudgetRollupNode>();
+            const indexImportNodes = (nodes: BudgetRollupNode[]) => {
+              for (const n of nodes) {
+                importRollupById.set(n.costCenterId, n);
+                indexImportNodes(n.children);
+              }
+            };
+            indexImportNodes(importRollup.units);
+
             const capexCount = yearAllocs.filter((a) => a.budgetType === "CAPEX").length;
             const opexCount = yearAllocs.filter((a) => a.budgetType === "OPEX").length;
             const adhocCount = yearAllocs.filter((a) => isAdhocAllocation(a)).length;
-            const filteredAllocs =
+            const filteredAllocs = (
               impTypeFilter === "ALL"
                 ? yearAllocs
                 : impTypeFilter === "ADHOC"
                   ? yearAllocs.filter((a) => isAdhocAllocation(a))
-                  : yearAllocs.filter((a) => a.budgetType === impTypeFilter);
+                  : yearAllocs.filter((a) => a.budgetType === impTypeFilter)
+            )
+              .slice()
+              .sort((a, b) => {
+                const codeA = ccMap.get(a.costCenterId)?.code ?? "";
+                const codeB = ccMap.get(b.costCenterId)?.code ?? "";
+                return (
+                  codeA.localeCompare(codeB) ||
+                  a.budgetType.localeCompare(b.budgetType) ||
+                  a.budgetName.localeCompare(b.budgetName)
+                );
+              });
 
             return (
-              <section className="surface-card overflow-hidden">
-                <div className="space-y-3 border-b border-border bg-subtle/50 px-5 py-4">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
+              <section className="surface-card">
+                {openImportMenu !== null && (
+                  <div
+                    className="fixed inset-0 z-20"
+                    onClick={() => setOpenImportMenu(null)}
+                    aria-hidden="true"
+                  />
+                )}
+                <div className="space-y-3 rounded-t-[inherit] border-b border-border bg-subtle/50 px-5 py-4">
+                  <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                    <div className="min-w-0 flex-1">
                       <h2 className="text-base font-semibold text-ink">
                         Data Anggaran per Cost Center ({impYear})
                       </h2>
-                      <p className="text-xs text-ink-secondary">
-                        Menampilkan data anggaran aktif sesuai format template Excel beserta sisa anggaran real-time. Klik <strong className="text-ink">&quot;Lihat Detail&quot;</strong> untuk rincian alokasi, hold, dan mutasi.
+                      <p className="mt-0.5 text-xs text-ink-secondary">
+                        Gabungan pagu Cost Center (Pagu, Bawahan, Total Anggaran, Sisa Tersedia) dengan rincian Mata Anggaran aktif. Klik <strong className="text-ink">&quot;Lihat Detail&quot;</strong> untuk mutasi &amp; hold.
                       </p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {(isFinanceTeam || isFinanceHead || isSuperAdmin) && yearAllocs.length > 0 && (
-                        <>
-                          <a
-                            href={`/api/budgeting/export?type=budgets&year=${impYear}&format=xlsx`}
-                            title="Ekspor seluruh Data Anggaran Aktif terbaru ke Excel (.xlsx)"
-                            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
-                          >
-                            <DownloadSimple size={14} weight="bold" aria-hidden="true" />
-                            <span>Export Excel</span>
-                          </a>
-                          <a
-                            href={`/api/budgeting/export?type=budgets&year=${impYear}&format=csv`}
-                            title="Ekspor seluruh Data Anggaran Aktif terbaru ke CSV (.csv)"
-                            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
-                          >
-                            <DownloadSimple size={14} weight="bold" aria-hidden="true" />
-                            <span>Export CSV</span>
-                          </a>
-                        </>
-                      )}
-                      {isFinanceTeam && (
-                        <>
-                          <button
-                            type="button"
-                            disabled={
-                              yearAllocs.filter(
-                                (a) =>
-                                  !isAdhocAllocation(a) &&
-                                  a.allocatedAmount - a.realizedAmount - a.heldAmount > 0,
-                              ).length === 0
-                            }
-                            title="Realokasi dana antar pos anggaran CapEx/OpEx dalam 1 lingkup Unit/Divisi (Total Perusahaan tetap)"
-                            onClick={openBudgetReallocModal}
-                            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            <ArrowsLeftRight size={14} weight="bold" aria-hidden="true" />
-                            <span>Realokasi Anggaran</span>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={usableCostCenters.length === 0}
-                            title={
-                              usableCostCenters.length > 0
-                                ? "Import Data Anggaran untuk seluruh unit / Cost Center Aktif sekaligus"
-                                : "Aktif setelah kerangka Cost Center di-upload dan disetujui Finance Head"
-                            }
-                            onClick={openImportBudgetModal}
-                            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-brand bg-brand-subtle px-3 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            <UploadSimple size={14} weight="bold" aria-hidden="true" />
-                            <span>Import Data Anggaran</span>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={usableCostCenters.length === 0}
-                            title={
-                              usableCostCenters.length > 0
-                                ? "Input Data Anggaran secara manual melalui form"
-                                : "Aktif setelah kerangka Cost Center di-upload dan disetujui Finance Head"
-                            }
-                            onClick={openManualBudgetModal}
-                            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-brand px-3 text-xs font-semibold text-brand-fg hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            <Plus size={14} weight="bold" aria-hidden="true" />
-                            <span>Input Anggaran Manual</span>
-                          </button>
-                        </>
-                      )}
+                    <div className="flex shrink-0 flex-wrap items-center gap-5 lg:justify-end">
+                      <div className="lg:text-right">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted whitespace-nowrap">
+                          Total Pagu Anggaran
+                        </p>
+                        <p className="mt-0.5 font-mono text-lg font-bold text-success tabular-nums-strict whitespace-nowrap">
+                          <AnimatedIDR value={importTotalPagu} />
+                        </p>
+                      </div>
+                      <div className="border-l border-border pl-5 lg:text-right">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted whitespace-nowrap">
+                          Total Anggaran Sisa
+                        </p>
+                        <p className="mt-0.5 font-mono text-lg font-bold text-brand tabular-nums-strict whitespace-nowrap">
+                          <AnimatedIDR value={importTotalSisa} />
+                        </p>
+                      </div>
                     </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
+                    {isFinanceTeam && (
+                      usableCostCenters.length > 0 ? (
+                        <div className="relative z-30">
+                          <button
+                            type="button"
+                            aria-expanded={openImportMenu === "template"}
+                            onClick={() =>
+                              setOpenImportMenu((prev) => (prev === "template" ? null : "template"))
+                            }
+                            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-success/60 bg-success-bg px-3 text-xs font-semibold text-success hover:bg-success hover:text-white transition-colors"
+                          >
+                            <DownloadSimple size={14} weight="bold" aria-hidden="true" />
+                            <span>Download Template Anggaran</span>
+                            <CaretDown size={12} weight="bold" aria-hidden="true" />
+                          </button>
+                          {openImportMenu === "template" && (
+                            <div className="absolute left-0 top-full z-30 mt-1.5 w-56 rounded-[6px] border border-border bg-panel p-1 shadow-lg">
+                              <a
+                                href="/api/templates/budget?format=xlsx"
+                                onClick={() => setOpenImportMenu(null)}
+                                className="flex items-center justify-between rounded-[4px] px-3 py-2 text-xs font-medium text-ink hover:bg-subtle"
+                              >
+                                <span>Template Excel (.xlsx)</span>
+                                <span className="font-mono text-[10px] text-success">Dropdown</span>
+                              </a>
+                              <a
+                                href="/api/templates/budget?format=csv"
+                                onClick={() => setOpenImportMenu(null)}
+                                className="flex items-center justify-between rounded-[4px] px-3 py-2 text-xs font-medium text-ink hover:bg-subtle"
+                              >
+                                <span>Template CSV (.csv)</span>
+                                <span className="font-mono text-[10px] text-ink-muted">Plain</span>
+                              </a>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled
+                          title="Aktif setelah kerangka Cost Center di-upload dan disetujui Finance Head"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink-muted opacity-50 cursor-not-allowed"
+                        >
+                          <DownloadSimple size={14} weight="bold" aria-hidden="true" />
+                          <span>Download Template Anggaran</span>
+                        </button>
+                      )
+                    )}
+                    {(isFinanceTeam || isFinanceHead || isSuperAdmin) &&
+                      (data.costCenters.length > 0 || yearAllocs.length > 0) && (
+                        <div className="relative z-30">
+                          <button
+                            type="button"
+                            aria-expanded={openImportMenu === "export"}
+                            onClick={() =>
+                              setOpenImportMenu((prev) => (prev === "export" ? null : "export"))
+                            }
+                            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle"
+                          >
+                            <DownloadSimple size={14} weight="bold" aria-hidden="true" />
+                            <span>Export Excel / CSV</span>
+                            <CaretDown size={12} weight="bold" aria-hidden="true" />
+                          </button>
+                          {openImportMenu === "export" && (
+                            <div className="absolute left-0 top-full z-30 mt-1.5 w-60 rounded-[6px] border border-border bg-panel p-1 shadow-lg">
+                              {yearAllocs.length > 0 && (
+                                <>
+                                  <a
+                                    href={`/api/budgeting/export?type=budgets&year=${impYear}&format=xlsx`}
+                                    onClick={() => setOpenImportMenu(null)}
+                                    className="block rounded-[4px] px-3 py-2 text-xs font-medium text-ink hover:bg-subtle"
+                                  >
+                                    Data Anggaran (.xlsx)
+                                  </a>
+                                  <a
+                                    href={`/api/budgeting/export?type=budgets&year=${impYear}&format=csv`}
+                                    onClick={() => setOpenImportMenu(null)}
+                                    className="block rounded-[4px] px-3 py-2 text-xs font-medium text-ink hover:bg-subtle"
+                                  >
+                                    Data Anggaran (.csv)
+                                  </a>
+                                </>
+                              )}
+                              {yearAllocs.length > 0 && data.costCenters.length > 0 && (
+                                <div className="my-1 border-t border-border" />
+                              )}
+                              {data.costCenters.length > 0 && (
+                                <>
+                                  <a
+                                    href={`/api/budgeting/export?type=cost-centers&year=${impYear}&format=xlsx`}
+                                    onClick={() => setOpenImportMenu(null)}
+                                    className="block rounded-[4px] px-3 py-2 text-xs font-medium text-ink hover:bg-subtle"
+                                  >
+                                    Master Cost Center (.xlsx)
+                                  </a>
+                                  <a
+                                    href={`/api/budgeting/export?type=cost-centers&year=${impYear}&format=csv`}
+                                    onClick={() => setOpenImportMenu(null)}
+                                    className="block rounded-[4px] px-3 py-2 text-xs font-medium text-ink hover:bg-subtle"
+                                  >
+                                    Master Cost Center (.csv)
+                                  </a>
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    {isFinanceTeam && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={
+                            yearAllocs.filter(
+                              (a) =>
+                                !isAdhocAllocation(a) &&
+                                a.allocatedAmount - a.realizedAmount - a.heldAmount > 0,
+                            ).length === 0
+                          }
+                          title="Realokasi dana antar pos anggaran CapEx/OpEx dalam 1 lingkup Unit/Divisi (Total Perusahaan tetap)"
+                          onClick={openBudgetReallocModal}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <ArrowsLeftRight size={14} weight="bold" aria-hidden="true" />
+                          <span>Realokasi Anggaran</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={usableCostCenters.length === 0}
+                          title={
+                            usableCostCenters.length > 0
+                              ? "Import Data Anggaran untuk seluruh unit / Cost Center Aktif sekaligus"
+                              : "Aktif setelah kerangka Cost Center di-upload dan disetujui Finance Head"
+                          }
+                          onClick={openImportBudgetModal}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-brand bg-brand-subtle px-3 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <UploadSimple size={14} weight="bold" aria-hidden="true" />
+                          <span>Import Data Anggaran</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={usableCostCenters.length === 0}
+                          title={
+                            usableCostCenters.length > 0
+                              ? "Input Data Anggaran secara manual melalui form"
+                              : "Aktif setelah kerangka Cost Center di-upload dan disetujui Finance Head"
+                          }
+                          onClick={openManualBudgetModal}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-brand px-3 text-xs font-semibold text-brand-fg hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <Plus size={14} weight="bold" aria-hidden="true" />
+                          <span>Input Anggaran Manual</span>
+                        </button>
+                      </>
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 text-xs">
                     <label htmlFor="imp-table-year" className="sr-only">
@@ -2936,34 +3025,57 @@ export function BudgetingConsole() {
                   </div>
                 </div>
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[780px] border-collapse text-left text-xs">
+                  <table className="w-full min-w-[1140px] border-collapse text-left text-xs">
                     <thead>
                       <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
-                        <th className="px-4 py-2.5">Kode CC</th>
-                        <th className="px-4 py-2.5">Nama Unit</th>
-                        <th className="px-4 py-2.5">Tipe Anggaran</th>
-                        <th className="px-4 py-2.5">Nama Anggaran</th>
-                        <th className="px-4 py-2.5">Kuartal</th>
-                        <th className="px-4 py-2.5 text-right">Nominal / Sisa Anggaran</th>
-                        <th className="px-4 py-2.5 text-right">Detail</th>
+                        <th className="px-4 py-2.5 align-top">Kode CC</th>
+                        <th className="px-4 py-2.5 align-top">Nama Unit</th>
+                        <th className="px-4 py-2.5 align-top">Tipe Anggaran</th>
+                        <th className="px-4 py-2.5 align-top">Nama Anggaran</th>
+                        <th className="px-4 py-2.5 align-top">Kuartal</th>
+                        <th className="px-4 py-2.5 text-right align-top">
+                          <div>Mata Anggaran</div>
+                          <div className="text-[10px] font-normal text-ink-muted">Nominal pos ini</div>
+                        </th>
+                        <th className="px-4 py-2.5 text-right align-top">
+                          <div>Pagu</div>
+                          <div className="text-[10px] font-normal text-ink-muted">Khusus level ini</div>
+                        </th>
+                        <th className="px-4 py-2.5 text-right align-top">
+                          <div>Total dari Bawahan</div>
+                          <div className="text-[10px] font-normal text-ink-muted">Sub unit dan sub sub unit dibawahnya</div>
+                        </th>
+                        <th className="px-4 py-2.5 text-right align-top">
+                          <div>Total Anggaran</div>
+                          <div className="text-[10px] font-normal text-ink-muted">Sendiri + Bawahan</div>
+                        </th>
+                        <th className="px-4 py-2.5 text-right align-top">
+                          <div>Sisa Tersedia</div>
+                          <div className="text-[10px] font-normal text-ink-muted">Belum terpakai / di-hold</div>
+                        </th>
+                        <th className="px-4 py-2.5 text-right align-top">Detail</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
                       {filteredAllocs.length === 0 ? (
                         <tr>
-                          <td colSpan={7} className="px-4 py-8 text-center text-ink-secondary">
-                            Belum ada data anggaran aktif untuk tahun {impYear}. Gunakan tombol &quot;Import Data Anggaran&quot; di kanan atas.
+                          <td colSpan={11} className="px-4 py-8 text-center text-ink-secondary">
+                            Belum ada data anggaran aktif untuk tahun {impYear}. Gunakan tombol &quot;Download Template Anggaran&quot; lalu &quot;Import Data Anggaran&quot; di atas.
                           </td>
                         </tr>
                       ) : (
                         filteredAllocs.map((alloc) => {
                           const cc = ccMap.get(alloc.costCenterId);
-                          const remaining =
-                            alloc.allocatedAmount - alloc.realizedAmount - alloc.heldAmount;
+                          const ccNode = importRollupById.get(alloc.costCenterId);
+                          const remaining = Math.max(
+                            0,
+                            alloc.allocatedAmount - alloc.realizedAmount - alloc.heldAmount,
+                          );
                           const isPureAdhoc = alloc.budgetType === "ADHOC";
                           const namaAnggaranSummary = isPureAdhoc
                             ? "—"
                             : alloc.budgetName || `Anggaran ${alloc.budgetType} ${alloc.fiscalYear}`;
+                          const ccAvailable = ccNode?.rollupRemaining ?? remaining;
 
                           return (
                             <tr key={alloc.id} className="hover:bg-subtle/40">
@@ -2984,23 +3096,39 @@ export function BudgetingConsole() {
                                   </span>
                                 )}
                               </td>
-                              <td className="px-4 py-2.5 text-ink max-w-[240px] truncate" title={namaAnggaranSummary}>
+                              <td className="px-4 py-2.5 text-ink max-w-[220px] truncate" title={namaAnggaranSummary}>
                                 {namaAnggaranSummary}
                               </td>
                               <td className="px-4 py-2.5 font-mono font-semibold text-ink-secondary whitespace-nowrap">
                                 {isPureAdhoc ? "—" : (alloc.implementationQuarter ?? "Q1")}
                               </td>
                               <td className="px-4 py-2.5 text-right whitespace-nowrap">
-                                <p
-                                  className={`font-mono font-semibold tabular-nums-strict ${
-                                    remaining > 0 ? "text-success" : "text-danger"
-                                  }`}
-                                >
-                                  Sisa: {formatIDR(remaining)}
+                                <p className="font-mono font-semibold text-ink tabular-nums-strict">
+                                  {formatIDR(alloc.allocatedAmount)}
                                 </p>
-                                <p className="font-mono text-[10px] text-ink-muted tabular-nums-strict">
-                                  Total: {formatIDR(alloc.allocatedAmount)} · Hold: {formatIDR(alloc.heldAmount)}
-                                </p>
+                                {(alloc.heldAmount > 0 || alloc.realizedAmount > 0) && (
+                                  <p className="font-mono text-[10px] text-ink-muted tabular-nums-strict">
+                                    Sisa pos: {formatIDR(remaining)}
+                                  </p>
+                                )}
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-mono tabular-nums-strict whitespace-nowrap">
+                                {formatIDR(ccNode?.ownAllocated ?? 0)}
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-mono tabular-nums-strict text-ink-secondary whitespace-nowrap">
+                                {ccNode && ccNode.children.length > 0
+                                  ? formatIDR(ccNode.childrenAllocated)
+                                  : "-"}
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-mono font-semibold text-ink tabular-nums-strict whitespace-nowrap">
+                                {formatIDR(ccNode?.rollupAllocated ?? 0)}
+                              </td>
+                              <td
+                                className={`px-4 py-2.5 text-right font-mono font-semibold tabular-nums-strict whitespace-nowrap ${
+                                  ccAvailable > 0 ? "text-success" : "text-danger"
+                                }`}
+                              >
+                                {formatIDR(ccAvailable)}
                               </td>
                               <td className="px-4 py-2.5 text-right whitespace-nowrap">
                                 <button
@@ -3264,13 +3392,13 @@ export function BudgetingConsole() {
             </div>
 
             <div className="mt-4 space-y-4">
-              {/* Info format template (diunduh dari tombol Unduh Template Anggaran di tab Master Cost Center) */}
+              {/* Info format template (diunduh dari tombol Download Template Anggaran di tab Import Data Anggaran) */}
               <div className="rounded-[6px] border border-border bg-subtle/50 px-4 py-3 text-xs space-y-1">
                 <p className="font-semibold text-ink">
                   Unggah Template Data Anggaran (Excel / CSV)
                 </p>
                 <p className="text-ink-secondary">
-                  Gunakan file dari tombol <strong className="text-ink">&quot;Unduh Template Anggaran&quot;</strong> pada tab <strong className="text-ink">Master Cost Center</strong> (aktif setelah struktur Cost Center disetujui Finance Head).
+                  Gunakan file dari tombol <strong className="text-ink">&quot;Download Template Anggaran&quot;</strong> pada tab <strong className="text-ink">Import Data Anggaran</strong> (aktif setelah struktur Cost Center disetujui Finance Head).
                 </p>
                 <p className="text-ink-muted">
                   Urutan kolom: <code className="font-mono">Kode Unit</code> (Dropdown),{" "}
