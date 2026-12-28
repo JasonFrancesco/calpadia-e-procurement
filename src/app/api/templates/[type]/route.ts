@@ -26,12 +26,7 @@ export async function GET(
 
   if (type === "cost-center") {
     if (format === "csv") {
-      const csv = [
-        "unit,sub_unit,sub_sub_unit",
-        "IT,,",
-        "IT,Infra,",
-        "IT,Infra,Network",
-      ].join("\r\n");
+      const csv = "Unit,Sub Unit,Sub Sub Unit\r\n";
       return new NextResponse(csv, {
         status: 200,
         headers: {

@@ -15,16 +15,12 @@ export async function generateCostCenterTemplateBuffer(): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet("Cost_Centers");
 
-  // Template sesuai alur Repo Budgeting Bagian A: hanya unit, sub_unit, sub_sub_unit (kode otomatis oleh sistem)
+  // Template sesuai alur Repo Budgeting Bagian A: hanya header Unit, Sub Unit, Sub Sub Unit tanpa data contoh
   ws.columns = [
-    { header: "unit", key: "unit", width: 26 },
-    { header: "sub_unit", key: "sub_unit", width: 26 },
-    { header: "sub_sub_unit", key: "sub_sub_unit", width: 28 },
+    { header: "Unit", key: "unit", width: 26 },
+    { header: "Sub Unit", key: "sub_unit", width: 26 },
+    { header: "Sub Sub Unit", key: "sub_sub_unit", width: 28 },
   ];
-
-  ws.addRow({ unit: "IT", sub_unit: "", sub_sub_unit: "" });
-  ws.addRow({ unit: "IT", sub_unit: "Infra", sub_sub_unit: "" });
-  ws.addRow({ unit: "IT", sub_unit: "Infra", sub_sub_unit: "Network" });
 
   ws.getRow(1).font = { bold: true };
   const arrBuf = await wb.xlsx.writeBuffer();

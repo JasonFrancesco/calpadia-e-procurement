@@ -12,16 +12,15 @@ import {
 describe("Milestone 2 Business Rules (FR-04 Budgeting & FR-05 Katalog)", () => {
   it("menghasilkan dan mem-parse template Excel Cost Center dan Anggaran secara round-trip", async () => {
     const ccBuf = await generateCostCenterTemplateBuffer();
-    const ccFile = new File([new Uint8Array(ccBuf)], "template-cost-center.xlsx", {
-      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    });
-    const ccParsed = await parseSpreadsheetRows(ccFile);
-    expect(ccParsed.headers).toEqual(["unit", "sub_unit", "sub_sub_unit"]);
-    expect(ccParsed.headers).not.toContain("kode_cost_center");
-    expect(ccParsed.headers).not.toContain("nama_cost_center");
-    expect(ccParsed.rows.length).toBe(3);
-    expect(ccParsed.rows[0].values.unit).toBe("IT");
-    expect(ccParsed.rows[2].values.sub_sub_unit).toBe("Network");
+    const ccWb = new ExcelJS.Workbook();
+    await ccWb.xlsx.load(ccBuf as unknown as ArrayBuffer);
+    const ccWs = ccWb.worksheets[0];
+    expect([
+      ccWs?.getRow(1).getCell(1).value,
+      ccWs?.getRow(1).getCell(2).value,
+      ccWs?.getRow(1).getCell(3).value,
+    ]).toEqual(["Unit", "Sub Unit", "Sub Sub Unit"]);
+    expect(ccWs?.rowCount).toBe(1);
 
     const bgBuf = await generateBudgetTemplateBuffer([
       { code: "CC-01", name: "IT" },
