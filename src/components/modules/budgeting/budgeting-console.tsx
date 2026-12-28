@@ -452,21 +452,9 @@ export function BudgetingConsole() {
   const [budgetDetailTarget, setBudgetDetailTarget] = useState<BudgetAllocation | null>(null);
   const [resettingDemo, setResettingDemo] = useState(false);
 
-  // Bagian C2: Tambah Anggaran Baru (Langsung atau Buat Pos Baru dari sisa pos lain -> approval Finance Head)
+  // Bagian C2: Tambah Anggaran Baru (dari sisa pos CapEx/OpEx lain dalam 1 lingkup -> approval Finance Head)
   const [manualModalOpen, setManualModalOpen] = useState(false);
-  const [manualModalMode, setManualModalMode] = useState<"DIRECT" | "REALLOC_NEW">("DIRECT");
   const [manualYear, setManualYear] = useState(new Date().getFullYear());
-  const [manualRows, setManualRows] = useState<
-    {
-      key: string;
-      costCenterId: string;
-      budgetType: "CAPEX" | "OPEX" | "ADHOC";
-      budgetName: string;
-      implementationQuarter: "Q1" | "Q2" | "Q3" | "Q4" | "";
-      amount: string;
-      adhocAmount: string;
-    }[]
-  >([]);
   const [newPosTargetCcId, setNewPosTargetCcId] = useState("");
   const [newPosType, setNewPosType] = useState<"CAPEX" | "OPEX">("CAPEX");
   const [newPosQuarter, setNewPosQuarter] = useState<"Q1" | "Q2" | "Q3" | "Q4">("Q1");
@@ -1021,22 +1009,22 @@ export function BudgetingConsole() {
 
   const openManualBudgetModal = () => {
     const yr = impYear;
-    setManualModalMode("DIRECT");
     setManualYear(yr);
     setManualError(null);
-    const defaultCc = usableCostCenters[0] ?? null;
+    const defaultCc =
+      usableCostCenters.find((c) =>
+        data.budgetAllocations.some((a) => {
+          if (a.fiscalYear !== yr || isAdhocAllocation(a)) return false;
+          if (Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount) <= 0) {
+            return false;
+          }
+          const srcCc = data.costCenters.find((sc) => sc.id === a.costCenterId);
+          return Boolean(srcCc && isEligibleReallocationSource(srcCc, c));
+        }),
+      ) ??
+      usableCostCenters[0] ??
+      null;
     const defaultCcId = defaultCc?.id ?? "";
-    setManualRows([
-      {
-        key: makeKey(),
-        costCenterId: defaultCcId,
-        budgetType: "CAPEX",
-        budgetName: "",
-        implementationQuarter: "Q1",
-        amount: "",
-        adhocAmount: "",
-      },
-    ]);
     const eligibleSrc = defaultCc
       ? data.budgetAllocations.filter((a) => {
           if (a.fiscalYear !== yr || isAdhocAllocation(a)) return false;
@@ -1066,135 +1054,64 @@ export function BudgetingConsole() {
     setManualError(null);
     setNotice(null);
 
-    if (manualModalMode === "REALLOC_NEW") {
-      if (!newPosTargetCcId) {
-        setManualError("Pilih Cost Center tujuan terlebih dahulu.");
-        return;
-      }
-      if (newPosName.trim().length < 2) {
-        setManualError("Nama Anggaran baru wajib diisi (minimal 2 karakter).");
-        return;
-      }
-      if (newPosSources.length === 0) {
-        setManualError("Minimal pilih 1 Pos Anggaran sumber.");
-        return;
-      }
-      const payloadSources = [];
-      for (let i = 0; i < newPosSources.length; i++) {
-        const s = newPosSources[i];
-        const amt = Number(s.amount);
-        if (!s.sourceAllocationId) {
-          setManualError(`Sumber #${i + 1}: Pilih Pos Anggaran sumber terlebih dahulu.`);
-          return;
-        }
-        if (!Number.isFinite(amt) || amt <= 0) {
-          setManualError(`Sumber #${i + 1}: Nominal diambil wajib lebih dari 0.`);
-          return;
-        }
-        payloadSources.push({ sourceAllocationId: s.sourceAllocationId, amount: amt });
-      }
-
-      setManualSubmitting(true);
-      try {
-        const res = await fetch("/api/budgeting/reallocations", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            reallocationType: "BUDGET",
-            fiscalYear: manualYear,
-            sources: payloadSources,
-            targetCostCenterId: newPosTargetCcId,
-            targetAllocationId: undefined,
-            targetBudgetType: newPosType,
-            targetBudgetName: newPosName.trim(),
-            targetQuarter: newPosQuarter,
-            notes: newPosNotes.trim(),
-          }),
-        });
-        const json = (await res.json()) as { ok: boolean; error?: string; message?: string };
-        if (!json.ok) {
-          setManualError(json.error ?? "Gagal mengirim pengajuan pos anggaran baru.");
-          return;
-        }
-        setManualModalOpen(false);
-        setTab("imports");
-        setNotice({
-          type: "ok",
-          text: json.message ?? "Pengajuan pos anggaran baru dikirim ke List Approval Finance Head.",
-        });
-        await loadOverview();
-      } catch {
-        setManualError("Gangguan jaringan saat mengirim pengajuan pos anggaran baru.");
-      } finally {
-        setManualSubmitting(false);
-      }
+    if (!newPosTargetCcId) {
+      setManualError("Pilih Cost Center tujuan terlebih dahulu.");
       return;
     }
-
-    if (manualRows.length === 0) {
-      setManualError("Minimal harus ada 1 baris anggaran.");
+    if (newPosName.trim().length < 2) {
+      setManualError("Nama Anggaran baru wajib diisi (minimal 2 karakter).");
       return;
     }
-    const payloadItems = [];
-    for (let i = 0; i < manualRows.length; i++) {
-      const r = manualRows[i];
-      const isAdhoc = r.budgetType === "ADHOC";
-      const num = r.amount ? Number(r.amount) : 0;
-      if (!r.costCenterId) {
-        setManualError(`Baris #${i + 1}: Pilih Cost Center terlebih dahulu.`);
+    if (newPosSources.length === 0) {
+      setManualError("Minimal pilih 1 Pos Anggaran sumber.");
+      return;
+    }
+    const payloadSources = [];
+    for (let i = 0; i < newPosSources.length; i++) {
+      const s = newPosSources[i];
+      const amt = Number(s.amount);
+      if (!s.sourceAllocationId) {
+        setManualError(`Sumber #${i + 1}: Pilih Pos Anggaran sumber terlebih dahulu.`);
         return;
       }
-      if (!isAdhoc) {
-        if (r.budgetName.trim().length < 2) {
-          setManualError(`Baris #${i + 1}: Nama Anggaran wajib diisi (min. 2 karakter).`);
-          return;
-        }
-        if (!r.implementationQuarter) {
-          setManualError(`Baris #${i + 1}: Kuartal wajib dipilih untuk tipe CapEx/OpEx.`);
-          return;
-        }
-        if (!Number.isFinite(num) || num <= 0) {
-          setManualError(`Baris #${i + 1}: Mata Anggaran wajib angka lebih dari 0.`);
-          return;
-        }
-      } else if (!Number.isFinite(num) || num < 0) {
-        setManualError(`Baris #${i + 1}: Mata Anggaran Adhoc harus angka >= 0.`);
+      if (!Number.isFinite(amt) || amt <= 0) {
+        setManualError(`Sumber #${i + 1}: Nominal diambil wajib lebih dari 0.`);
         return;
       }
-      payloadItems.push({
-        costCenterId: r.costCenterId,
-        budgetType: r.budgetType,
-        budgetName: isAdhoc ? "" : r.budgetName.trim(),
-        implementationQuarter: isAdhoc ? null : r.implementationQuarter,
-        amount: num,
-        adhocAmount: 0,
-      });
+      payloadSources.push({ sourceAllocationId: s.sourceAllocationId, amount: amt });
     }
 
     setManualSubmitting(true);
     try {
-      const res = await fetch("/api/budgeting/imports/manual", {
+      const res = await fetch("/api/budgeting/reallocations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          reallocationType: "BUDGET",
           fiscalYear: manualYear,
-          items: payloadItems,
+          sources: payloadSources,
+          targetCostCenterId: newPosTargetCcId,
+          targetAllocationId: undefined,
+          targetBudgetType: newPosType,
+          targetBudgetName: newPosName.trim(),
+          targetQuarter: newPosQuarter,
+          notes: newPosNotes.trim(),
         }),
       });
       const json = (await res.json()) as { ok: boolean; error?: string; message?: string };
       if (!json.ok) {
-        setManualError(json.error ?? "Gagal mengirim pengajuan tambah anggaran baru.");
+        setManualError(json.error ?? "Gagal mengirim pengajuan anggaran baru.");
         return;
       }
       setManualModalOpen(false);
       setTab("imports");
       setNotice({
         type: "ok",
-        text: json.message ?? "Tambah anggaran baru dikirim ke List Approval Finance Head.",
+        text: json.message ?? "Pengajuan anggaran baru dikirim ke List Approval Finance Head.",
       });
       await loadOverview();
     } catch {
-      setManualError("Gangguan jaringan saat mengirim pengajuan tambah anggaran baru.");
+      setManualError("Gangguan jaringan saat mengirim pengajuan anggaran baru.");
     } finally {
       setManualSubmitting(false);
     }
@@ -3112,11 +3029,24 @@ export function BudgetingConsole() {
                         </button>
                         <button
                           type="button"
-                          disabled={usableCostCenters.length === 0}
+                          disabled={
+                            usableCostCenters.length === 0 ||
+                            !yearAllocs.some(
+                              (a) =>
+                                !isAdhocAllocation(a) &&
+                                a.allocatedAmount - a.realizedAmount - a.heldAmount > 0,
+                            )
+                          }
                           title={
-                            usableCostCenters.length > 0
-                              ? "Tambah anggaran baru (langsung atau buat pos baru dari sisa pos lain)"
-                              : "Aktif setelah kerangka Cost Center di-upload dan disetujui Finance Head"
+                            usableCostCenters.length === 0
+                              ? "Aktif setelah kerangka Cost Center di-upload dan disetujui Finance Head"
+                              : !yearAllocs.some(
+                                    (a) =>
+                                      !isAdhocAllocation(a) &&
+                                      a.allocatedAmount - a.realizedAmount - a.heldAmount > 0,
+                                  )
+                                ? "Belum ada sisa pos CapEx/OpEx aktif untuk dialokasikan ke anggaran baru"
+                                : "Tambah anggaran baru dengan mengambil sisa dari pos lain dalam 1 lingkup Unit/Divisi (Total Perusahaan tetap)"
                           }
                           onClick={openManualBudgetModal}
                           className="inline-flex h-8 items-center gap-1.5 rounded-[6px] bg-brand px-3 text-xs font-semibold text-brand-fg hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
@@ -5056,7 +4986,7 @@ export function BudgetingConsole() {
         );
       })()}
 
-      {/* MODAL TAMBAH ANGGARAN BARU */}
+      {/* MODAL ANGGARAN BARU (DARI SISA POS LAIN) */}
       {manualModalOpen && (() => {
         const selectedNewPosCc = usableCostCenters.find((c) => c.id === newPosTargetCcId) ?? null;
         const eligibleNewPosSources = data.budgetAllocations
@@ -5072,12 +5002,6 @@ export function BudgetingConsole() {
             const rem = Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount);
             return { alloc: a, cc: srcCc, remaining: rem };
           });
-        const hasAnyReallocSourceInYear = data.budgetAllocations.some(
-          (a) =>
-            a.fiscalYear === manualYear &&
-            !isAdhocAllocation(a) &&
-            a.allocatedAmount - a.realizedAmount - a.heldAmount > 0,
-        );
         const newPosTargetCcOptions: SearchableCcOption[] = usableCostCenters.map((cc) => ({
           id: cc.id,
           code: cc.code,
@@ -5116,24 +5040,22 @@ export function BudgetingConsole() {
           className="calpadia-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="Tambah Anggaran Baru"
+          aria-label="Anggaran Baru"
         >
           <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-[8px] border border-border bg-panel p-6 shadow-xl">
             <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
               <div>
                 <h2 className="text-base font-semibold text-ink">
-                  Tambah Anggaran Baru
+                  Anggaran Baru
                 </h2>
                 <p className="mt-0.5 text-xs text-ink-secondary">
-                  {manualModalMode === "DIRECT"
-                    ? "Tambahkan pos anggaran CapEx, OpEx, atau Adhoc (opsional 0 atau > 0, tanpa kuartal) untuk masing-masing Cost Center. Semua baris dikirim sebagai 1 batch ke List Approval Finance Head."
-                    : "Buat pos anggaran CapEx/OpEx baru dengan memindahkan sisa anggaran dari pos lain dalam 1 lingkup Unit/Divisi (Total Perusahaan tetap). Wajib approval Finance Head."}
+                  Buat anggaran CapEx/OpEx baru dengan memindahkan sisa anggaran dari pos lain dalam 1 lingkup Unit/Divisi (Total Perusahaan tetap). Wajib approval Finance Head.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setManualModalOpen(false)}
-                aria-label="Tutup modal tambah anggaran baru"
+                aria-label="Tutup modal anggaran baru"
                 className="text-ink-muted hover:text-ink"
               >
                 <X size={18} />
@@ -5147,268 +5069,244 @@ export function BudgetingConsole() {
                 </div>
               )}
 
-              <div className="flex flex-wrap items-end justify-between gap-3">
-                <div className="flex flex-wrap items-end gap-3">
-                  <div className="w-36">
-                    <label htmlFor="manual-year" className="field-label">
-                      Tahun Fiskal <span className="text-danger">*</span>
-                    </label>
-                    <input
-                      id="manual-year"
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={4}
-                      required
-                      value={manualYear ? String(manualYear) : ""}
-                      onChange={(e) => {
-                        const d = e.target.value.replace(/\D/g, "").slice(0, 4);
-                        setManualYear(d ? Number(d) : 0);
-                      }}
-                      className="field-control-sm font-mono"
+              <div className="w-36">
+                <label htmlFor="manual-year" className="field-label">
+                  Tahun Fiskal <span className="text-danger">*</span>
+                </label>
+                <input
+                  id="manual-year"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={4}
+                  required
+                  value={manualYear ? String(manualYear) : ""}
+                  onChange={(e) => {
+                    const d = e.target.value.replace(/\D/g, "").slice(0, 4);
+                    setManualYear(d ? Number(d) : 0);
+                  }}
+                  className="field-control-sm font-mono"
+                />
+              </div>
+
+              <div className="rounded-[6px] border border-brand/30 bg-brand-subtle/30 p-3.5 space-y-3">
+                <p className="text-xs font-semibold text-brand">
+                  1. Anggaran Baru (Menerima {formatIDR(totalNewPosTransfer)})
+                </p>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                  <div className="sm:col-span-6">
+                    <label className="field-label">Cost Center Tujuan *</label>
+                    <SearchableCostCenterSelect
+                      value={newPosTargetCcId}
+                      options={newPosTargetCcOptions}
+                      onChange={handleNewPosTargetCcChange}
+                      placeholder="Pilih Cost Center tujuan..."
+                      emptyMessage="Cost Center tujuan tidak ditemukan."
                     />
                   </div>
-                  <div className="inline-flex rounded-[6px] border border-border bg-subtle/50 p-0.5 text-xs font-semibold">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setManualModalMode("DIRECT");
-                        setManualError(null);
-                      }}
-                      className={`rounded-[5px] px-3 py-1.5 transition-colors ${
-                        manualModalMode === "DIRECT"
-                          ? "bg-brand text-brand-fg"
-                          : "text-ink-secondary hover:text-ink"
-                      }`}
+                  <div className="sm:col-span-3">
+                    <label className="field-label">Tipe *</label>
+                    <select
+                      value={newPosType}
+                      onChange={(e) => setNewPosType(e.target.value as "CAPEX" | "OPEX")}
+                      className="field-control-sm font-mono"
                     >
-                      Anggaran Baru
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!hasAnyReallocSourceInYear}
-                      title={
-                        hasAnyReallocSourceInYear
-                          ? "Buat pos anggaran baru dengan mengambil sisa dari pos lain 1 lingkup"
-                          : "Belum ada sisa pos CapEx/OpEx aktif untuk tahun ini"
+                      <option value="CAPEX">CapEx</option>
+                      <option value="OPEX">OpEx</option>
+                    </select>
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="field-label">Kuartal *</label>
+                    <select
+                      value={newPosQuarter}
+                      onChange={(e) =>
+                        setNewPosQuarter(e.target.value as "Q1" | "Q2" | "Q3" | "Q4")
                       }
-                      onClick={() => {
-                        setManualModalMode("REALLOC_NEW");
-                        setManualError(null);
-                      }}
-                      className={`rounded-[5px] px-3 py-1.5 transition-colors disabled:opacity-40 ${
-                        manualModalMode === "REALLOC_NEW"
-                          ? "bg-brand text-brand-fg"
-                          : "text-ink-secondary hover:text-ink"
-                      }`}
+                      className="field-control-sm font-mono"
                     >
-                      Buat Pos Baru (Dari Sisa Pos Lain)
-                    </button>
+                      <option value="Q1">Q1</option>
+                      <option value="Q2">Q2</option>
+                      <option value="Q3">Q3</option>
+                      <option value="Q4">Q4</option>
+                    </select>
+                  </div>
+                  <div className="sm:col-span-6">
+                    <label className="field-label">Nama Anggaran Baru *</label>
+                    <input
+                      type="text"
+                      required
+                      value={newPosName}
+                      onChange={(e) => setNewPosName(e.target.value)}
+                      placeholder="Contoh: Tambahan Server Infra"
+                      className="field-control-sm"
+                    />
+                  </div>
+                  <div className="sm:col-span-6">
+                    <label className="field-label">Alasan / Catatan (Opsional)</label>
+                    <input
+                      type="text"
+                      value={newPosNotes}
+                      onChange={(e) => setNewPosNotes(e.target.value)}
+                      placeholder="Contoh: Tambah anggaran baru dari sisa pos 1 lingkup"
+                      className="field-control-sm"
+                    />
                   </div>
                 </div>
-                {manualModalMode === "DIRECT" && (
+              </div>
+
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-ink">
+                    2. Pos Anggaran Sumber (CapEx / OpEx dalam 1 Lingkup {selectedNewPosCc?.unitName ?? "-"} · Sisa &gt; 0)
+                  </p>
                   <button
                     type="button"
-                    onClick={() =>
-                      setManualRows((prev) => [
+                    onClick={() => {
+                      const usedMap = new Map<string, number>();
+                      for (const r of newPosSources) {
+                        if (!r.sourceAllocationId) continue;
+                        const amt = Number.isFinite(Number(r.amount))
+                          ? Math.max(0, Number(r.amount))
+                          : 0;
+                        usedMap.set(
+                          r.sourceAllocationId,
+                          (usedMap.get(r.sourceAllocationId) ?? 0) + amt,
+                        );
+                      }
+                      const nextAvailable = eligibleNewPosSources.find(
+                        (item) => item.remaining - (usedMap.get(item.alloc.id) ?? 0) > 0,
+                      );
+                      setNewPosSources((prev) => [
                         ...prev,
                         {
                           key: makeKey(),
-                          costCenterId: usableCostCenters[0]?.id ?? "",
-                          budgetType: "CAPEX",
-                          budgetName: "",
-                          implementationQuarter: "Q1",
+                          sourceAllocationId: nextAvailable?.alloc.id ?? "",
                           amount: "",
-                          adhocAmount: "",
                         },
-                      ])
-                    }
-                    className="btn-secondary h-9 px-3 text-xs"
+                      ]);
+                    }}
+                    className="btn-secondary h-8 px-3 text-xs"
                   >
                     <Plus size={14} weight="bold" aria-hidden="true" />
-                    <span>Tambah Baris Anggaran</span>
+                    <span>Tambah Pos Sumber</span>
                   </button>
-                )}
-              </div>
+                </div>
 
-              {manualModalMode === "DIRECT" ? (
-                <>
+                {newPosSources.map((src, idx) => {
+                  const usedByOtherRows = new Map<string, number>();
+                  for (const r of newPosSources) {
+                    if (r.key === src.key || !r.sourceAllocationId) continue;
+                    const amt = Number.isFinite(Number(r.amount))
+                      ? Math.max(0, Number(r.amount))
+                      : 0;
+                    usedByOtherRows.set(
+                      r.sourceAllocationId,
+                      (usedByOtherRows.get(r.sourceAllocationId) ?? 0) + amt,
+                    );
+                  }
+                  const rowAllocOptions: SearchableCcOption[] = eligibleNewPosSources
+                    .map(({ alloc, cc, remaining }) => {
+                      const remLeft = Math.max(
+                        0,
+                        remaining - (usedByOtherRows.get(alloc.id) ?? 0),
+                      );
+                      return { alloc, cc, remLeft };
+                    })
+                    .filter((item) => item.remLeft > 0)
+                    .map(({ alloc, cc, remLeft }) => ({
+                      id: alloc.id,
+                      code: `${cc.code} · ${alloc.budgetType}`,
+                      name: `${alloc.budgetName} (${cc.ownName} · ${alloc.implementationQuarter ?? "Q1"})`,
+                      levelType: cc.levelType,
+                      sublabel: `Sisa ${formatIDR(remLeft)}`,
+                    }));
+                  const chosen = eligibleNewPosSources.find(
+                    (item) => item.alloc.id === src.sourceAllocationId,
+                  );
+                  const chosenRem = chosen
+                    ? Math.max(
+                        0,
+                        chosen.remaining - (usedByOtherRows.get(chosen.alloc.id) ?? 0),
+                      )
+                    : 0;
+                  const amtNum = Number(src.amount || 0);
+                  const overSource = chosen && amtNum > chosenRem;
 
-              <div className="space-y-3">
-                {manualRows.map((row, idx) => (
-                  <div
-                    key={row.key}
-                    className="rounded-[6px] border border-border bg-subtle/40 p-3.5 space-y-3"
-                  >
-                    <div className="flex items-center justify-between text-xs font-semibold text-ink-secondary">
-                      <span>Pos Anggaran #{idx + 1}</span>
-                      {manualRows.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setManualRows((prev) => prev.filter((r) => r.key !== row.key))
-                          }
-                          className="inline-flex items-center gap-1 text-danger hover:underline"
-                        >
-                          <Trash size={13} aria-hidden="true" />
-                          <span>Hapus</span>
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                      <div className="sm:col-span-5">
-                        <label className="field-label">Cost Center Aktif *</label>
-                        <select
-                          value={row.costCenterId}
-                          onChange={(e) =>
-                            setManualRows((prev) =>
-                              prev.map((r) =>
-                                r.key === row.key ? { ...r, costCenterId: e.target.value } : r,
-                              ),
-                            )
-                          }
-                          className="field-control-sm"
-                          required
-                        >
-                          {usableCostCenters.map((cc) => (
-                            <option key={cc.id} value={cc.id}>
-                              {cc.code} — {cc.name}
-                            </option>
-                          ))}
-                        </select>
+                  return (
+                    <div
+                      key={src.key}
+                      className="rounded-[6px] border border-border bg-subtle/40 p-3 space-y-2"
+                    >
+                      <div className="flex items-center justify-between text-xs font-semibold text-ink-secondary">
+                        <span>Sumber #{idx + 1}</span>
+                        {newPosSources.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setNewPosSources((prev) =>
+                                prev.filter((r) => r.key !== src.key),
+                              )
+                            }
+                            className="inline-flex items-center gap-1 text-danger hover:underline"
+                          >
+                            <Trash size={13} aria-hidden="true" />
+                            <span>Hapus</span>
+                          </button>
+                        )}
                       </div>
-
-                      <div className="sm:col-span-2">
-                        <label className="field-label">Tipe *</label>
-                        <select
-                          value={row.budgetType}
-                          onChange={(e) => {
-                            const nextType = e.target.value as "CAPEX" | "OPEX" | "ADHOC";
-                            setManualRows((prev) =>
-                              prev.map((r) =>
-                                r.key === row.key
-                                  ? {
-                                      ...r,
-                                      budgetType: nextType,
-                                      implementationQuarter:
-                                        nextType === "ADHOC"
-                                          ? ""
-                                          : r.implementationQuarter || "Q1",
-                                      budgetName: nextType === "ADHOC" ? "" : r.budgetName,
-                                    }
-                                  : r,
-                              ),
-                            );
-                          }}
-                          className="field-control-sm font-mono"
-                        >
-                          <option value="CAPEX">CapEx</option>
-                          <option value="OPEX">OpEx</option>
-                          <option value="ADHOC">Adhoc</option>
-                        </select>
-                      </div>
-
-                      <div className="sm:col-span-2">
-                        <label className="field-label">
-                          Kuartal {row.budgetType === "ADHOC" ? "(—)" : "*"}
-                        </label>
-                        <select
-                          value={row.budgetType === "ADHOC" ? "" : row.implementationQuarter}
-                          disabled={row.budgetType === "ADHOC"}
-                          onChange={(e) =>
-                            setManualRows((prev) =>
-                              prev.map((r) =>
-                                r.key === row.key
-                                  ? {
-                                      ...r,
-                                      implementationQuarter: e.target.value as
-                                        | "Q1"
-                                        | "Q2"
-                                        | "Q3"
-                                        | "Q4",
-                                    }
-                                  : r,
-                              ),
-                            )
-                          }
-                          className="field-control-sm font-mono disabled:opacity-60"
-                        >
-                          {row.budgetType === "ADHOC" ? (
-                            <option value="">— (Tanpa Kuartal)</option>
-                          ) : (
-                            <>
-                              <option value="Q1">Q1</option>
-                              <option value="Q2">Q2</option>
-                              <option value="Q3">Q3</option>
-                              <option value="Q4">Q4</option>
-                            </>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                        <div className="sm:col-span-8">
+                          <label className="field-label">Pos Anggaran Sumber *</label>
+                          <SearchableCostCenterSelect
+                            value={src.sourceAllocationId}
+                            options={rowAllocOptions}
+                            onChange={(nextAllocId) =>
+                              setNewPosSources((prev) =>
+                                prev.map((r) =>
+                                  r.key === src.key
+                                    ? { ...r, sourceAllocationId: nextAllocId }
+                                    : r,
+                                ),
+                              )
+                            }
+                            placeholder="Cari pos anggaran CapEx/OpEx sumber..."
+                            emptyMessage={`Tidak ada sisa pos CapEx/OpEx tersedia dalam 1 lingkup ${selectedNewPosCc?.unitName ?? "Unit ini"}.`}
+                          />
+                        </div>
+                        <div className="sm:col-span-4">
+                          <label className="field-label">Nominal Diambil (Rp) *</label>
+                          <NominalInput
+                            required
+                            value={src.amount}
+                            onValueChange={(v) =>
+                              setNewPosSources((prev) =>
+                                prev.map((r) =>
+                                  r.key === src.key ? { ...r, amount: v } : r,
+                                ),
+                              )
+                            }
+                            placeholder="Contoh: 100.000.000"
+                            className="field-control-sm font-mono"
+                          />
+                          {overSource && (
+                            <p className="mt-1 text-[11px] font-semibold text-danger">
+                              Melebihi Sisa Tersedia ({formatIDR(chosenRem)})
+                            </p>
                           )}
-                        </select>
-                      </div>
-
-                      <div className="sm:col-span-3">
-                        <label className="field-label">
-                          Mata Anggaran (Rp) {row.budgetType === "ADHOC" ? "(Opsional)" : "*"}
-                        </label>
-                        <NominalInput
-                          required={row.budgetType !== "ADHOC"}
-                          value={row.amount}
-                          onValueChange={(v) =>
-                            setManualRows((prev) =>
-                              prev.map((r) =>
-                                r.key === row.key ? { ...r, amount: v } : r,
-                              ),
-                            )
-                          }
-                          placeholder={
-                            row.budgetType === "ADHOC"
-                              ? "0 (Opsional, 0 atau > 0)"
-                              : "Contoh: 500.000.000"
-                          }
-                          className="field-control-sm font-mono"
-                        />
-                      </div>
-
-                      <div className="sm:col-span-12">
-                        <label className="field-label">
-                          Nama Anggaran {row.budgetType === "ADHOC" ? "(Tidak diperlukan)" : "*"}
-                        </label>
-                        <input
-                          type="text"
-                          required={row.budgetType !== "ADHOC"}
-                          disabled={row.budgetType === "ADHOC"}
-                          value={row.budgetType === "ADHOC" ? "" : row.budgetName}
-                          onChange={(e) =>
-                            setManualRows((prev) =>
-                              prev.map((r) =>
-                                r.key === row.key ? { ...r, budgetName: e.target.value } : r,
-                              ),
-                            )
-                          }
-                          placeholder={
-                            row.budgetType === "ADHOC"
-                              ? "Tidak diperlukan untuk tipe Adhoc"
-                              : "Contoh: Pengadaan Server Core"
-                          }
-                          className="field-control-sm disabled:opacity-60"
-                        />
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
                 <div className="text-xs text-ink-secondary">
-                  Total Batch ({manualRows.length} baris):{" "}
+                  Total Dipindahkan:{" "}
                   <span className="font-mono text-sm font-semibold text-brand tabular-nums-strict">
-                    {formatIDR(
-                      manualRows.reduce(
-                        (sum, r) =>
-                          sum +
-                          (Number.isFinite(Number(r.amount)) ? Math.max(0, Number(r.amount)) : 0),
-                        0,
-                      ),
-                    )}
+                    {formatIDR(totalNewPosTransfer)}
+                  </span>{" "}
+                  <span className="rounded-[4px] bg-success-bg px-1.5 py-0.5 text-[10px] font-semibold text-success">
+                    Total Perusahaan Tetap
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -5421,258 +5319,15 @@ export function BudgetingConsole() {
                   </button>
                   <button
                     type="submit"
-                    disabled={manualSubmitting}
+                    disabled={manualSubmitting || totalNewPosTransfer <= 0}
                     className="btn-primary h-9 px-4 text-xs disabled:opacity-50"
                   >
-                    {manualSubmitting ? "Mengirim..." : "Submit ke Approval Finance Head"}
+                    {manualSubmitting
+                      ? "Mengirim..."
+                      : "Submit Anggaran Baru ke Finance Head"}
                   </button>
                 </div>
               </div>
-                </>
-              ) : (
-                <>
-                  <div className="rounded-[6px] border border-brand/30 bg-brand-subtle/30 p-3.5 space-y-3">
-                    <p className="text-xs font-semibold text-brand">
-                      1. Pos Anggaran Baru (Menerima {formatIDR(totalNewPosTransfer)})
-                    </p>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                      <div className="sm:col-span-6">
-                        <label className="field-label">Cost Center Tujuan *</label>
-                        <SearchableCostCenterSelect
-                          value={newPosTargetCcId}
-                          options={newPosTargetCcOptions}
-                          onChange={handleNewPosTargetCcChange}
-                          placeholder="Pilih Cost Center tujuan..."
-                          emptyMessage="Cost Center tujuan tidak ditemukan."
-                        />
-                      </div>
-                      <div className="sm:col-span-3">
-                        <label className="field-label">Tipe *</label>
-                        <select
-                          value={newPosType}
-                          onChange={(e) => setNewPosType(e.target.value as "CAPEX" | "OPEX")}
-                          className="field-control-sm font-mono"
-                        >
-                          <option value="CAPEX">CapEx</option>
-                          <option value="OPEX">OpEx</option>
-                        </select>
-                      </div>
-                      <div className="sm:col-span-3">
-                        <label className="field-label">Kuartal *</label>
-                        <select
-                          value={newPosQuarter}
-                          onChange={(e) =>
-                            setNewPosQuarter(e.target.value as "Q1" | "Q2" | "Q3" | "Q4")
-                          }
-                          className="field-control-sm font-mono"
-                        >
-                          <option value="Q1">Q1</option>
-                          <option value="Q2">Q2</option>
-                          <option value="Q3">Q3</option>
-                          <option value="Q4">Q4</option>
-                        </select>
-                      </div>
-                      <div className="sm:col-span-6">
-                        <label className="field-label">Nama Anggaran Baru *</label>
-                        <input
-                          type="text"
-                          required
-                          value={newPosName}
-                          onChange={(e) => setNewPosName(e.target.value)}
-                          placeholder="Contoh: Tambahan Server Infra"
-                          className="field-control-sm"
-                        />
-                      </div>
-                      <div className="sm:col-span-6">
-                        <label className="field-label">Alasan / Catatan (Opsional)</label>
-                        <input
-                          type="text"
-                          value={newPosNotes}
-                          onChange={(e) => setNewPosNotes(e.target.value)}
-                          placeholder="Contoh: Buat pos baru dari sisa pos 1 lingkup"
-                          className="field-control-sm"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-xs font-semibold text-ink">
-                        2. Pos Anggaran Sumber (CapEx / OpEx dalam 1 Lingkup {selectedNewPosCc?.unitName ?? "-"} · Sisa &gt; 0)
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const usedMap = new Map<string, number>();
-                          for (const r of newPosSources) {
-                            if (!r.sourceAllocationId) continue;
-                            const amt = Number.isFinite(Number(r.amount))
-                              ? Math.max(0, Number(r.amount))
-                              : 0;
-                            usedMap.set(
-                              r.sourceAllocationId,
-                              (usedMap.get(r.sourceAllocationId) ?? 0) + amt,
-                            );
-                          }
-                          const nextAvailable = eligibleNewPosSources.find(
-                            (item) => item.remaining - (usedMap.get(item.alloc.id) ?? 0) > 0,
-                          );
-                          setNewPosSources((prev) => [
-                            ...prev,
-                            {
-                              key: makeKey(),
-                              sourceAllocationId: nextAvailable?.alloc.id ?? "",
-                              amount: "",
-                            },
-                          ]);
-                        }}
-                        className="btn-secondary h-8 px-3 text-xs"
-                      >
-                        <Plus size={14} weight="bold" aria-hidden="true" />
-                        <span>Tambah Pos Sumber</span>
-                      </button>
-                    </div>
-
-                    {newPosSources.map((src, idx) => {
-                      const usedByOtherRows = new Map<string, number>();
-                      for (const r of newPosSources) {
-                        if (r.key === src.key || !r.sourceAllocationId) continue;
-                        const amt = Number.isFinite(Number(r.amount))
-                          ? Math.max(0, Number(r.amount))
-                          : 0;
-                        usedByOtherRows.set(
-                          r.sourceAllocationId,
-                          (usedByOtherRows.get(r.sourceAllocationId) ?? 0) + amt,
-                        );
-                      }
-                      const rowAllocOptions: SearchableCcOption[] = eligibleNewPosSources
-                        .map(({ alloc, cc, remaining }) => {
-                          const remLeft = Math.max(
-                            0,
-                            remaining - (usedByOtherRows.get(alloc.id) ?? 0),
-                          );
-                          return { alloc, cc, remLeft };
-                        })
-                        .filter((item) => item.remLeft > 0)
-                        .map(({ alloc, cc, remLeft }) => ({
-                          id: alloc.id,
-                          code: `${cc.code} · ${alloc.budgetType}`,
-                          name: `${alloc.budgetName} (${cc.ownName} · ${alloc.implementationQuarter ?? "Q1"})`,
-                          levelType: cc.levelType,
-                          sublabel: `Sisa ${formatIDR(remLeft)}`,
-                        }));
-                      const chosen = eligibleNewPosSources.find(
-                        (item) => item.alloc.id === src.sourceAllocationId,
-                      );
-                      const chosenRem = chosen
-                        ? Math.max(
-                            0,
-                            chosen.remaining - (usedByOtherRows.get(chosen.alloc.id) ?? 0),
-                          )
-                        : 0;
-                      const amtNum = Number(src.amount || 0);
-                      const overSource = chosen && amtNum > chosenRem;
-
-                      return (
-                        <div
-                          key={src.key}
-                          className="rounded-[6px] border border-border bg-subtle/40 p-3 space-y-2"
-                        >
-                          <div className="flex items-center justify-between text-xs font-semibold text-ink-secondary">
-                            <span>Sumber #{idx + 1}</span>
-                            {newPosSources.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setNewPosSources((prev) =>
-                                    prev.filter((r) => r.key !== src.key),
-                                  )
-                                }
-                                className="inline-flex items-center gap-1 text-danger hover:underline"
-                              >
-                                <Trash size={13} aria-hidden="true" />
-                                <span>Hapus</span>
-                              </button>
-                            )}
-                          </div>
-                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                            <div className="sm:col-span-8">
-                              <label className="field-label">Pos Anggaran Sumber *</label>
-                              <SearchableCostCenterSelect
-                                value={src.sourceAllocationId}
-                                options={rowAllocOptions}
-                                onChange={(nextAllocId) =>
-                                  setNewPosSources((prev) =>
-                                    prev.map((r) =>
-                                      r.key === src.key
-                                        ? { ...r, sourceAllocationId: nextAllocId }
-                                        : r,
-                                    ),
-                                  )
-                                }
-                                placeholder="Cari pos anggaran CapEx/OpEx sumber..."
-                                emptyMessage={`Tidak ada sisa pos CapEx/OpEx tersedia dalam 1 lingkup ${selectedNewPosCc?.unitName ?? "Unit ini"}.`}
-                              />
-                            </div>
-                            <div className="sm:col-span-4">
-                              <label className="field-label">Nominal Diambil (Rp) *</label>
-                              <NominalInput
-                                required
-                                value={src.amount}
-                                onValueChange={(v) =>
-                                  setNewPosSources((prev) =>
-                                    prev.map((r) =>
-                                      r.key === src.key ? { ...r, amount: v } : r,
-                                    ),
-                                  )
-                                }
-                                placeholder="Contoh: 100.000.000"
-                                className="field-control-sm font-mono"
-                              />
-                              {overSource && (
-                                <p className="mt-1 text-[11px] font-semibold text-danger">
-                                  Melebihi Sisa Tersedia ({formatIDR(chosenRem)})
-                                </p>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
-                    <div className="text-xs text-ink-secondary">
-                      Total Dipindahkan:{" "}
-                      <span className="font-mono text-sm font-semibold text-brand tabular-nums-strict">
-                        {formatIDR(totalNewPosTransfer)}
-                      </span>{" "}
-                      <span className="rounded-[4px] bg-success-bg px-1.5 py-0.5 text-[10px] font-semibold text-success">
-                        Total Perusahaan Tetap
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setManualModalOpen(false)}
-                        className="btn-secondary h-9 px-4 text-xs"
-                      >
-                        Batal
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={manualSubmitting || totalNewPosTransfer <= 0}
-                        className="btn-primary h-9 px-4 text-xs disabled:opacity-50"
-                      >
-                        {manualSubmitting
-                          ? "Mengirim..."
-                          : "Submit Pos Baru ke Finance Head"}
-                      </button>
-                    </div>
-                  </div>
-                </>
-              )}
             </form>
           </div>
         </div>
