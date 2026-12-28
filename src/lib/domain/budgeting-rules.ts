@@ -586,6 +586,13 @@ export interface BudgetRollupNode {
   rollupRealized: number;
   rollupHeld: number;
   rollupRemaining: number;
+  ownPagu: number;
+  ownMataAnggaran: number;
+  childrenPagu: number;
+  rollupPagu: number;
+  rollupMataAnggaran: number;
+  ownPaguRemaining: number;
+  rollupPaguRemaining: number;
   capexAllocated: number;
   opexAllocated: number;
   capexRemaining: number;
@@ -600,6 +607,9 @@ export interface CompanyBudgetRollupSummary {
   companyRealized: number;
   companyHeld: number;
   companyRemaining: number;
+  companyPagu: number;
+  companyMataAnggaran: number;
+  companyPaguRemaining: number;
   companyCapexAllocated: number;
   companyOpexAllocated: number;
   companyCapexRemaining: number;
@@ -661,6 +671,8 @@ export function computeBudgetRollupSummary(params: {
 
     const ownAllocated = directAllocated;
     const ownRemaining = Math.max(0, directAllocated - ownRealized - ownHeld);
+    const ownPagu = Math.max(0, Number(cc.paguAmount ?? 0));
+    const ownMataAnggaran = directAllocated;
 
     const childRecords = (childrenMap.get(cc.id) ?? [])
       .filter((c) => !visited.has(c.id))
@@ -671,6 +683,8 @@ export function computeBudgetRollupSummary(params: {
     const childrenRealized = childNodes.reduce((s, c) => s + c.rollupRealized, 0);
     const childrenHeld = childNodes.reduce((s, c) => s + c.rollupHeld, 0);
     const childrenRemaining = childNodes.reduce((s, c) => s + c.rollupRemaining, 0);
+    const childrenPagu = childNodes.reduce((s, c) => s + c.rollupPagu, 0);
+    const childrenMataAnggaran = childNodes.reduce((s, c) => s + c.rollupMataAnggaran, 0);
     const childrenCapexAlloc = childNodes.reduce((s, c) => s + c.capexAllocated, 0);
     const childrenOpexAlloc = childNodes.reduce((s, c) => s + c.opexAllocated, 0);
     const childrenCapexRem = childNodes.reduce((s, c) => s + c.capexRemaining, 0);
@@ -680,6 +694,10 @@ export function computeBudgetRollupSummary(params: {
     const rollupRealized = ownRealized + childrenRealized;
     const rollupHeld = ownHeld + childrenHeld;
     const rollupRemaining = ownRemaining + childrenRemaining;
+    const rollupPagu = ownPagu + childrenPagu;
+    const rollupMataAnggaran = ownMataAnggaran + childrenMataAnggaran;
+    const ownPaguRemaining = ownPagu > 0 ? ownPagu - ownMataAnggaran : 0;
+    const rollupPaguRemaining = rollupPagu > 0 ? rollupPagu - rollupMataAnggaran : 0;
 
     return {
       costCenterId: cc.id,
@@ -697,6 +715,13 @@ export function computeBudgetRollupSummary(params: {
       rollupRealized,
       rollupHeld,
       rollupRemaining,
+      ownPagu,
+      ownMataAnggaran,
+      childrenPagu,
+      rollupPagu,
+      rollupMataAnggaran,
+      ownPaguRemaining,
+      rollupPaguRemaining,
       capexAllocated: ownCapexAlloc + childrenCapexAlloc,
       opexAllocated: ownOpexAlloc + childrenOpexAlloc,
       capexRemaining: ownCapexRem + childrenCapexRem,
@@ -717,6 +742,9 @@ export function computeBudgetRollupSummary(params: {
   const companyRealized = units.reduce((s, u) => s + u.rollupRealized, 0);
   const companyHeld = units.reduce((s, u) => s + u.rollupHeld, 0);
   const companyRemaining = units.reduce((s, u) => s + u.rollupRemaining, 0);
+  const companyPagu = units.reduce((s, u) => s + u.rollupPagu, 0);
+  const companyMataAnggaran = units.reduce((s, u) => s + u.rollupMataAnggaran, 0);
+  const companyPaguRemaining = companyPagu > 0 ? companyPagu - companyMataAnggaran : 0;
 
   return {
     fiscalYear: params.fiscalYear,
@@ -724,6 +752,9 @@ export function computeBudgetRollupSummary(params: {
     companyRealized,
     companyHeld,
     companyRemaining,
+    companyPagu,
+    companyMataAnggaran,
+    companyPaguRemaining,
     companyCapexAllocated: units.reduce((s, u) => s + u.capexAllocated, 0),
     companyOpexAllocated: units.reduce((s, u) => s + u.opexAllocated, 0),
     companyCapexRemaining: units.reduce((s, u) => s + u.capexRemaining, 0),
@@ -797,6 +828,7 @@ export function validateBudgetItemsAgainstPagu(params: {
     const cc = ccMap.get(ccId);
     if (!cc) continue;
     const paguAmount = Math.max(0, Number(cc.paguAmount ?? 0));
+    if (paguAmount <= 0) continue;
 
     const existingForCc = params.existingAllocations.filter(
       (a) => a.costCenterId === ccId && a.fiscalYear === params.fiscalYear,
@@ -943,6 +975,7 @@ export interface RawCostCenterImportRow {
   unit?: string | null;
   subUnit?: string | null;
   subSubUnit?: string | null;
+  pagu?: string | number | null;
 }
 
 export interface ExpandedCostCenterImportItem {
@@ -956,6 +989,7 @@ export interface ExpandedCostCenterImportItem {
   hierarchyKey: string;
   parentKey: string | null;
   autoExpandedParent: boolean;
+  paguAmount: number;
 }
 
 export interface CostCenterImportRowError {
@@ -1054,6 +1088,23 @@ export function expandCostCenterImportRows(params: {
       continue;
     }
 
+    let paguNum = 0;
+    const rawPaguStr =
+      row.pagu === undefined || row.pagu === null ? "" : String(row.pagu).trim();
+    if (rawPaguStr !== "") {
+      const cleanedPagu = rawPaguStr.replace(/^rp\s*/i, "").replace(/[.,\s]/g, "").trim();
+      if (!/^\d+$/.test(cleanedPagu) || !Number.isFinite(Number(cleanedPagu))) {
+        rowErrors.push({
+          rowNo: row.rowNo,
+          column: "pagu",
+          value: rawPaguStr,
+          message: "Kolom Pagu wajib berupa angka numerik >= 0 (atau kosongkan jika 0).",
+        });
+        continue;
+      }
+      paguNum = Number(cleanedPagu);
+    }
+
     const leafLevel: CostCenterLevelType = subSubUnitName
       ? "SUB_SUB_UNIT"
       : subUnitName
@@ -1104,6 +1155,7 @@ export function expandCostCenterImportRows(params: {
       canonicalUnitName = batchUnit.unitName;
       if (leafLevel === "UNIT") {
         batchUnit.autoExpandedParent = false;
+        if (paguNum > 0) batchUnit.paguAmount = paguNum;
       }
     } else {
       canonicalUnitName = unitName;
@@ -1118,6 +1170,7 @@ export function expandCostCenterImportRows(params: {
         hierarchyKey: unitKey,
         parentKey: null,
         autoExpandedParent: leafLevel !== "UNIT",
+        paguAmount: leafLevel === "UNIT" ? paguNum : 0,
       });
     }
 
@@ -1157,6 +1210,7 @@ export function expandCostCenterImportRows(params: {
         batchSubUnit.subUnitName ?? batchSubUnit.ownName;
       if (leafLevel === "SUB_UNIT") {
         batchSubUnit.autoExpandedParent = false;
+        if (paguNum > 0) batchSubUnit.paguAmount = paguNum;
       }
     } else {
       canonicalSubUnitName = subUnitName!;
@@ -1171,6 +1225,7 @@ export function expandCostCenterImportRows(params: {
         hierarchyKey: subUnitKey,
         parentKey: unitKey,
         autoExpandedParent: leafLevel !== "SUB_UNIT",
+        paguAmount: leafLevel === "SUB_UNIT" ? paguNum : 0,
       });
     }
 
@@ -1212,6 +1267,7 @@ export function expandCostCenterImportRows(params: {
       hierarchyKey: subSubUnitKey,
       parentKey: subUnitKey,
       autoExpandedParent: false,
+      paguAmount: paguNum,
     });
   }
 

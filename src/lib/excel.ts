@@ -15,13 +15,15 @@ export async function generateCostCenterTemplateBuffer(): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet("Cost_Centers");
 
-  // Template sesuai alur Repo Budgeting Bagian A: hanya header Unit, Sub Unit, Sub Sub Unit tanpa data contoh
+  // Template sesuai alur Repo Budgeting Bagian A: header Unit, Sub Unit, Sub Sub Unit, dan Pagu (opsional) tanpa data contoh
   ws.columns = [
     { header: "Unit", key: "unit", width: 26 },
     { header: "Sub Unit", key: "sub_unit", width: 26 },
     { header: "Sub Sub Unit", key: "sub_sub_unit", width: 28 },
+    { header: "Pagu", key: "pagu", width: 22 },
   ];
 
+  ws.getColumn(4).numFmt = "#,##0";
   ws.getRow(1).font = { bold: true };
   const arrBuf = await wb.xlsx.writeBuffer();
   return Buffer.from(arrBuf);
@@ -48,6 +50,7 @@ export function generateBudgetTemplateCsv(
 
 export async function generateBudgetTemplateBuffer(
   activeCostCenters: BudgetTemplateCostCenterRow[] = [],
+  totalCompanyPagu = 0,
 ): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet("Anggaran_Tahunan");
@@ -103,19 +106,28 @@ export async function generateBudgetTemplateBuffer(
   // Baris 3: Total Pagu Anggaran | Total Sisa Pagu Anggaran
   ws.getCell("A3").value = "Total Pagu Anggaran";
   ws.getCell("A3").font = { bold: true };
-  ws.getCell("B3").value = {
-    formula: `SUM($C$${DATA_START_ROW}:$C$${maxDataRow})`,
-    result: 0,
-  };
+  ws.getCell("B3").value =
+    totalCompanyPagu > 0
+      ? totalCompanyPagu
+      : {
+          formula: `SUM($C$${DATA_START_ROW}:$C$${maxDataRow})`,
+          result: 0,
+        };
   ws.getCell("B3").numFmt = "#,##0";
   ws.getCell("B3").font = { bold: true, size: 11, color: { argb: "FF047857" } };
 
   ws.getCell("C3").value = "Total Sisa Pagu Anggaran";
   ws.getCell("C3").font = { bold: true };
-  ws.getCell("D3").value = {
-    formula: `SUM($C$${DATA_START_ROW}:$C$${maxDataRow})`,
-    result: 0,
-  };
+  ws.getCell("D3").value =
+    totalCompanyPagu > 0
+      ? {
+          formula: `B3-SUM($C$${DATA_START_ROW}:$C$${maxDataRow})`,
+          result: totalCompanyPagu,
+        }
+      : {
+          formula: `SUM($C$${DATA_START_ROW}:$C$${maxDataRow})`,
+          result: 0,
+        };
   ws.getCell("D3").numFmt = "#,##0";
   ws.getCell("D3").font = { bold: true, size: 11, color: { argb: "FF1D4ED8" } };
 

@@ -19,13 +19,17 @@ describe("Milestone 2 Business Rules (FR-04 Budgeting & FR-05 Katalog)", () => {
       ccWs?.getRow(1).getCell(1).value,
       ccWs?.getRow(1).getCell(2).value,
       ccWs?.getRow(1).getCell(3).value,
-    ]).toEqual(["Unit", "Sub Unit", "Sub Sub Unit"]);
+      ccWs?.getRow(1).getCell(4).value,
+    ]).toEqual(["Unit", "Sub Unit", "Sub Sub Unit", "Pagu"]);
     expect(ccWs?.rowCount).toBe(1);
 
-    const bgBuf = await generateBudgetTemplateBuffer([
-      { code: "CC-01", name: "IT" },
-      { code: "CC-01-INF", name: "IT > Infra" },
-    ]);
+    const bgBuf = await generateBudgetTemplateBuffer(
+      [
+        { code: "CC-01", name: "IT" },
+        { code: "CC-01-INF", name: "IT > Infra" },
+      ],
+      500_000_000,
+    );
     const bgWb = new ExcelJS.Workbook();
     await bgWb.xlsx.load(bgBuf as unknown as ArrayBuffer);
     const bgWs = bgWb.worksheets[0];
@@ -34,7 +38,12 @@ describe("Milestone 2 Business Rules (FR-04 Budgeting & FR-05 Katalog)", () => {
     expect(bgWs?.getCell("C2").value).toBe("Total OpEx");
     expect(bgWs?.getCell("E2").value).toBe("Total Adhoc");
     expect(bgWs?.getCell("A3").value).toBe("Total Pagu Anggaran");
+    expect(bgWs?.getCell("B3").value).toBe(500_000_000);
     expect(bgWs?.getCell("C3").value).toBe("Total Sisa Pagu Anggaran");
+    expect(bgWs?.getCell("D3").value).toEqual({
+      formula: "B3-SUM($C$6:$C$500)",
+      result: 500_000_000,
+    });
 
     // Verifikasi header tabel pada baris 5 (6 kolom resmi)
     expect([

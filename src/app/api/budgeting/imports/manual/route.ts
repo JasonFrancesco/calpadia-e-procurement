@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
   isCostCenterUsableForBudget,
+  validateBudgetItemsAgainstPagu,
 } from "@/lib/domain/budgeting-rules";
 import { formatIDR } from "@/lib/format";
 import { getCurrentSession, hasAnyRole } from "@/lib/session";
@@ -111,6 +112,30 @@ export async function POST(request: Request) {
         allocatedBudget: row.amount,
         adhocAmount: isAdhoc ? 0 : (row.adhocAmount ?? 0),
       });
+    }
+
+    const paguViolations = validateBudgetItemsAgainstPagu({
+      fiscalYear,
+      costCenters: data.costCenters,
+      existingAllocations: data.budgetAllocations,
+      incomingItems: resolvedItems.map((it) => ({
+        costCenterId: it.costCenterId,
+        budgetType: it.budgetType,
+        budgetName: it.budgetName ?? it.itemName ?? "",
+        implementationQuarter: it.implementationQuarter ?? null,
+        allocatedBudget: it.allocatedBudget,
+      })),
+    });
+
+    if (paguViolations.length > 0) {
+      const first = paguViolations[0];
+      return {
+        status: 400 as const,
+        body: {
+          ok: false,
+          error: `HARD BLOCK: Total Mata Anggaran untuk ${first.costCenterCode} (${first.costCenterName}) menjadi ${formatIDR(first.projectedTotal)}, melebihi Pagu Cost Center sebesar ${formatIDR(first.paguAmount)} (kelebihan ${formatIDR(first.excessAmount)}).`,
+        },
+      };
     }
 
     const totalAllocatedAmount = resolvedItems.reduce(

@@ -26,7 +26,7 @@ export async function GET(
 
   if (type === "cost-center") {
     if (format === "csv") {
-      const csv = "Unit,Sub Unit,Sub Sub Unit\r\n";
+      const csv = "Unit,Sub Unit,Sub Sub Unit,Pagu\r\n";
       return new NextResponse(csv, {
         status: 200,
         headers: {
@@ -51,10 +51,14 @@ export async function GET(
 
   if (type === "budget") {
     const store = await readStore();
-    const activeCostCenters = store.costCenters
+    const activeRows = store.costCenters
       .filter((c) => c.approvalStatus === "ACTIVE" && c.isActive)
-      .sort((a, b) => a.code.localeCompare(b.code))
-      .map((c) => ({ code: c.code, name: c.name }));
+      .sort((a, b) => a.code.localeCompare(b.code));
+    const activeCostCenters = activeRows.map((c) => ({ code: c.code, name: c.name }));
+    const totalCompanyPagu = activeRows.reduce(
+      (sum, c) => sum + Math.max(0, Number(c.paguAmount ?? 0)),
+      0,
+    );
 
     if (format === "csv") {
       const csv = generateBudgetTemplateCsv(activeCostCenters);
@@ -68,7 +72,7 @@ export async function GET(
       });
     }
 
-    const buf = await generateBudgetTemplateBuffer(activeCostCenters);
+    const buf = await generateBudgetTemplateBuffer(activeCostCenters, totalCompanyPagu);
     return new NextResponse(new Uint8Array(buf), {
       status: 200,
       headers: {

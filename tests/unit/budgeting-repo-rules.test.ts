@@ -15,6 +15,7 @@ import {
   isCostCenterUsableForBudget,
   isNameUniqueUnderParent,
   previewEditImpact,
+  validateBudgetItemsAgainstPagu,
 } from "@/lib/domain/budgeting-rules";
 import type {
   BudgetAllocationRecord,
@@ -542,5 +543,110 @@ describe("Repository Budgeting Updated Rules (RepoBudget.drawio.png)", () => {
     });
     expect(pendingParent.rowErrors).toHaveLength(1);
     expect(pendingParent.rowErrors[0].message).toMatch(/Menunggu Approval/);
+  });
+
+  it("menghitung Total Pagu, Total Anggaran Sisa (Pagu - Mata Anggaran), import Pagu CC, dan Hard Block Pagu", () => {
+    // 1. Import CC dengan kolom Pagu opsional (hanya leaf yang mendapat pagu dari baris itu)
+    const imp = expandCostCenterImportRows({
+      rows: [
+        {
+          rowNo: 2,
+          unit: "IT",
+          subUnit: "Infra",
+          subSubUnit: "Network",
+          pagu: "300.000.000",
+        },
+        {
+          rowNo: 3,
+          unit: "IT",
+          subUnit: "Infra",
+          subSubUnit: null,
+          pagu: "200.000.000",
+        },
+      ],
+      existingCostCenters: [],
+    });
+    expect(imp.rowErrors).toHaveLength(0);
+    expect(imp.items.map((i) => [i.levelType, i.ownName, i.paguAmount])).toEqual([
+      ["UNIT", "IT", 0],
+      ["SUB_UNIT", "Infra", 200_000_000],
+      ["SUB_SUB_UNIT", "Network", 300_000_000],
+    ]);
+
+    const invalidPagu = expandCostCenterImportRows({
+      rows: [{ rowNo: 2, unit: "IT", subUnit: null, subSubUnit: null, pagu: "-100" }],
+      existingCostCenters: [],
+    });
+    expect(invalidPagu.rowErrors).toHaveLength(1);
+    expect(invalidPagu.rowErrors[0].column).toBe("pagu");
+
+    // 2. Rollup Pagu & Sisa Pagu (500jt Pagu - 200jt Mata Anggaran = 300jt Sisa)
+    const now = "2026-12-28T00:00:00.000Z";
+    const ccs = makeHierarchy();
+    ccs[0].paguAmount = 0; // IT (Unit)
+    ccs[1].paguAmount = 200_000_000; // Infra (Sub-unit)
+    ccs[2].paguAmount = 300_000_000; // Network (Sub sub-unit)
+
+    const allocs: BudgetAllocationRecord[] = [
+      {
+        id: "al-net",
+        costCenterId: "cc-subsub",
+        fiscalYear: 2026,
+        budgetName: "Router Core",
+        budgetType: "CAPEX",
+        implementationQuarter: "Q1",
+        annualAmount: 200_000_000,
+        allocatedAmount: 200_000_000,
+        realizedAmount: 0,
+        heldAmount: 0,
+        updatedAt: now,
+      },
+    ];
+
+    const summary = computeBudgetRollupSummary({
+      costCenters: ccs,
+      budgetAllocations: allocs,
+      fiscalYear: 2026,
+    });
+    expect(summary.companyPagu).toBe(500_000_000);
+    expect(summary.companyMataAnggaran).toBe(200_000_000);
+    expect(summary.companyPaguRemaining).toBe(300_000_000);
+    expect(summary.units[0].childrenPagu).toBe(500_000_000);
+    expect(summary.units[0].rollupPagu).toBe(500_000_000);
+    expect(summary.units[0].rollupPaguRemaining).toBe(300_000_000);
+
+    // 3. Hard block jika total Mata Anggaran melebihi Pagu CC (> 0), lolos jika Pagu CC === 0
+    const blocked = validateBudgetItemsAgainstPagu({
+      fiscalYear: 2026,
+      costCenters: ccs,
+      existingAllocations: allocs,
+      incomingItems: [
+        {
+          costCenterId: "cc-subsub",
+          budgetType: "OPEX",
+          budgetName: "Bandwidth",
+          implementationQuarter: "Q2",
+          allocatedBudget: 150_000_000, // 200jt + 150jt = 350jt > 300jt Pagu
+        },
+      ],
+    });
+    expect(blocked).toHaveLength(1);
+    expect(blocked[0].excessAmount).toBe(50_000_000);
+
+    const allowedWhenUnset = validateBudgetItemsAgainstPagu({
+      fiscalYear: 2026,
+      costCenters: ccs,
+      existingAllocations: allocs,
+      incomingItems: [
+        {
+          costCenterId: "cc-unit", // paguAmount === 0 -> skip hard block
+          budgetType: "OPEX",
+          budgetName: "Operasional Unit",
+          implementationQuarter: "Q1",
+          allocatedBudget: 100_000_000,
+        },
+      ],
+    });
+    expect(allowedWhenUnset).toHaveLength(0);
   });
 });

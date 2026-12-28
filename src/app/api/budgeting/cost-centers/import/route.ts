@@ -36,6 +36,7 @@ export interface CostCenterImportPreviewRow {
   subUnitName: string | null;
   subSubUnitName: string | null;
   autoExpandedParent?: boolean;
+  paguAmount: number;
 }
 
 export async function POST(request: Request) {
@@ -104,6 +105,7 @@ export async function POST(request: Request) {
     unit: row.values.unit,
     subUnit: row.values.sub_unit ?? row.values.subunit,
     subSubUnit: row.values.sub_sub_unit ?? row.values.subsubunit,
+    pagu: row.values.pagu ?? row.values.pagu_anggaran,
   }));
 
   const {
@@ -165,6 +167,7 @@ export async function POST(request: Request) {
       subUnitName: item.subUnitName,
       subSubUnitName: item.subSubUnitName,
       autoExpandedParent: item.autoExpandedParent,
+      paguAmount: item.paguAmount,
     };
   });
 
@@ -177,6 +180,7 @@ export async function POST(request: Request) {
         unitCount: previewRows.filter((r) => r.levelType === "UNIT").length,
         subUnitCount: previewRows.filter((r) => r.levelType === "SUB_UNIT").length,
         subSubUnitCount: previewRows.filter((r) => r.levelType === "SUB_SUB_UNIT").length,
+        totalPagu: previewRows.reduce((s, r) => s + r.paguAmount, 0),
         skippedExistingCount,
       },
     });
@@ -235,7 +239,7 @@ export async function POST(request: Request) {
         subSubUnitId: null,
         approvalStatus: "PENDING_APPROVAL",
         isActive: false,
-        paguAmount: 0,
+        paguAmount: item.paguAmount,
         adhocAmount: 0,
         batchId,
         createdAt: now,

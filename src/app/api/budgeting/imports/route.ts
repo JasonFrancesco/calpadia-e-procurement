@@ -270,6 +270,30 @@ export async function POST(request: Request) {
     );
   }
 
+  const paguViolations = validateBudgetItemsAgainstPagu({
+    fiscalYear,
+    costCenters: snapshot.costCenters,
+    existingAllocations: snapshot.budgetAllocations,
+    incomingItems: items.map((it) => ({
+      costCenterId: it.costCenterId,
+      budgetType: it.budgetType,
+      budgetName: it.budgetName ?? it.itemName ?? "",
+      implementationQuarter: it.implementationQuarter ?? null,
+      allocatedBudget: it.allocatedBudget,
+    })),
+  });
+
+  if (paguViolations.length > 0) {
+    const first = paguViolations[0];
+    return NextResponse.json(
+      {
+        ok: false,
+        error: `HARD BLOCK: Total Mata Anggaran untuk ${first.costCenterCode} (${first.costCenterName}) menjadi ${formatIDR(first.projectedTotal)}, melebihi Pagu Cost Center sebesar ${formatIDR(first.paguAmount)} (kelebihan ${formatIDR(first.excessAmount)}).`,
+      },
+      { status: 400 },
+    );
+  }
+
   const totalAnnualAmount = items.reduce((s, i) => s + i.annualBudget + (i.adhocAmount ?? 0), 0);
   const totalAllocatedAmount = items.reduce((s, i) => s + i.allocatedBudget + (i.adhocAmount ?? 0), 0);
 

@@ -46,11 +46,16 @@ export async function GET(request: Request) {
   const summaryTotalOpex = yearAllocsAll
     .filter((a) => a.budgetType === "OPEX")
     .reduce((s, a) => s + a.allocatedAmount, 0);
-  const summaryTotalPagu = yearAllocsAll.reduce((s, a) => s + a.allocatedAmount, 0);
-  const summaryTotalSisaPagu = yearAllocsAll.reduce(
-    (s, a) => s + Math.max(0, computeRemainingBudget(a)),
-    0,
-  );
+  const summaryTotalPaguFromCcs = store.costCenters
+    .filter((c) => c.approvalStatus === "ACTIVE")
+    .reduce((s, c) => s + Math.max(0, Number(c.paguAmount ?? 0)), 0);
+  const summaryTotalMataAnggaran = yearAllocsAll.reduce((s, a) => s + a.allocatedAmount, 0);
+  const summaryTotalPagu =
+    summaryTotalPaguFromCcs > 0 ? summaryTotalPaguFromCcs : summaryTotalMataAnggaran;
+  const summaryTotalSisaPagu =
+    summaryTotalPaguFromCcs > 0
+      ? Math.max(0, summaryTotalPaguFromCcs - summaryTotalMataAnggaran)
+      : yearAllocsAll.reduce((s, a) => s + Math.max(0, computeRemainingBudget(a)), 0);
 
   if (exportType === "cost-centers") {
     const rollup = computeBudgetRollupSummary({
@@ -84,11 +89,14 @@ export async function GET(request: Request) {
         subUnit: cc.subUnitName ?? "",
         subSubUnit: cc.subSubUnitName ?? "",
         name: cc.name,
-        ownAllocated: node?.ownAllocated ?? 0,
+        ownAllocated: summaryTotalPaguFromCcs > 0 ? (node?.ownPagu ?? 0) : (node?.ownAllocated ?? 0),
         adhocRemaining: adhocRem,
-        childrenAllocated: node?.childrenAllocated ?? 0,
-        rollupAllocated: node?.rollupAllocated ?? 0,
-        rollupRemaining: node?.rollupRemaining ?? 0,
+        childrenAllocated:
+          summaryTotalPaguFromCcs > 0 ? (node?.childrenPagu ?? 0) : (node?.childrenAllocated ?? 0),
+        rollupAllocated:
+          summaryTotalPaguFromCcs > 0 ? (node?.rollupPagu ?? 0) : (node?.rollupAllocated ?? 0),
+        rollupRemaining:
+          summaryTotalPaguFromCcs > 0 ? (node?.rollupPaguRemaining ?? 0) : (node?.rollupRemaining ?? 0),
         status:
           cc.approvalStatus === "PENDING_APPROVAL"
             ? "Menunggu Approval"
@@ -108,7 +116,7 @@ export async function GET(request: Request) {
         "",
       ];
       const header =
-        "Kode CC,Level,Unit,Sub-unit,Sub sub-unit,Nama Path,Anggaran Sendiri,Sisa Ad-hoc,Total dari Bawahan,Total Anggaran,Sisa Tersedia,Status";
+        "Kode CC,Level,Unit,Sub-unit,Sub sub-unit,Nama Path,Pagu,Sisa Ad-hoc,Total dari Bawahan,Total Anggaran,Sisa Tersedia,Status";
       const lines = ccExportRows.map((r) =>
         [
           r.code,
@@ -199,7 +207,7 @@ export async function GET(request: Request) {
       "Sub-unit",
       "Sub sub-unit",
       "Nama Path",
-      "Anggaran Sendiri",
+      "Pagu",
       "Sisa Ad-hoc",
       "Total dari Bawahan",
       "Total Anggaran",

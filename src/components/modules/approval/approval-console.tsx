@@ -732,6 +732,7 @@ export function ApprovalConsole() {
                                   <th className="px-3 py-2">Unit</th>
                                   <th className="px-3 py-2">Sub Unit</th>
                                   <th className="px-3 py-2">Sub-sub Unit</th>
+                                  <th className="px-3 py-2 text-right">Pagu</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-border">
@@ -776,6 +777,9 @@ export function ApprovalConsole() {
                                     <td className="px-3 py-2 text-ink-secondary">{cc.unitName}</td>
                                     <td className="px-3 py-2 text-ink-secondary">{cc.subUnitName ?? "-"}</td>
                                     <td className="px-3 py-2 text-ink-secondary">{cc.subSubUnitName ?? "-"}</td>
+                                    <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict whitespace-nowrap">
+                                      {formatIDR(cc.paguAmount ?? 0)}
+                                    </td>
                                   </tr>
                                 ))}
                               </tbody>
