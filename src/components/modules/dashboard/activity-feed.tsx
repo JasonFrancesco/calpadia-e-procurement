@@ -44,7 +44,11 @@ function formatActionLabel(action: string): string {
     SUBMIT_BUDGET_REALLOCATION: "Pengajuan Realokasi",
     DELETE_BUDGET_REALLOCATION_HISTORY: "Hapus Riwayat Realokasi",
     CREATE_BUDGET_PLAN: "Budget Hold Diajukan",
+    CREATE_BUDGET_HOLD: "Budget Hold Diajukan",
     CANCEL_BUDGET_PLAN: "Budget Hold Dibatalkan",
+    CANCEL_BUDGET_HOLD: "Budget Hold Dibatalkan",
+    UPDATE_BUDGET_ALLOCATION: "Edit Mata Anggaran",
+    DELETE_BUDGET_ALLOCATION: "Hapus Mata Anggaran",
     APPROVE_COST_CENTER_BATCH: "Cost Center Disetujui",
     REJECT_COST_CENTER_BATCH: "Cost Center Ditolak",
     APPROVE_BUDGET_IMPORT: "Anggaran Diaktifkan",
@@ -52,15 +56,20 @@ function formatActionLabel(action: string): string {
     APPROVE_BUDGET_REALLOCATION: "Realokasi Disetujui",
     REJECT_BUDGET_REALLOCATION: "Realokasi Ditolak",
     CREATE_PR_DRAFT: "Draft PR Dibuat",
+    SAVE_DRAFT_PR: "Draft PR Disimpan",
     SUBMIT_PR: "PR Diajukan",
+    RESUBMIT_PR: "PR Diajukan Ulang",
     APPROVE_PR_INTERNAL: "PR Disetujui Internal",
     APPROVE_PR_EPROC: "PR Lolos Review E-Proc",
+    EPROC_APPROVE_AND_FINALIZE_PR: "PR Disetujui Final (E-Proc)",
     REVISION_PR: "PR Diminta Revisi",
     APPROVE_PR_MATRIX: "PR Disetujui Matrix",
+    APPROVE_PR_FINAL: "PR Disetujui Final",
     REJECT_PR: "PR Ditolak",
     ASSIGN_HPS: "Penugasan HPS",
     SUBMIT_HPS: "HPS Diajukan",
     APPROVE_HPS: "HPS Disetujui & Dikunci",
+    LOCK_HPS: "HPS Disetujui & Dikunci",
     REJECT_HPS: "HPS Ditolak",
   };
   if (map[action]) return map[action];
@@ -237,10 +246,6 @@ export function DashboardActivityFeed({
         <ul className="divide-y divide-border">
           {filtered.map((entry) => {
             const tone = getTone(entry.action);
-            const modInfo = MODULE_LABELS[entry.module] ?? {
-              label: entry.module,
-              href: "/dashboard",
-            };
             return (
               <li
                 key={entry.id}
@@ -273,12 +278,6 @@ export function DashboardActivityFeed({
                       >
                         {formatActionLabel(entry.action)}
                       </span>
-                      <Link
-                        href={modInfo.href}
-                        className="inline-flex rounded-[5px] border border-border bg-subtle px-1.5 py-0.5 text-[10px] font-semibold text-ink-secondary hover:border-brand hover:text-brand"
-                      >
-                        {modInfo.label}
-                      </Link>
                     </div>
                     <p className="mt-1 text-xs leading-relaxed text-ink">
                       {entry.notes}
