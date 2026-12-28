@@ -26,7 +26,7 @@ export async function GET(
 
   if (type === "cost-center") {
     if (format === "csv") {
-      const csv = "Unit,Sub Unit,Sub Sub Unit,Pagu\r\n";
+      const csv = "Unit,Sub Unit,Sub Sub Unit\r\n";
       return new NextResponse(csv, {
         status: 200,
         headers: {

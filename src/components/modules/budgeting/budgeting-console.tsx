@@ -410,10 +410,6 @@ export function BudgetingConsole() {
   // Bagian A: Import Cost Center Modal
   const [openImportMenu, setOpenImportMenu] = useState<"template" | "export" | null>(null);
   const [expandedImportCcIds, setExpandedImportCcIds] = useState<Set<string>>(() => new Set());
-  const [setPaguModalOpen, setSetPaguModalOpen] = useState(false);
-  const [setPaguDrafts, setSetPaguDrafts] = useState<Record<string, string>>({});
-  const [setPaguError, setSetPaguError] = useState<string | null>(null);
-  const [savingSetPagu, setSavingSetPagu] = useState(false);
   const [importCcModalOpen, setImportCcModalOpen] = useState(false);
   const [ccFile, setCcFile] = useState<File | null>(null);
   const [ccPreview, setCcPreview] = useState<CostCenterImportPreviewRow[] | null>(null);
@@ -573,7 +569,6 @@ export function BudgetingConsole() {
         setReallocModalOpen(false);
         setBudgetDetailTarget(null);
         setOpenImportMenu(null);
-        setSetPaguModalOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -855,57 +850,6 @@ export function BudgetingConsole() {
       await loadOverview();
     } finally {
       setCcImporting(false);
-    }
-  };
-
-  const openSetPaguModal = () => {
-    if (!data) return;
-    const drafts: Record<string, string> = {};
-    for (const cc of data.costCenters) {
-      if (cc.approvalStatus === "ACTIVE") {
-        const p = Math.max(0, Number(cc.paguAmount ?? 0));
-        drafts[cc.id] = p > 0 ? String(p) : "";
-      }
-    }
-    setSetPaguDrafts(drafts);
-    setSetPaguError(null);
-    setSetPaguModalOpen(true);
-  };
-
-  const handleSaveSetPagu = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!data) return;
-    setSetPaguError(null);
-    setNotice(null);
-    const items = data.costCenters
-      .filter((cc) => cc.approvalStatus === "ACTIVE")
-      .map((cc) => {
-        const raw = setPaguDrafts[cc.id] ?? "";
-        const val = raw ? Number(raw) : 0;
-        return {
-          costCenterId: cc.id,
-          paguAmount: Number.isFinite(val) && val >= 0 ? val : 0,
-        };
-      });
-    setSavingSetPagu(true);
-    try {
-      const res = await fetch("/api/budgeting/cost-centers/pagu", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ items }),
-      });
-      const json = (await res.json()) as { ok: boolean; error?: string; message?: string };
-      if (!json.ok) {
-        setSetPaguError(json.error ?? "Gagal menyimpan Pagu Cost Center.");
-        return;
-      }
-      setSetPaguModalOpen(false);
-      setNotice({ type: "ok", text: json.message ?? "Pagu Cost Center berhasil diperbarui." });
-      await loadOverview();
-    } catch {
-      setSetPaguError("Gangguan jaringan saat menyimpan Pagu Cost Center.");
-    } finally {
-      setSavingSetPagu(false);
     }
   };
 
@@ -1573,13 +1517,6 @@ export function BudgetingConsole() {
       .filter((p) => p.plannedYear === rollupYear && p.status === "PR_APPROVED")
       .reduce((sum, p) => sum + p.estimatedAmount, 0),
   );
-  const yearHeldAndRealized = yearAllocs.reduce(
-    (sum, a) => sum + a.heldAmount + a.realizedAmount,
-    0,
-  );
-  const totalAdhocPerusahaan = yearAllocs
-    .filter((a) => isAdhocAllocation(a))
-    .reduce((sum, a) => sum + Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount), 0);
 
   const companyRollupSection = (
     <section className="surface-card overflow-hidden">
@@ -1646,30 +1583,6 @@ export function BudgetingConsole() {
             )}
             {isFinanceTeam && (
               <>
-                <button
-                  type="button"
-                  disabled={activeCostCenterCount === 0}
-                  title="Atur nilai Pagu per Unit, Sub-unit, atau Sub sub-unit"
-                  onClick={openSetPaguModal}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <PencilSimple size={14} weight="bold" aria-hidden="true" />
-                  <span>Set Pagu</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={totalAdhocPerusahaan <= 0 || activeCostCenterCount === 0}
-                  title={
-                    totalAdhocPerusahaan > 0
-                      ? "Realokasi dana Ad-hoc (prioritas Ad-hoc sendiri → Ad-hoc 1 lingkup, Total Perusahaan tetap)"
-                      : "Belum ada dana Ad-hoc aktif yang bisa direalokasikan"
-                  }
-                  onClick={() => openReallocModal()}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <ArrowsLeftRight size={14} weight="bold" aria-hidden="true" />
-                  <span>Realokasi Pagu</span>
-                </button>
                 <button
                   type="button"
                   onClick={openImportCostCenterModal}
@@ -2637,81 +2550,10 @@ export function BudgetingConsole() {
         </section>
       )}
 
-      {/* TAB 3: MASTER COST CENTER & REALOKASI ANGGARAN (BAGIAN A, A2, B, C3) */}
+      {/* TAB 3: MASTER COST CENTER */}
       {activeTab === "cost-centers" && (
         <div className="space-y-6">
           {companyRollupSection}
-
-          {/* Riwayat Realokasi Pagu (Ad-hoc) */}
-          {(data.budgetReallocations ?? []).filter((r) => (r.reallocationType ?? "PAGU") === "PAGU").length > 0 && (
-            <section className="rounded-[6px] border border-border bg-panel">
-              <div className="border-b border-border px-5 py-3.5">
-                <h2 className="text-sm font-semibold text-ink">
-                  Riwayat Realokasi Pagu (Total Perusahaan Tetap)
-                </h2>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[680px] border-collapse text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
-                      <th className="px-4 py-2.5">Kode</th>
-                      <th className="px-4 py-2.5">Cost Center Sumber</th>
-                      <th className="px-4 py-2.5">Tujuan Penerima</th>
-                      <th className="px-4 py-2.5 text-right">Nominal Transfer</th>
-                      <th className="px-4 py-2.5">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {(data.budgetReallocations ?? [])
-                      .filter((r) => (r.reallocationType ?? "PAGU") === "PAGU")
-                      .map((r) => (
-                      <tr key={r.id}>
-                        <td className="px-4 py-3 font-mono font-semibold text-brand whitespace-nowrap">
-                          {r.reallocationCode}
-                        </td>
-                        <td className="px-4 py-3 text-ink-secondary">
-                          {r.sources.map((s, idx) => (
-                            <div key={`${s.sourceAllocationId}-${idx}`}>
-                              <span className="font-mono font-semibold text-ink">{s.sourceCostCenterCode}</span>{" "}
-                              ({s.sourceCostCenterName}):{" "}
-                              <span className="font-mono text-danger">-{formatIDR(s.amount)}</span>
-                            </div>
-                          ))}
-                        </td>
-                        <td className="px-4 py-3 text-ink">
-                          <span className="font-mono font-semibold text-brand">{r.targetCostCenterCode}</span>{" "}
-                          — {r.targetCostCenterName}
-                          {r.decisionNotes && r.status === "REJECTED" && (
-                            <p className="mt-0.5 text-danger">Alasan reject: {r.decisionNotes}</p>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono font-semibold text-ink tabular-nums-strict whitespace-nowrap">
-                          {formatIDR(r.totalAmount)}
-                        </td>
-                        <td className="px-4 py-3 whitespace-nowrap">
-                          <span
-                            className={
-                              r.status === "APPROVED"
-                                ? "inline-flex rounded-[4px] bg-success-bg px-2 py-0.5 text-xs font-semibold text-success"
-                                : r.status === "REJECTED"
-                                  ? "inline-flex rounded-[4px] bg-danger-bg px-2 py-0.5 text-xs font-semibold text-danger"
-                                  : "inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 text-xs font-semibold text-warning"
-                            }
-                          >
-                            {r.status === "APPROVED"
-                              ? "Disetujui"
-                              : r.status === "REJECTED"
-                                ? "Ditolak"
-                                : "Menunggu Approval"}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          )}
 
           {/* Riwayat Batch Pengajuan Cost Center */}
           {data.costCenterBatches.length > 0 && (
@@ -3980,8 +3822,8 @@ export function BudgetingConsole() {
                 </h2>
                 <p className="mt-0.5 text-xs text-ink-secondary">
                   Isi kolom <code className="font-mono">Unit</code>,{" "}
-                  <code className="font-mono">Sub Unit</code>,{" "}
-                  <code className="font-mono">Sub Sub Unit</code>, dan opsional <code className="font-mono">Pagu</code> (contoh: <code className="font-mono">School of Computer Science | Computer Science | Software Engineer | 500000000</code>). Sistem otomatis memisahkan hierarki &amp; kode CC berjenjang. Mendukung Smart Sync.
+                  <code className="font-mono">Sub Unit</code>, &amp;{" "}
+                  <code className="font-mono">Sub Sub Unit</code> langsung per baris (contoh: <code className="font-mono">School of Computer Science | Computer Science | Software Engineer</code>). Sistem otomatis memisahkan hierarki Unit, Sub-unit, dan Sub sub-unit serta kode CC berjenjang. Mendukung Smart Sync.
                 </p>
               </div>
               <button
@@ -4083,11 +3925,6 @@ export function BudgetingConsole() {
                         <span className="rounded-[4px] bg-panel px-2 py-0.5 font-semibold text-ink-secondary border border-border">
                           {ccPreview.filter((r) => r.levelType === "SUB_SUB_UNIT").length} Sub sub-unit
                         </span>
-                        {ccPreview.some((r) => (r.paguAmount ?? 0) > 0) && (
-                          <span className="rounded-[4px] bg-success-bg px-2 py-0.5 font-mono font-semibold text-success">
-                            Total Pagu: {formatIDR(ccPreview.reduce((s, r) => s + (r.paguAmount ?? 0), 0))}
-                          </span>
-                        )}
                       </div>
                       {ccSkippedExistingCount > 0 && (
                         <p className="mt-1 text-[11px] font-medium text-success">
@@ -4114,7 +3951,6 @@ export function BudgetingConsole() {
                           <th className="px-3 py-2">Unit</th>
                           <th className="px-3 py-2">Sub Unit</th>
                           <th className="px-3 py-2">Sub-sub Unit</th>
-                          <th className="px-3 py-2 text-right">Pagu</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border bg-panel">
@@ -4155,9 +3991,6 @@ export function BudgetingConsole() {
                             <td className="px-3 py-2 text-ink-secondary">{r.unitName}</td>
                             <td className="px-3 py-2 text-ink-secondary">{r.subUnitName ?? "-"}</td>
                             <td className="px-3 py-2 text-ink-secondary">{r.subSubUnitName ?? "-"}</td>
-                            <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict whitespace-nowrap">
-                              {formatIDR(r.paguAmount ?? 0)}
-                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -4233,7 +4066,7 @@ export function BudgetingConsole() {
                     <span>Sub-unit</span>
                   </button>
                 </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-ink">Kode CC (Otomatis)</label>
                     <input
@@ -4255,18 +4088,6 @@ export function BudgetingConsole() {
                       onChange={(e) => setAddUnitName(e.target.value)}
                       placeholder="Contoh: IT"
                       className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 text-sm text-ink"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="add-unit-pagu" className="mb-1 block text-xs font-semibold text-ink">
-                      Pagu (Rp · Opsional)
-                    </label>
-                    <NominalInput
-                      id="add-unit-pagu"
-                      value={addUnitPagu}
-                      onValueChange={(v) => setAddUnitPagu(v)}
-                      placeholder="0"
-                      className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 font-mono text-xs text-ink"
                     />
                   </div>
                 </div>
@@ -4324,7 +4145,7 @@ export function BudgetingConsole() {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-4">
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                       <div>
                         <label className="mb-1 block text-[11px] font-semibold text-ink-secondary">
                           Kode CC (Otomatis)
@@ -4364,23 +4185,6 @@ export function BudgetingConsole() {
                           }
                           placeholder="Contoh: Infra"
                           className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 text-xs text-ink"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-[11px] font-semibold text-ink">
-                          Pagu (Rp · Opsional)
-                        </label>
-                        <NominalInput
-                          value={su.paguAmount ?? ""}
-                          onValueChange={(v) =>
-                            setAddSubUnits((prev) =>
-                              prev.map((item) =>
-                                item.key === su.key ? { ...item, paguAmount: v } : item,
-                              ),
-                            )
-                          }
-                          placeholder="0"
-                          className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink"
                         />
                       </div>
                     </div>
@@ -4482,30 +4286,6 @@ export function BudgetingConsole() {
                                 className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 text-xs text-ink"
                               />
                             </div>
-                            <div className="sm:col-span-2">
-                              <label className="mb-1 block text-[11px] font-semibold text-ink">
-                                Pagu (Rp · Opsional)
-                              </label>
-                              <NominalInput
-                                value={ssu.paguAmount ?? ""}
-                                onValueChange={(v) =>
-                                  setAddSubUnits((prev) =>
-                                    prev.map((item) =>
-                                      item.key === su.key
-                                        ? {
-                                            ...item,
-                                            subSubUnits: item.subSubUnits.map((c) =>
-                                              c.key === ssu.key ? { ...c, paguAmount: v } : c,
-                                            ),
-                                          }
-                                        : item,
-                                    ),
-                                  )
-                                }
-                                placeholder="0"
-                                className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink"
-                              />
-                            </div>
                           </div>
                         </div>
                       );
@@ -4514,41 +4294,21 @@ export function BudgetingConsole() {
                 );
               })}
 
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-                <div className="text-xs text-ink-secondary">
-                  Total Pagu Batch:{" "}
-                  <span className="font-mono font-semibold text-brand tabular-nums-strict">
-                    {formatIDR(
-                      (Number(addUnitPagu || 0) || 0) +
-                        addSubUnits.reduce(
-                          (s, su) =>
-                            s +
-                            (Number(su.paguAmount || 0) || 0) +
-                            su.subSubUnits.reduce(
-                              (ss, ssu) => ss + (Number(ssu.paguAmount || 0) || 0),
-                              0,
-                            ),
-                          0,
-                        ),
-                    )}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setAddModalOpen(false)}
-                    className="h-9 rounded-[6px] border border-border-strong bg-panel px-4 text-xs font-medium text-ink hover:bg-subtle"
-                  >
-                    Batal
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={savingAdd}
-                    className="h-9 rounded-[6px] bg-brand px-4 text-xs font-semibold text-brand-fg hover:bg-brand-hover disabled:opacity-50"
-                  >
-                    {savingAdd ? "Mengirim..." : "Submit untuk Approval"}
-                  </button>
-                </div>
+              <div className="flex justify-end gap-2 border-t border-border pt-3">
+                <button
+                  type="button"
+                  onClick={() => setAddModalOpen(false)}
+                  className="h-9 rounded-[6px] border border-border-strong bg-panel px-4 text-xs font-medium text-ink hover:bg-subtle"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingAdd}
+                  className="h-9 rounded-[6px] bg-brand px-4 text-xs font-semibold text-brand-fg hover:bg-brand-hover disabled:opacity-50"
+                >
+                  {savingAdd ? "Mengirim..." : "Submit untuk Approval"}
+                </button>
               </div>
             </form>
           </div>
@@ -4635,32 +4395,18 @@ export function BudgetingConsole() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="ec-name" className="mb-1 block text-xs font-semibold text-ink">
-                    Nama {LEVEL_BADGE[editTarget.levelType]} <span className="text-danger">*</span>
-                  </label>
-                  <input
-                    id="ec-name"
-                    type="text"
-                    required
-                    value={editOwnName}
-                    onChange={(e) => setEditOwnName(e.target.value)}
-                    className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 text-sm text-ink"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="ec-pagu" className="mb-1 block text-xs font-semibold text-ink">
-                    Pagu (Rp)
-                  </label>
-                  <NominalInput
-                    id="ec-pagu"
-                    value={editPaguAmount}
-                    onValueChange={(v) => setEditPaguAmount(v)}
-                    placeholder="0"
-                    className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 font-mono text-sm text-ink"
-                  />
-                </div>
+              <div>
+                <label htmlFor="ec-name" className="mb-1 block text-xs font-semibold text-ink">
+                  Nama {LEVEL_BADGE[editTarget.levelType]} <span className="text-danger">*</span>
+                </label>
+                <input
+                  id="ec-name"
+                  type="text"
+                  required
+                  value={editOwnName}
+                  onChange={(e) => setEditOwnName(e.target.value)}
+                  className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 text-sm text-ink"
+                />
               </div>
 
               {!editIsActive && (
@@ -4738,7 +4484,7 @@ export function BudgetingConsole() {
                           </button>
                         </div>
                       </div>
-                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                         <div>
                           <label className="mb-1 block text-[11px] font-semibold text-ink-secondary">
                             Kode CC (Otomatis)
@@ -4778,23 +4524,6 @@ export function BudgetingConsole() {
                             }
                             placeholder="Nama Sub-unit baru..."
                             className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 text-xs text-ink"
-                          />
-                        </div>
-                        <div>
-                          <label className="mb-1 block text-[11px] font-semibold text-ink">
-                            Pagu (Rp · Opsional)
-                          </label>
-                          <NominalInput
-                            value={su.paguAmount ?? ""}
-                            onValueChange={(v) =>
-                              setEditNewSubUnits((prev) =>
-                                prev.map((item) =>
-                                  item.key === su.key ? { ...item, paguAmount: v } : item,
-                                ),
-                              )
-                            }
-                            placeholder="0"
-                            className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2.5 font-mono text-xs text-ink"
                           />
                         </div>
                       </div>
@@ -6309,156 +6038,6 @@ export function BudgetingConsole() {
                         : "Submit Realokasi Anggaran ke Finance Head"}
                     </button>
                   </div>
-                </div>
-              </form>
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* MODAL SET PAGU PER COST CENTER */}
-      {setPaguModalOpen && (() => {
-        const activeList = data.costCenters
-          .filter((c) => c.approvalStatus === "ACTIVE")
-          .sort((a, b) => a.code.localeCompare(b.code));
-        const liveTotalPagu = activeList.reduce((sum, cc) => {
-          const val = Number(setPaguDrafts[cc.id] ?? 0);
-          return sum + (Number.isFinite(val) && val > 0 ? val : 0);
-        }, 0);
-        const liveSisa = Math.max(0, liveTotalPagu - yearHeldAndRealized);
-
-        return (
-          <div
-            className="calpadia-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Set Pagu per Cost Center"
-          >
-            <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-[8px] border border-border bg-panel p-6 shadow-xl">
-              <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
-                <div>
-                  <h2 className="text-base font-semibold text-ink">
-                    Set Pagu per Cost Center
-                  </h2>
-                  <p className="mt-0.5 text-xs text-ink-secondary">
-                    Atur plafon Pagu masing-masing Unit, Sub-unit, atau Sub sub-unit.{" "}
-                    <strong className="text-ink">Total Anggaran Sisa</strong> = akumulasi Sisa Tersedia seluruh Cost Center setelah dikurangi hold &amp; realisasi PR ({formatIDR(yearHeldAndRealized)}).
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSetPaguModalOpen(false)}
-                  aria-label="Tutup modal Set Pagu"
-                  className="rounded-[4px] p-1 text-ink-secondary hover:bg-subtle"
-                >
-                  <X size={18} aria-hidden="true" />
-                </button>
-              </div>
-
-              <form onSubmit={(e) => void handleSaveSetPagu(e)} className="mt-4 space-y-4">
-                {setPaguError && (
-                  <div role="alert" className="rounded-[6px] border border-danger/40 bg-danger-bg px-3.5 py-2.5 text-xs text-danger">
-                    {setPaguError}
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 gap-3 rounded-[6px] border border-border bg-subtle/50 p-3.5 sm:grid-cols-3">
-                  <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
-                      Total Pagu Anggaran
-                    </p>
-                    <p className="mt-0.5 font-mono text-base font-bold text-success tabular-nums-strict">
-                      {formatIDR(liveTotalPagu)}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
-                      Total Anggaran Sisa
-                    </p>
-                    <p
-                      className={`mt-0.5 font-mono text-base font-bold tabular-nums-strict ${
-                        liveSisa < 0 ? "text-danger" : "text-brand"
-                      }`}
-                    >
-                      {formatIDR(liveSisa)}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
-                      Total Anggaran Terpakai
-                    </p>
-                    <p className="mt-0.5 font-mono text-base font-bold text-warning tabular-nums-strict">
-                      {formatIDR(totalAnggaranTerpakai)}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="overflow-x-auto rounded-[6px] border border-border">
-                  <table className="w-full border-collapse text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
-                        <th className="px-3 py-2">Cost Center</th>
-                        <th className="px-3 py-2 text-right">Mata Anggaran</th>
-                        <th className="px-3 py-2 text-right w-52">Pagu (Rp)</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                      {activeList.map((cc) => {
-                        const depth =
-                          cc.levelType === "SUB_SUB_UNIT" ? 2 : cc.levelType === "SUB_UNIT" ? 1 : 0;
-                        const ccMataAnggaran = yearAllocs
-                          .filter((a) => a.costCenterId === cc.id)
-                          .reduce((s, a) => s + a.allocatedAmount, 0);
-                        return (
-                          <tr key={cc.id} className="hover:bg-subtle/30">
-                            <td className="px-3 py-2">
-                              <div
-                                style={{ paddingLeft: `${depth * 18}px` }}
-                                className="flex items-center gap-2"
-                              >
-                                <span className="font-mono text-[11px] font-semibold text-brand whitespace-nowrap">
-                                  {cc.code}
-                                </span>
-                                <span className={depth === 0 ? "font-semibold text-ink" : "text-ink"}>
-                                  {cc.ownName}
-                                </span>
-                              </div>
-                            </td>
-                            <td className="px-3 py-2 text-right font-mono text-ink-secondary tabular-nums-strict whitespace-nowrap">
-                              {formatIDR(ccMataAnggaran)}
-                            </td>
-                            <td className="px-3 py-2">
-                              <NominalInput
-                                value={setPaguDrafts[cc.id] ?? ""}
-                                onValueChange={(v) =>
-                                  setSetPaguDrafts((prev) => ({ ...prev, [cc.id]: v }))
-                                }
-                                placeholder="0"
-                                className="field-control-sm text-right font-mono"
-                              />
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className="flex justify-end gap-2 border-t border-border pt-3">
-                  <button
-                    type="button"
-                    onClick={() => setSetPaguModalOpen(false)}
-                    className="btn-secondary h-9 px-4 text-xs"
-                  >
-                    Batal
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={savingSetPagu}
-                    className="btn-primary h-9 px-4 text-xs disabled:opacity-50"
-                  >
-                    {savingSetPagu ? "Menyimpan..." : "Simpan Pagu"}
-                  </button>
                 </div>
               </form>
             </div>

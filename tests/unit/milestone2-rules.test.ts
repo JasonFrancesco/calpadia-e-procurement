@@ -19,8 +19,7 @@ describe("Milestone 2 Business Rules (FR-04 Budgeting & FR-05 Katalog)", () => {
       ccWs?.getRow(1).getCell(1).value,
       ccWs?.getRow(1).getCell(2).value,
       ccWs?.getRow(1).getCell(3).value,
-      ccWs?.getRow(1).getCell(4).value,
-    ]).toEqual(["Unit", "Sub Unit", "Sub Sub Unit", "Pagu"]);
+    ]).toEqual(["Unit", "Sub Unit", "Sub Sub Unit"]);
     expect(ccWs?.rowCount).toBe(1);
 
     const bgBuf = await generateBudgetTemplateBuffer(
