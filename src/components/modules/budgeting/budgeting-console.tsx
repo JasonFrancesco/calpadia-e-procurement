@@ -3255,7 +3255,7 @@ export function BudgetingConsole() {
                           <div>Mata Anggaran</div>
                           <div className="text-[10px] font-normal text-ink-muted">Nominal pos ini</div>
                         </th>
-                        <th className="px-4 py-2.5 text-right align-top">Aksi</th>
+                        <th className="px-4 py-2.5 text-right align-top">Detail</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
