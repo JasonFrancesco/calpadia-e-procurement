@@ -6,7 +6,9 @@ import {
   CaretDown,
   CaretRight,
   CheckCircle,
+  DotsThreeVertical,
   DownloadSimple,
+  Eye,
   FileText,
   Folder,
   FolderOpen,
@@ -450,6 +452,22 @@ export function BudgetingConsole() {
   const [impSubmitting, setImpSubmitting] = useState(false);
   const [impTypeFilter, setImpTypeFilter] = useState<"ALL" | "CAPEX" | "OPEX" | "ADHOC">("ALL");
   const [budgetDetailTarget, setBudgetDetailTarget] = useState<BudgetAllocation | null>(null);
+  const [openAllocMenu, setOpenAllocMenu] = useState<{
+    alloc: BudgetAllocation;
+    top: number;
+    right: number;
+    openUp: boolean;
+  } | null>(null);
+  const [editAllocTarget, setEditAllocTarget] = useState<BudgetAllocation | null>(null);
+  const [editAllocType, setEditAllocType] = useState<"CAPEX" | "OPEX" | "ADHOC">("CAPEX");
+  const [editAllocName, setEditAllocName] = useState("");
+  const [editAllocQuarter, setEditAllocQuarter] = useState<"Q1" | "Q2" | "Q3" | "Q4">("Q1");
+  const [editAllocAmount, setEditAllocAmount] = useState("");
+  const [editAllocError, setEditAllocError] = useState<string | null>(null);
+  const [editAllocSubmitting, setEditAllocSubmitting] = useState(false);
+  const [deleteAllocTarget, setDeleteAllocTarget] = useState<BudgetAllocation | null>(null);
+  const [deleteAllocError, setDeleteAllocError] = useState<string | null>(null);
+  const [deleteAllocSubmitting, setDeleteAllocSubmitting] = useState(false);
   const [resettingDemo, setResettingDemo] = useState(false);
 
   // Bagian C2: Tambah Anggaran Baru (dari sisa pos CapEx/OpEx lain dalam 1 lingkup -> approval Finance Head)
@@ -563,11 +581,25 @@ export function BudgetingConsole() {
         setReallocModalOpen(false);
         setBudgetDetailTarget(null);
         setOpenImportMenu(null);
+        setOpenAllocMenu(null);
+        setEditAllocTarget(null);
+        setDeleteAllocTarget(null);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+
+  useEffect(() => {
+    if (!openAllocMenu) return;
+    const closeMenu = () => setOpenAllocMenu(null);
+    window.addEventListener("scroll", closeMenu, true);
+    window.addEventListener("resize", closeMenu);
+    return () => {
+      window.removeEventListener("scroll", closeMenu, true);
+      window.removeEventListener("resize", closeMenu);
+    };
+  }, [openAllocMenu]);
 
   if (loading) {
     return (
@@ -1400,6 +1432,99 @@ export function BudgetingConsole() {
       await loadOverview();
     } finally {
       setImpSubmitting(false);
+    }
+  };
+
+  const toggleAllocMenu = (alloc: BudgetAllocation, triggerEl: HTMLButtonElement) => {
+    setOpenAllocMenu((prev) => {
+      if (prev?.alloc.id === alloc.id) return null;
+      const rect = triggerEl.getBoundingClientRect();
+      const openUp = window.innerHeight - rect.bottom < 160;
+      return {
+        alloc,
+        top: openUp ? rect.top - 6 : rect.bottom + 6,
+        right: Math.max(8, window.innerWidth - rect.right),
+        openUp,
+      };
+    });
+  };
+
+  const openEditAllocModal = (alloc: BudgetAllocation) => {
+    setEditAllocTarget(alloc);
+    setEditAllocType(alloc.budgetType);
+    setEditAllocName(alloc.budgetType === "ADHOC" ? "" : alloc.budgetName);
+    setEditAllocQuarter(alloc.implementationQuarter ?? "Q1");
+    setEditAllocAmount(String(alloc.allocatedAmount));
+    setEditAllocError(null);
+  };
+
+  const handleEditAllocSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editAllocTarget) return;
+    setEditAllocError(null);
+    setNotice(null);
+
+    const isAdhoc = editAllocTarget.budgetType === "ADHOC";
+    const num = editAllocAmount ? Number(editAllocAmount) : 0;
+    if (!isAdhoc && editAllocName.trim().length < 2) {
+      setEditAllocError("Nama Anggaran wajib diisi (minimal 2 karakter).");
+      return;
+    }
+    if (!Number.isFinite(num) || (isAdhoc ? num < 0 : num <= 0)) {
+      setEditAllocError(
+        isAdhoc ? "Mata Anggaran Ad-hoc harus angka >= 0." : "Mata Anggaran wajib lebih dari 0.",
+      );
+      return;
+    }
+
+    setEditAllocSubmitting(true);
+    try {
+      const res = await fetch(`/api/budgeting/allocations/${editAllocTarget.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          budgetType: isAdhoc ? "ADHOC" : editAllocType,
+          budgetName: isAdhoc ? "" : editAllocName.trim(),
+          implementationQuarter: isAdhoc ? null : editAllocQuarter,
+          allocatedAmount: num,
+        }),
+      });
+      const json = (await res.json()) as { ok: boolean; error?: string; message?: string };
+      if (!json.ok) {
+        setEditAllocError(json.error ?? "Gagal memperbarui pos anggaran.");
+        return;
+      }
+      setEditAllocTarget(null);
+      setNotice({ type: "ok", text: json.message ?? "Pos anggaran berhasil diperbarui." });
+      await loadOverview();
+    } catch {
+      setEditAllocError("Gangguan jaringan saat memperbarui pos anggaran.");
+    } finally {
+      setEditAllocSubmitting(false);
+    }
+  };
+
+  const handleDeleteAllocConfirm = async () => {
+    if (!deleteAllocTarget) return;
+    setDeleteAllocError(null);
+    setNotice(null);
+    setDeleteAllocSubmitting(true);
+    try {
+      const res = await fetch(`/api/budgeting/allocations/${deleteAllocTarget.id}`, {
+        method: "DELETE",
+      });
+      const json = (await res.json()) as { ok: boolean; error?: string; message?: string };
+      if (!json.ok) {
+        setDeleteAllocError(json.error ?? "Gagal menghapus pos anggaran.");
+        return;
+      }
+      setDeleteAllocTarget(null);
+      setNotice({ type: "ok", text: json.message ?? "Pos anggaran berhasil dihapus." });
+      await loadOverview();
+    } catch {
+      setDeleteAllocError("Gangguan jaringan saat menghapus pos anggaran.");
+    } finally {
+      setDeleteAllocSubmitting(false);
     }
   };
 
@@ -2871,7 +2996,7 @@ export function BudgetingConsole() {
                         Data Anggaran per Cost Center ({impYear})
                       </h2>
                       <p className="mt-0.5 text-xs text-ink-secondary">
-                        Gabungan pagu Cost Center (Pagu, Bawahan, Total Pagu, Sisa Tersedia) dengan rincian Mata Anggaran aktif dalam tampilan folder. Klik <strong className="text-ink">&quot;Lihat Detail&quot;</strong> untuk mutasi &amp; hold.
+                        Gabungan pagu Cost Center (Pagu, Bawahan, Total Pagu, Sisa Tersedia) dengan rincian Mata Anggaran aktif dalam tampilan folder. Klik ikon <strong className="text-ink">titik tiga (⋮)</strong> untuk Lihat Detail, Edit, atau Delete.
                       </p>
                     </div>
                     <div className="flex shrink-0 flex-wrap items-center gap-5 lg:justify-end">
@@ -3130,7 +3255,7 @@ export function BudgetingConsole() {
                           <div>Mata Anggaran</div>
                           <div className="text-[10px] font-normal text-ink-muted">Nominal pos ini</div>
                         </th>
-                        <th className="px-4 py-2.5 text-right align-top">Detail</th>
+                        <th className="px-4 py-2.5 text-right align-top">Aksi</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
@@ -3199,10 +3324,16 @@ export function BudgetingConsole() {
                                 <td className="px-4 py-2 text-right whitespace-nowrap">
                                   <button
                                     type="button"
-                                    onClick={() => setBudgetDetailTarget(alloc)}
-                                    className="inline-flex h-7 items-center rounded-[5px] border border-brand bg-brand-subtle px-2.5 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg"
+                                    aria-label="Menu aksi pos anggaran"
+                                    aria-haspopup="menu"
+                                    aria-expanded={openAllocMenu?.alloc.id === alloc.id}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      toggleAllocMenu(alloc, e.currentTarget);
+                                    }}
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded-[5px] border border-border bg-panel text-ink-secondary transition-colors hover:border-border-strong hover:bg-subtle hover:text-ink"
                                   >
-                                    Lihat Detail
+                                    <DotsThreeVertical size={16} weight="bold" aria-hidden="true" />
                                   </button>
                                 </td>
                               </tr>
@@ -3336,10 +3467,16 @@ export function BudgetingConsole() {
                                   >
                                     <button
                                       type="button"
-                                      onClick={() => setBudgetDetailTarget(singleAlloc)}
-                                      className="inline-flex h-7 items-center rounded-[5px] border border-brand bg-brand-subtle px-2.5 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg"
+                                      aria-label="Menu aksi pos anggaran"
+                                      aria-haspopup="menu"
+                                      aria-expanded={openAllocMenu?.alloc.id === singleAlloc.id}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        toggleAllocMenu(singleAlloc, e.currentTarget);
+                                      }}
+                                      className="inline-flex h-7 w-7 items-center justify-center rounded-[5px] border border-border bg-panel text-ink-secondary transition-colors hover:border-border-strong hover:bg-subtle hover:text-ink"
                                     >
-                                      Lihat Detail
+                                      <DotsThreeVertical size={16} weight="bold" aria-hidden="true" />
                                     </button>
                                   </td>
                                 </>
@@ -4933,6 +5070,324 @@ export function BudgetingConsole() {
                     className="h-9 rounded-[6px] border border-border-strong bg-panel px-4 text-xs font-medium text-ink hover:bg-subtle"
                   >
                     Tutup
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* DROPDOWN MENU TITIK TIGA POS ANGGARAN (LIHAT DETAIL / EDIT / DELETE) */}
+      {openAllocMenu && (
+        <>
+          <div
+            className="fixed inset-0 z-40"
+            onClick={() => setOpenAllocMenu(null)}
+            aria-hidden="true"
+          />
+          <div
+            role="menu"
+            aria-label="Aksi Pos Anggaran"
+            style={{
+              top: openAllocMenu.top,
+              right: openAllocMenu.right,
+              transform: openAllocMenu.openUp ? "translateY(-100%)" : undefined,
+            }}
+            className="fixed z-50 w-44 rounded-[8px] border border-border bg-panel p-1 shadow-xl"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                const target = openAllocMenu.alloc;
+                setOpenAllocMenu(null);
+                setBudgetDetailTarget(target);
+              }}
+              className="flex w-full items-center gap-2 rounded-[5px] px-3 py-2 text-left text-xs font-medium text-ink transition-colors hover:bg-subtle"
+            >
+              <Eye size={14} weight="bold" className="text-brand" aria-hidden="true" />
+              <span>Lihat Detail</span>
+            </button>
+            {isFinanceTeam && (
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    const target = openAllocMenu.alloc;
+                    setOpenAllocMenu(null);
+                    openEditAllocModal(target);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-[5px] px-3 py-2 text-left text-xs font-medium text-ink transition-colors hover:bg-subtle"
+                >
+                  <PencilSimple size={14} weight="bold" className="text-ink-secondary" aria-hidden="true" />
+                  <span>Edit</span>
+                </button>
+                <div className="my-1 border-t border-border" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    const target = openAllocMenu.alloc;
+                    setOpenAllocMenu(null);
+                    setDeleteAllocError(null);
+                    setDeleteAllocTarget(target);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-[5px] px-3 py-2 text-left text-xs font-semibold text-danger transition-colors hover:bg-danger-bg"
+                >
+                  <Trash size={14} weight="bold" aria-hidden="true" />
+                  <span>Delete</span>
+                </button>
+              </>
+            )}
+          </div>
+        </>
+      )}
+
+      {/* MODAL EDIT POS ANGGARAN */}
+      {editAllocTarget && (() => {
+        const cc = ccMap.get(editAllocTarget.costCenterId);
+        const isAdhoc = editAllocTarget.budgetType === "ADHOC";
+        const minUsed = editAllocTarget.realizedAmount + editAllocTarget.heldAmount;
+        const hasUsage = minUsed > 0;
+
+        return (
+          <div
+            className="calpadia-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Edit Pos Anggaran"
+          >
+            <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[8px] border border-border bg-panel p-6 shadow-xl">
+              <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
+                <div>
+                  <p className="font-mono text-xs font-semibold text-brand">
+                    {cc?.code ?? "-"} · Tahun {editAllocTarget.fiscalYear}
+                  </p>
+                  <h2 className="mt-0.5 text-base font-semibold text-ink">
+                    Edit Pos Anggaran
+                  </h2>
+                  <p className="mt-0.5 text-xs text-ink-secondary">
+                    {cc?.name ?? "-"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditAllocTarget(null)}
+                  aria-label="Tutup modal edit pos anggaran"
+                  className="rounded-[4px] p-1 text-ink-secondary hover:bg-subtle"
+                >
+                  <X size={18} aria-hidden="true" />
+                </button>
+              </div>
+
+              <form onSubmit={(e) => void handleEditAllocSubmit(e)} className="mt-4 space-y-4">
+                {editAllocError && (
+                  <div role="alert" className="rounded-[6px] border border-danger/40 bg-danger-bg px-3.5 py-2.5 text-xs text-danger">
+                    {editAllocError}
+                  </div>
+                )}
+
+                {hasUsage && (
+                  <div className="rounded-[6px] border border-warning/40 bg-warning-bg px-3.5 py-2.5 text-xs text-warning">
+                    Pos ini sudah memiliki dana terpakai / di-hold sebesar{" "}
+                    <strong className="font-mono">{formatIDR(minUsed)}</strong>. Mata Anggaran baru tidak boleh di bawah nominal tersebut.
+                  </div>
+                )}
+
+                {!isAdhoc ? (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="edit-alloc-type" className="field-label">
+                        Tipe Anggaran <span className="text-danger">*</span>
+                      </label>
+                      <select
+                        id="edit-alloc-type"
+                        value={editAllocType}
+                        disabled={hasUsage}
+                        onChange={(e) => setEditAllocType(e.target.value as "CAPEX" | "OPEX")}
+                        className="field-control-sm font-mono disabled:opacity-60"
+                      >
+                        <option value="CAPEX">CapEx</option>
+                        <option value="OPEX">OpEx</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="edit-alloc-quarter" className="field-label">
+                        Kuartal <span className="text-danger">*</span>
+                      </label>
+                      <select
+                        id="edit-alloc-quarter"
+                        value={editAllocQuarter}
+                        onChange={(e) =>
+                          setEditAllocQuarter(e.target.value as "Q1" | "Q2" | "Q3" | "Q4")
+                        }
+                        className="field-control-sm font-mono"
+                      >
+                        <option value="Q1">Q1</option>
+                        <option value="Q2">Q2</option>
+                        <option value="Q3">Q3</option>
+                        <option value="Q4">Q4</option>
+                      </select>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label htmlFor="edit-alloc-name" className="field-label">
+                        Nama Anggaran <span className="text-danger">*</span>
+                      </label>
+                      <input
+                        id="edit-alloc-name"
+                        type="text"
+                        required
+                        value={editAllocName}
+                        onChange={(e) => setEditAllocName(e.target.value)}
+                        placeholder="Contoh: Pengadaan Server Core"
+                        className="field-control-sm"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2 rounded-[6px] border border-border bg-subtle/40 px-3 py-2 text-xs text-ink-secondary">
+                    <span className="inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 font-mono font-semibold text-warning">
+                      AD-HOC
+                    </span>
+                    <span>Dana Ad-hoc tidak memiliki nama anggaran &amp; kuartal.</span>
+                  </div>
+                )}
+
+                <div>
+                  <label htmlFor="edit-alloc-amount" className="field-label">
+                    Mata Anggaran (Rp) <span className="text-danger">*</span>
+                  </label>
+                  <NominalInput
+                    id="edit-alloc-amount"
+                    required
+                    value={editAllocAmount}
+                    onValueChange={setEditAllocAmount}
+                    placeholder={isAdhoc ? "0" : "Contoh: 500.000.000"}
+                    className="field-control-sm font-mono"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 border-t border-border pt-3">
+                  <button
+                    type="button"
+                    onClick={() => setEditAllocTarget(null)}
+                    className="btn-secondary h-9 px-4 text-xs"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={editAllocSubmitting}
+                    className="btn-primary h-9 px-4 text-xs disabled:opacity-50"
+                  >
+                    {editAllocSubmitting ? "Menyimpan..." : "Simpan Perubahan"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* MODAL KONFIRMASI DELETE POS ANGGARAN */}
+      {deleteAllocTarget && (() => {
+        const cc = ccMap.get(deleteAllocTarget.costCenterId);
+        const isAdhoc = deleteAllocTarget.budgetType === "ADHOC";
+        const hasUsage = deleteAllocTarget.realizedAmount > 0 || deleteAllocTarget.heldAmount > 0;
+
+        return (
+          <div
+            className="calpadia-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Hapus Pos Anggaran"
+          >
+            <div className="w-full max-w-md rounded-[8px] border border-border bg-panel p-6 shadow-xl">
+              <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
+                <div>
+                  <h2 className="text-base font-semibold text-ink">
+                    Hapus Pos Anggaran
+                  </h2>
+                  <p className="mt-0.5 text-xs text-ink-secondary">
+                    Tindakan ini menghapus pos anggaran dari daftar aktif tahun {deleteAllocTarget.fiscalYear}.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDeleteAllocTarget(null)}
+                  aria-label="Tutup modal hapus pos anggaran"
+                  className="rounded-[4px] p-1 text-ink-secondary hover:bg-subtle"
+                >
+                  <X size={18} aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="mt-4 space-y-3 text-xs">
+                {deleteAllocError && (
+                  <div role="alert" className="rounded-[6px] border border-danger/40 bg-danger-bg px-3.5 py-2.5 text-danger">
+                    {deleteAllocError}
+                  </div>
+                )}
+
+                {hasUsage && (
+                  <div className="rounded-[6px] border border-danger/40 bg-danger-bg px-3.5 py-2.5 text-danger">
+                    Pos anggaran ini sudah memiliki Budget Hold aktif ({formatIDR(deleteAllocTarget.heldAmount)}) atau realisasi PR ({formatIDR(deleteAllocTarget.realizedAmount)}), sehingga tidak dapat dihapus.
+                  </div>
+                )}
+
+                <dl className="divide-y divide-border rounded-[6px] border border-border bg-subtle/40 px-3.5">
+                  <div className="flex items-center justify-between py-2">
+                    <dt className="text-ink-secondary">Cost Center</dt>
+                    <dd className="font-mono font-semibold text-ink">{cc?.code ?? "-"}</dd>
+                  </div>
+                  <div className="flex items-center justify-between py-2">
+                    <dt className="text-ink-secondary">Tipe</dt>
+                    <dd className="font-mono font-semibold text-ink">
+                      {isAdhoc ? "AD-HOC" : deleteAllocTarget.budgetType}
+                    </dd>
+                  </div>
+                  {!isAdhoc && (
+                    <>
+                      <div className="flex items-center justify-between gap-4 py-2">
+                        <dt className="text-ink-secondary">Nama Anggaran</dt>
+                        <dd className="text-right font-semibold text-ink">
+                          {deleteAllocTarget.budgetName}
+                        </dd>
+                      </div>
+                      <div className="flex items-center justify-between py-2">
+                        <dt className="text-ink-secondary">Kuartal</dt>
+                        <dd className="font-mono font-semibold text-ink">
+                          {deleteAllocTarget.implementationQuarter ?? "Q1"}
+                        </dd>
+                      </div>
+                    </>
+                  )}
+                  <div className="flex items-center justify-between py-2">
+                    <dt className="text-ink-secondary">Mata Anggaran</dt>
+                    <dd className="font-mono font-semibold text-brand tabular-nums-strict">
+                      {formatIDR(deleteAllocTarget.allocatedAmount)}
+                    </dd>
+                  </div>
+                </dl>
+
+                <div className="flex justify-end gap-2 border-t border-border pt-3">
+                  <button
+                    type="button"
+                    onClick={() => setDeleteAllocTarget(null)}
+                    className="btn-secondary h-9 px-4 text-xs"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deleteAllocSubmitting || hasUsage}
+                    onClick={() => void handleDeleteAllocConfirm()}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-danger px-4 text-xs font-semibold text-white transition-colors hover:bg-danger/90 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Trash size={14} weight="bold" aria-hidden="true" />
+                    <span>{deleteAllocSubmitting ? "Menghapus..." : "Hapus Pos"}</span>
                   </button>
                 </div>
               </div>
