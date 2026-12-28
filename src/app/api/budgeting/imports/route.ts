@@ -14,15 +14,6 @@ import {
 } from "@/lib/store";
 import type { ImportRowError } from "@/app/api/budgeting/cost-centers/import/route";
 
-const REQUIRED_COLUMNS = [
-  "kode_cc",
-  "nama_unit",
-  "tipe_anggaran",
-  "nama_anggaran",
-  "kuartal_implementasi",
-  "nominal",
-];
-
 const VALID_QUARTERS = new Set(["Q1", "Q2", "Q3", "Q4"]);
 
 export async function POST(request: Request) {
@@ -65,26 +56,33 @@ export async function POST(request: Request) {
     );
   }
 
-  const hasKodeCc =
-    parsedSheet.headers.includes("kode_cost_center") || parsedSheet.headers.includes("kode_cc");
-  const hasNamaPath =
-    parsedSheet.headers.includes("nama_path") || parsedSheet.headers.includes("nama_unit");
+  const hasKodeUnit =
+    parsedSheet.headers.includes("kode_unit") ||
+    parsedSheet.headers.includes("kode_cost_center") ||
+    parsedSheet.headers.includes("kode_cc");
+  const hasNamaUnit =
+    parsedSheet.headers.includes("nama_unit") || parsedSheet.headers.includes("nama_path");
+  const hasMataAnggaran =
+    parsedSheet.headers.includes("mata_anggaran") || parsedSheet.headers.includes("nominal");
   const hasNamaAnggaran =
     parsedSheet.headers.includes("nama_anggaran") || parsedSheet.headers.includes("anggaran");
-  const missingCols = REQUIRED_COLUMNS.filter((c) =>
-    c === "kode_cc"
-      ? !hasKodeCc
-      : c === "nama_unit"
-        ? !hasNamaPath
-        : c === "nama_anggaran"
-          ? !hasNamaAnggaran
-          : !parsedSheet.headers.includes(c),
-  );
+  const hasTipeAnggaran = parsedSheet.headers.includes("tipe_anggaran");
+  const hasKuartal =
+    parsedSheet.headers.includes("kuartal") || parsedSheet.headers.includes("kuartal_implementasi");
+
+  const missingCols: string[] = [];
+  if (!hasKodeUnit) missingCols.push("Kode Unit");
+  if (!hasNamaUnit) missingCols.push("Nama Unit");
+  if (!hasMataAnggaran) missingCols.push("Mata Anggaran");
+  if (!hasNamaAnggaran) missingCols.push("Nama Anggaran");
+  if (!hasTipeAnggaran) missingCols.push("Tipe Anggaran");
+  if (!hasKuartal) missingCols.push("Kuartal");
+
   if (missingCols.length > 0) {
     return NextResponse.json(
       {
         ok: false,
-        error: `Kolom wajib tidak ditemukan: ${missingCols.join(", ")}. Gunakan template resmi dari Master Cost Center (Kode Cost Center, Nama Path, Tipe Anggaran, Nama Anggaran, Nominal, Ad-hoc, Kuartal Implementasi).`,
+        error: `Kolom wajib tidak ditemukan: ${missingCols.join(", ")}. Gunakan template resmi dari Master Cost Center (Kode Unit, Nama Unit, Mata Anggaran, Nama Anggaran, Tipe Anggaran, Kuartal).`,
       },
       { status: 400 },
     );
@@ -96,25 +94,38 @@ export async function POST(request: Request) {
   const rowErrors: ImportRowError[] = [];
   const seenKeys = new Set<string>();
   const items: BudgetImportItemRecord[] = [];
+  const isLegacySeparateAdhocCol =
+    parsedSheet.headers.includes("nominal") &&
+    (parsedSheet.headers.includes("ad_hoc") || parsedSheet.headers.includes("adhoc"));
 
   for (const row of parsedSheet.rows) {
-    const ccCode = (row.values.kode_cost_center ?? row.values.kode_cc ?? "").trim().toUpperCase();
-    const tipeRaw = (row.values.tipe_anggaran ?? "").trim().toUpperCase();
-    const itemName = (row.values.nama_anggaran ?? row.values.anggaran ?? "").trim();
-    const quarterRaw = (row.values.kuartal_implementasi ?? "").trim().toUpperCase();
-    const nominalRaw = (row.values.nominal ?? "").replace(/[.,\s]/g, "").trim();
-    const adhocRaw = (
-      row.values.ad_hoc ??
-      row.values.adhoc ??
-      row.values.mata_anggaran ??
-      row.values.anggaran_adhoc ??
+    const ccCode = (
+      row.values.kode_unit ??
+      row.values.kode_cost_center ??
+      row.values.kode_cc ??
       ""
     )
+      .trim()
+      .toUpperCase();
+    const tipeNormalized = (row.values.tipe_anggaran ?? "")
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z]/g, "");
+    const itemName = (row.values.nama_anggaran ?? row.values.anggaran ?? "").trim();
+    const quarterRaw = (row.values.kuartal ?? row.values.kuartal_implementasi ?? "")
+      .trim()
+      .toUpperCase();
+    const nominalRaw = (row.values.mata_anggaran ?? row.values.nominal ?? "")
       .replace(/[.,\s]/g, "")
       .trim();
+    const legacyAdhocRaw = isLegacySeparateAdhocCol
+      ? (row.values.ad_hoc ?? row.values.adhoc ?? row.values.anggaran_adhoc ?? "")
+          .replace(/[.,\s]/g, "")
+          .trim()
+      : "";
 
-    // Lewati baris template pre-generated yang belum diisi anggarannya oleh Tim Finance
-    if (!tipeRaw && !itemName && !quarterRaw && !nominalRaw && !adhocRaw) {
+    // Lewati baris kosong / baris pre-generated yang belum diisi anggarannya oleh Tim Finance
+    if (!tipeNormalized && !itemName && !quarterRaw && !nominalRaw && !legacyAdhocRaw) {
       continue;
     }
 
@@ -124,48 +135,59 @@ export async function POST(request: Request) {
     if (!cc) {
       rowErrors.push({
         rowNo: row.rowNo,
-        column: "Kode CC",
+        column: "Kode Unit",
         value: ccCode,
-        message: "Kode CC tidak terdaftar, masih Menunggu Approval, atau berstatus Nonaktif.",
+        message: "Kode Unit tidak terdaftar, masih Menunggu Approval, atau berstatus Nonaktif.",
       });
     }
 
-    if (tipeRaw !== "CAPEX" && tipeRaw !== "OPEX") {
+    const isValidType =
+      tipeNormalized === "CAPEX" || tipeNormalized === "OPEX" || tipeNormalized === "ADHOC";
+    if (!isValidType) {
       rowErrors.push({
         rowNo: row.rowNo,
         column: "Tipe Anggaran",
         value: row.values.tipe_anggaran ?? "",
-        message: "Tipe Anggaran wajib Capex atau Opex.",
+        message: "Tipe Anggaran wajib CapEx, OpEx, atau Adhoc.",
       });
     }
 
-    if (!itemName) {
+    const isAdhocRow = tipeNormalized === "ADHOC";
+
+    if (!isAdhocRow && !itemName) {
       rowErrors.push({
         rowNo: row.rowNo,
         column: "Nama Anggaran",
         value: itemName,
-        message: "Nama Anggaran wajib diisi (contoh: Mobil, Server, Lisensi).",
+        message: "Nama Anggaran wajib diisi untuk tipe CapEx/OpEx (contoh: Mobil, Server, Lisensi).",
       });
     }
 
-    if (!VALID_QUARTERS.has(quarterRaw)) {
+    const quarterValid = isAdhocRow
+      ? !quarterRaw || VALID_QUARTERS.has(quarterRaw)
+      : VALID_QUARTERS.has(quarterRaw);
+    if (!quarterValid) {
       rowErrors.push({
         rowNo: row.rowNo,
-        column: "Kuartal Implementasi",
-        value: row.values.kuartal_implementasi ?? "",
-        message: "Kuartal Implementasi wajib Q1, Q2, Q3, atau Q4.",
+        column: "Kuartal",
+        value: row.values.kuartal ?? row.values.kuartal_implementasi ?? "",
+        message: "Kuartal wajib Q1, Q2, Q3, atau Q4.",
       });
     }
 
-    // 1 Sub sub-unit boleh memiliki banyak Nama Anggaran; duplikat hanya jika kombinasi identik
-    const dupKey = `${ccCode}::${itemName.toLowerCase()}::${tipeRaw}::${quarterRaw}`;
-    if (ccCode && itemName && (tipeRaw === "CAPEX" || tipeRaw === "OPEX") && VALID_QUARTERS.has(quarterRaw)) {
+    // 1 Cost Center boleh memiliki banyak pos CapEx/OpEx; duplikat hanya jika kombinasi identik (atau 2 baris Adhoc untuk CC yang sama)
+    const dupKey = isAdhocRow
+      ? `${ccCode}::ADHOC`
+      : `${ccCode}::${itemName.toLowerCase()}::${tipeNormalized}::${quarterRaw}`;
+    if (ccCode && isValidType && (isAdhocRow || (itemName && VALID_QUARTERS.has(quarterRaw)))) {
       if (seenKeys.has(dupKey)) {
         rowErrors.push({
           rowNo: row.rowNo,
-          column: "Nama Anggaran",
-          value: `${ccCode} / ${itemName} (${tipeRaw} ${quarterRaw})`,
-          message: "Baris duplikat untuk kombinasi Kode CC, Nama Anggaran, Tipe Anggaran, dan Kuartal yang sama.",
+          column: isAdhocRow ? "Tipe Anggaran" : "Nama Anggaran",
+          value: isAdhocRow ? `${ccCode} / Adhoc` : `${ccCode} / ${itemName} (${tipeNormalized} ${quarterRaw})`,
+          message: isAdhocRow
+            ? `Baris duplikat: ${ccCode} sudah memiliki baris Adhoc di file ini (cukup 1 baris Adhoc per Cost Center).`
+            : "Baris duplikat untuk kombinasi Kode Unit, Nama Anggaran, Tipe Anggaran, dan Kuartal yang sama.",
         });
       }
       seenKeys.add(dupKey);
@@ -176,14 +198,16 @@ export async function POST(request: Request) {
     if (!nominalRaw || !isDigitsOnly || !Number.isFinite(nominalNum) || nominalNum <= 0) {
       rowErrors.push({
         rowNo: row.rowNo,
-        column: "Nominal",
-        value: row.values.nominal ?? "",
-        message: "Nominal wajib berupa angka numerik lebih dari 0.",
+        column: "Mata Anggaran",
+        value: row.values.mata_anggaran ?? row.values.nominal ?? "",
+        message: "Mata Anggaran wajib berupa angka numerik lebih dari 0.",
       });
     }
 
-    const adhocValid = !adhocRaw || (/^\d+$/.test(adhocRaw) && Number.isFinite(Number(adhocRaw)) && Number(adhocRaw) >= 0);
-    const adhocNum = adhocRaw && adhocValid ? Number(adhocRaw) : 0;
+    const adhocValid =
+      !legacyAdhocRaw ||
+      (/^\d+$/.test(legacyAdhocRaw) && Number.isFinite(Number(legacyAdhocRaw)) && Number(legacyAdhocRaw) >= 0);
+    const adhocNum = legacyAdhocRaw && adhocValid ? Number(legacyAdhocRaw) : 0;
     if (!adhocValid) {
       rowErrors.push({
         rowNo: row.rowNo,
@@ -195,9 +219,9 @@ export async function POST(request: Request) {
 
     if (
       cc &&
-      (tipeRaw === "CAPEX" || tipeRaw === "OPEX") &&
-      itemName.length > 0 &&
-      VALID_QUARTERS.has(quarterRaw) &&
+      isValidType &&
+      (isAdhocRow || itemName.length > 0) &&
+      quarterValid &&
       isDigitsOnly &&
       Number.isFinite(nominalNum) &&
       nominalNum > 0 &&
@@ -207,13 +231,15 @@ export async function POST(request: Request) {
         costCenterId: cc.id,
         costCenterCode: cc.code,
         costCenterName: cc.name,
-        budgetName: itemName,
-        budgetType: tipeRaw,
-        implementationQuarter: quarterRaw as "Q1" | "Q2" | "Q3" | "Q4",
-        itemName,
+        budgetName: isAdhocRow ? "" : itemName,
+        budgetType: tipeNormalized as "CAPEX" | "OPEX" | "ADHOC",
+        implementationQuarter: isAdhocRow
+          ? null
+          : (quarterRaw as "Q1" | "Q2" | "Q3" | "Q4"),
+        itemName: isAdhocRow ? "Adhoc" : itemName,
         annualBudget: nominalNum,
         allocatedBudget: nominalNum,
-        adhocAmount: adhocNum,
+        adhocAmount: isAdhocRow ? 0 : adhocNum,
       });
     }
   }
@@ -222,7 +248,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ok: false,
-        error: "Belum ada baris anggaran yang diisi (kolom Tipe Anggaran, Nama Anggaran, dan Nominal masih kosong semua).",
+        error: "Belum ada baris anggaran yang diisi (kolom Kode Unit, Mata Anggaran, dan Tipe Anggaran masih kosong semua).",
       },
       { status: 400 },
     );

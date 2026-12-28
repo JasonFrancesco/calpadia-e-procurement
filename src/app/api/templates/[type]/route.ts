@@ -53,6 +53,7 @@ export async function GET(
     const store = await readStore();
     const activeCostCenters = store.costCenters
       .filter((c) => c.approvalStatus === "ACTIVE" && c.isActive)
+      .sort((a, b) => a.code.localeCompare(b.code))
       .map((c) => ({ code: c.code, name: c.name }));
 
     if (format === "csv") {

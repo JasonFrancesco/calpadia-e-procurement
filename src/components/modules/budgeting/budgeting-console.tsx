@@ -1584,14 +1584,24 @@ export function BudgetingConsole() {
                   <span>Import Cost Center</span>
                 </button>
                 {usableCostCenters.length > 0 ? (
-                  <a
-                    href="/api/templates/budget?format=xlsx"
-                    title="Unduh template Excel Data Anggaran terbaru (Kode Cost Center dropdown & Nama Path auto-fill)"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-success/60 bg-success-bg px-3 text-xs font-semibold text-success hover:bg-success hover:text-white transition-colors"
-                  >
-                    <DownloadSimple size={14} weight="bold" aria-hidden="true" />
-                    <span>Unduh Template Anggaran</span>
-                  </a>
+                  <>
+                    <a
+                      href="/api/templates/budget?format=xlsx"
+                      title="Unduh template Excel Data Anggaran (Kode Unit dropdown, Nama Unit auto-fill, Tipe CapEx/OpEx/Adhoc, Kuartal Q1-Q4)"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-success/60 bg-success-bg px-3 text-xs font-semibold text-success hover:bg-success hover:text-white transition-colors"
+                    >
+                      <DownloadSimple size={14} weight="bold" aria-hidden="true" />
+                      <span>Template Anggaran (.xlsx)</span>
+                    </a>
+                    <a
+                      href="/api/templates/budget?format=csv"
+                      title="Unduh template CSV Data Anggaran (Kode Unit, Nama Unit, Mata Anggaran, Nama Anggaran, Tipe Anggaran, Kuartal)"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-success/60 bg-success-bg px-3 text-xs font-semibold text-success hover:bg-success hover:text-white transition-colors"
+                    >
+                      <DownloadSimple size={14} weight="bold" aria-hidden="true" />
+                      <span>Template Anggaran (.csv)</span>
+                    </a>
+                  </>
                 ) : (
                   <button
                     type="button"
@@ -1600,7 +1610,7 @@ export function BudgetingConsole() {
                     className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-border-strong bg-panel px-3 text-xs font-semibold text-ink-muted opacity-50 cursor-not-allowed"
                   >
                     <DownloadSimple size={14} weight="bold" aria-hidden="true" />
-                    <span>Unduh Template Anggaran</span>
+                    <span>Template Anggaran (Excel/CSV)</span>
                   </button>
                 )}
                 <button
@@ -3263,13 +3273,12 @@ export function BudgetingConsole() {
                   Gunakan file dari tombol <strong className="text-ink">&quot;Unduh Template Anggaran&quot;</strong> pada tab <strong className="text-ink">Master Cost Center</strong> (aktif setelah struktur Cost Center disetujui Finance Head).
                 </p>
                 <p className="text-ink-muted">
-                  Urutan kolom: <code className="font-mono">Kode Cost Center</code> (Dropdown),{" "}
-                  <code className="font-mono">Nama Path</code> (Auto-fill),{" "}
-                  <code className="font-mono">Tipe Anggaran</code> (CapEx/OpEx),{" "}
+                  Urutan kolom: <code className="font-mono">Kode Unit</code> (Dropdown),{" "}
+                  <code className="font-mono">Nama Unit</code> (Auto-fill),{" "}
+                  <code className="font-mono">Mata Anggaran</code> (Nominal),{" "}
                   <code className="font-mono">Nama Anggaran</code>,{" "}
-                  <code className="font-mono">Nominal</code>,{" "}
-                  <code className="font-mono">Ad-hoc</code> (Opsional),{" "}
-                  <code className="font-mono">Kuartal Implementasi</code> (Q1–Q4).
+                  <code className="font-mono">Tipe Anggaran</code> (CapEx / OpEx / Adhoc),{" "}
+                  <code className="font-mono">Kuartal</code> (Q1–Q4).
                 </p>
               </div>
 

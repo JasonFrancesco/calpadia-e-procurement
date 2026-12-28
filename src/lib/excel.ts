@@ -40,13 +40,10 @@ function escapeCsvCell(value: string): string {
 }
 
 export function generateBudgetTemplateCsv(
-  activeCostCenters: BudgetTemplateCostCenterRow[] = [],
+  _activeCostCenters: BudgetTemplateCostCenterRow[] = [],
 ): string {
-  const header = "Kode Cost Center,Nama Path,Tipe Anggaran,Nama Anggaran,Nominal,Ad-hoc,Kuartal Implementasi";
-  const rows = activeCostCenters.map(
-    (cc) => `${escapeCsvCell(cc.code)},${escapeCsvCell(cc.name)},,,,,`,
-  );
-  return [header, ...rows].join("\r\n") + "\r\n";
+  void _activeCostCenters;
+  return "Kode Unit,Nama Unit,Mata Anggaran,Nama Anggaran,Tipe Anggaran,Kuartal\r\n";
 }
 
 export async function generateBudgetTemplateBuffer(
@@ -55,32 +52,31 @@ export async function generateBudgetTemplateBuffer(
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet("Anggaran_Tahunan");
 
-  // Atur lebar kolom (tanpa menulis header di baris 1 karena baris 1-3 dipakai untuk Ringkasan Otomatis)
+  // Atur lebar kolom (baris 1-3: Ringkasan Otomatis, baris 5: Header, baris 6+: Inputan Tim Finance)
   ws.columns = [
-    { key: "kode_cost_center", width: 22 },
-    { key: "nama_path", width: 38 },
+    { key: "kode_unit", width: 22 },
+    { key: "nama_unit", width: 40 },
+    { key: "mata_anggaran", width: 22 },
+    { key: "nama_anggaran", width: 30 },
     { key: "tipe_anggaran", width: 18 },
-    { key: "nama_anggaran", width: 28 },
-    { key: "nominal", width: 22 },
-    { key: "adhoc", width: 20 },
-    { key: "kuartal_implementasi", width: 22 },
+    { key: "kuartal", width: 16 },
   ];
 
-  // Baris 1-3: Ringkasan Otomatis Live Formula (otomatis berubah saat Tim Finance mengetik di baris 6+)
+  // Baris 1-3: Ringkasan Otomatis Live Formula (otomatis terhitung saat Tim Finance mengisi baris 6+)
   const DATA_START_ROW = 6;
   const maxDataRow = Math.max(500, activeCostCenters.length + 200);
 
-  ws.mergeCells("A1:G1");
+  ws.mergeCells("A1:F1");
   const titleCell = ws.getCell("A1");
   titleCell.value = "RINGKASAN ANGGARAN TAHUNAN (OTOMATIS TERHITUNG DARI INPUTAN DI BAWAH)";
   titleCell.font = { bold: true, size: 11, color: { argb: "FF0F172A" } };
   titleCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEFF6FF" } };
 
-  // Baris 2: Total CapEx | Total OpEx | Total Ad-hoc
+  // Baris 2: Total CapEx | Total OpEx | Total Adhoc
   ws.getCell("A2").value = "Total CapEx";
   ws.getCell("A2").font = { bold: true };
   ws.getCell("B2").value = {
-    formula: `SUMIF($C$${DATA_START_ROW}:$C$${maxDataRow},"CapEx",$E$${DATA_START_ROW}:$E$${maxDataRow})`,
+    formula: `SUMIF($E$${DATA_START_ROW}:$E$${maxDataRow},"CapEx",$C$${DATA_START_ROW}:$C$${maxDataRow})`,
     result: 0,
   };
   ws.getCell("B2").numFmt = "#,##0";
@@ -89,16 +85,16 @@ export async function generateBudgetTemplateBuffer(
   ws.getCell("C2").value = "Total OpEx";
   ws.getCell("C2").font = { bold: true };
   ws.getCell("D2").value = {
-    formula: `SUMIF($C$${DATA_START_ROW}:$C$${maxDataRow},"OpEx",$E$${DATA_START_ROW}:$E$${maxDataRow})`,
+    formula: `SUMIF($E$${DATA_START_ROW}:$E$${maxDataRow},"OpEx",$C$${DATA_START_ROW}:$C$${maxDataRow})`,
     result: 0,
   };
   ws.getCell("D2").numFmt = "#,##0";
   ws.getCell("D2").font = { bold: true, color: { argb: "FF1D4ED8" } };
 
-  ws.getCell("E2").value = "Total Ad-hoc";
+  ws.getCell("E2").value = "Total Adhoc";
   ws.getCell("E2").font = { bold: true };
   ws.getCell("F2").value = {
-    formula: `SUM($F$${DATA_START_ROW}:$F$${maxDataRow})`,
+    formula: `SUMIF($E$${DATA_START_ROW}:$E$${maxDataRow},"Adhoc",$C$${DATA_START_ROW}:$C$${maxDataRow})`,
     result: 0,
   };
   ws.getCell("F2").numFmt = "#,##0";
@@ -108,7 +104,7 @@ export async function generateBudgetTemplateBuffer(
   ws.getCell("A3").value = "Total Pagu Anggaran";
   ws.getCell("A3").font = { bold: true };
   ws.getCell("B3").value = {
-    formula: `SUM($E$${DATA_START_ROW}:$E$${maxDataRow})+SUM($F$${DATA_START_ROW}:$F$${maxDataRow})`,
+    formula: `SUM($C$${DATA_START_ROW}:$C$${maxDataRow})`,
     result: 0,
   };
   ws.getCell("B3").numFmt = "#,##0";
@@ -117,22 +113,21 @@ export async function generateBudgetTemplateBuffer(
   ws.getCell("C3").value = "Total Sisa Pagu Anggaran";
   ws.getCell("C3").font = { bold: true };
   ws.getCell("D3").value = {
-    formula: `SUM($E$${DATA_START_ROW}:$E$${maxDataRow})+SUM($F$${DATA_START_ROW}:$F$${maxDataRow})`,
+    formula: `SUM($C$${DATA_START_ROW}:$C$${maxDataRow})`,
     result: 0,
   };
   ws.getCell("D3").numFmt = "#,##0";
   ws.getCell("D3").font = { bold: true, size: 11, color: { argb: "FF1D4ED8" } };
 
-  // Baris 5: Header Tabel Data Anggaran
+  // Baris 5: Header Tabel Data Anggaran (6 kolom resmi)
   const HEADER_ROW = 5;
   const headerValues = [
-    "Kode Cost Center",
-    "Nama Path",
-    "Tipe Anggaran",
+    "Kode Unit",
+    "Nama Unit",
+    "Mata Anggaran",
     "Nama Anggaran",
-    "Nominal",
-    "Ad-hoc",
-    "Kuartal Implementasi",
+    "Tipe Anggaran",
+    "Kuartal",
   ];
   const headerRow = ws.getRow(HEADER_ROW);
   headerValues.forEach((label, idx) => {
@@ -142,30 +137,17 @@ export async function generateBudgetTemplateBuffer(
     cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E3A8A" } };
   });
 
-  // Baris 6+: Prefill Cost Center aktif
-  activeCostCenters.forEach((cc, idx) => {
-    const row = ws.getRow(DATA_START_ROW + idx);
-    row.getCell(1).value = cc.code;
-    row.getCell(2).value = cc.name;
-    row.getCell(3).value = "";
-    row.getCell(4).value = "";
-    row.getCell(5).value = "";
-    row.getCell(6).value = "";
-    row.getCell(7).value = "";
-  });
+  ws.getColumn(3).numFmt = "#,##0";
 
-  ws.getColumn(5).numFmt = "#,##0";
-  ws.getColumn(6).numFmt = "#,##0";
-
-  // Sheet referensi Master Data Cost Center untuk Dropdown Excel (Data Validation)
+  // Sheet referensi Master Data Cost Center untuk Dropdown Kode Unit & Auto-fill Nama Unit (VLOOKUP)
   const refList =
     activeCostCenters.length > 0
       ? activeCostCenters
       : [{ code: "CC-01", name: "Contoh Cost Center Aktif" }];
   const refWs = wb.addWorksheet("Master_Cost_Center");
   refWs.columns = [
-    { header: "Kode Cost Center", key: "code", width: 22 },
-    { header: "Nama Path", key: "name", width: 42 },
+    { header: "Kode Unit", key: "code", width: 22 },
+    { header: "Nama Unit", key: "name", width: 44 },
   ];
   refWs.getRow(1).font = { bold: true };
   for (const cc of refList) {
@@ -174,8 +156,7 @@ export async function generateBudgetTemplateBuffer(
 
   const lastRefRow = refList.length + 1;
   const ccFormula = `=Master_Cost_Center!$A$2:$A$${lastRefRow}`;
-  const prefilledEndRow = DATA_START_ROW + activeCostCenters.length - 1;
-  const maxValidationRow = Math.max(200, prefilledEndRow + 100);
+  const maxValidationRow = Math.max(250, activeCostCenters.length + 150);
 
   for (let r = DATA_START_ROW; r <= maxValidationRow; r++) {
     ws.getCell(`A${r}`).dataValidation = {
@@ -183,18 +164,21 @@ export async function generateBudgetTemplateBuffer(
       allowBlank: true,
       formulae: [ccFormula],
       showErrorMessage: true,
-      errorTitle: "Kode Cost Center Tidak Valid",
-      error: "Pilih Kode Cost Center dari dropdown Master Data Cost Center.",
+      errorTitle: "Kode Unit Tidak Valid",
+      error: "Pilih Kode Unit dari dropdown Master Cost Center.",
     };
-    ws.getCell(`C${r}`).dataValidation = {
+    ws.getCell(`B${r}`).value = {
+      formula: `IF(A${r}="","",IFERROR(VLOOKUP(A${r},Master_Cost_Center!$A$2:$B$${lastRefRow},2,FALSE),""))`,
+    };
+    ws.getCell(`E${r}`).dataValidation = {
       type: "list",
       allowBlank: true,
-      formulae: ['"CapEx,OpEx"'],
+      formulae: ['"CapEx,OpEx,Adhoc"'],
       showErrorMessage: true,
       errorTitle: "Tipe Anggaran Tidak Valid",
-      error: "Pilih CapEx atau OpEx.",
+      error: "Pilih CapEx, OpEx, atau Adhoc.",
     };
-    ws.getCell(`G${r}`).dataValidation = {
+    ws.getCell(`F${r}`).dataValidation = {
       type: "list",
       allowBlank: true,
       formulae: ['"Q1,Q2,Q3,Q4"'],
@@ -202,18 +186,6 @@ export async function generateBudgetTemplateBuffer(
       errorTitle: "Kuartal Tidak Valid",
       error: "Pilih Q1, Q2, Q3, atau Q4.",
     };
-    const vlookupFormula = `IF(A${r}="","",IFERROR(VLOOKUP(A${r},Master_Cost_Center!$A$2:$B$${lastRefRow},2,FALSE),""))`;
-    if (r <= prefilledEndRow) {
-      const prefilledCc = activeCostCenters[r - DATA_START_ROW];
-      ws.getCell(`B${r}`).value = {
-        formula: vlookupFormula,
-        result: prefilledCc?.name ?? "",
-      };
-    } else {
-      ws.getCell(`B${r}`).value = {
-        formula: vlookupFormula,
-      };
-    }
   }
 
   const arrBuf = await wb.xlsx.writeBuffer();
@@ -259,8 +231,10 @@ function parseCsvText(rawText: string): ParsedSpreadsheetResult {
   const KNOWN_CSV_HEADER_MARKERS = new Set([
     "unit",
     "sub_unit",
+    "kode_unit",
     "kode_cost_center",
     "kode_cc",
+    "mata_anggaran",
     "tipe_anggaran",
     "nama_anggaran",
   ]);
@@ -359,8 +333,10 @@ export async function parseSpreadsheetRows(
   const KNOWN_HEADER_MARKERS = new Set([
     "unit",
     "sub_unit",
+    "kode_unit",
     "kode_cost_center",
     "kode_cc",
+    "mata_anggaran",
     "tipe_anggaran",
     "nama_anggaran",
   ]);

@@ -29,13 +29,14 @@ describe("Milestone 2 Business Rules (FR-04 Budgeting & FR-05 Katalog)", () => {
     const bgWb = new ExcelJS.Workbook();
     await bgWb.xlsx.load(bgBuf as unknown as ArrayBuffer);
     const bgWs = bgWb.worksheets[0];
-    // Verifikasi blok Ringkasan Otomatis di baris 2-3 (Total CapEx, Total OpEx, Total Pagu Anggaran, Total Sisa Pagu Anggaran)
+    // Verifikasi blok Ringkasan Otomatis di baris 2-3 (Total CapEx, Total OpEx, Total Adhoc, Total Pagu Anggaran, Total Sisa Pagu Anggaran)
     expect(bgWs?.getCell("A2").value).toBe("Total CapEx");
     expect(bgWs?.getCell("C2").value).toBe("Total OpEx");
+    expect(bgWs?.getCell("E2").value).toBe("Total Adhoc");
     expect(bgWs?.getCell("A3").value).toBe("Total Pagu Anggaran");
     expect(bgWs?.getCell("C3").value).toBe("Total Sisa Pagu Anggaran");
 
-    // Verifikasi header tabel pada baris 5
+    // Verifikasi header tabel pada baris 5 (6 kolom resmi)
     expect([
       bgWs?.getRow(5).getCell(1).value,
       bgWs?.getRow(5).getCell(2).value,
@@ -43,27 +44,24 @@ describe("Milestone 2 Business Rules (FR-04 Budgeting & FR-05 Katalog)", () => {
       bgWs?.getRow(5).getCell(4).value,
       bgWs?.getRow(5).getCell(5).value,
       bgWs?.getRow(5).getCell(6).value,
-      bgWs?.getRow(5).getCell(7).value,
     ]).toEqual([
-      "Kode Cost Center",
-      "Nama Path",
-      "Tipe Anggaran",
+      "Kode Unit",
+      "Nama Unit",
+      "Mata Anggaran",
       "Nama Anggaran",
-      "Nominal",
-      "Ad-hoc",
-      "Kuartal Implementasi",
+      "Tipe Anggaran",
+      "Kuartal",
     ]);
-    expect(bgWs?.getRow(6).getCell(1).value).toBe("CC-01");
+    // Baris 6 kosong siap diisi lewat dropdown & autofill VLOOKUP
     expect(bgWs?.getRow(6).getCell(2).value).toEqual({
       formula: 'IF(A6="","",IFERROR(VLOOKUP(A6,Master_Cost_Center!$A$2:$B$3,2,FALSE),""))',
-      result: "IT",
     });
-    expect(bgWs?.getRow(7).getCell(1).value).toBe("CC-01-INF");
-    // Verifikasi dropdown Excel dari Master_Cost_Center & Kuartal Implementasi
+    // Verifikasi sheet Master_Cost_Center & dropdown Kode Unit, Tipe Anggaran (CapEx/OpEx/Adhoc), Kuartal (Q1-Q4)
     expect(bgWb.getWorksheet("Master_Cost_Center")).toBeDefined();
     expect(bgWs?.getCell("A6").dataValidation?.type).toBe("list");
     expect(bgWs?.getCell("A6").dataValidation?.formulae?.[0]).toBe("=Master_Cost_Center!$A$2:$A$3");
-    expect(bgWs?.getCell("G6").dataValidation?.formulae?.[0]).toBe('"Q1,Q2,Q3,Q4"');
+    expect(bgWs?.getCell("E6").dataValidation?.formulae?.[0]).toBe('"CapEx,OpEx,Adhoc"');
+    expect(bgWs?.getCell("F6").dataValidation?.formulae?.[0]).toBe('"Q1,Q2,Q3,Q4"');
   });
 
   it("menolak file spreadsheet import yang melebihi batas 5 MB", async () => {
