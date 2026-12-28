@@ -1249,6 +1249,43 @@ export async function POST(
       pr.status = "APPROVED";
       pr.approvedAt = now;
 
+      // Pindahkan nominal hold menjadi realisasi (Total Anggaran Terpakai)
+      const targetRegularAmt =
+        typeof plan.regularHoldAmount === "number"
+          ? plan.regularHoldAmount
+          : Math.max(0, plan.estimatedAmount - (plan.adhocHoldAmount ?? 0));
+      const moveRegular = Math.min(alloc.heldAmount, targetRegularAmt);
+      if (moveRegular > 0) {
+        alloc.heldAmount = Math.max(0, alloc.heldAmount - moveRegular);
+        alloc.realizedAmount += moveRegular;
+        alloc.updatedAt = now;
+      }
+
+      let remainingAdhocToRealize = plan.adhocHoldAmount ?? 0;
+      if (remainingAdhocToRealize > 0) {
+        const orderedAdhocTargets = [
+          ...(plan.adhocAllocationId
+            ? data.budgetAllocations.filter((a) => a.id === plan.adhocAllocationId)
+            : []),
+          ...data.budgetAllocations.filter(
+            (a) =>
+              a.id !== plan.adhocAllocationId &&
+              a.fiscalYear === plan.plannedYear &&
+              a.budgetType === "ADHOC" &&
+              a.heldAmount > 0,
+          ),
+        ];
+        for (const adhocRec of orderedAdhocTargets) {
+          if (remainingAdhocToRealize <= 0) break;
+          const moveAdhoc = Math.min(adhocRec.heldAmount, remainingAdhocToRealize);
+          if (moveAdhoc <= 0) continue;
+          adhocRec.heldAmount = Math.max(0, adhocRec.heldAmount - moveAdhoc);
+          adhocRec.realizedAmount += moveAdhoc;
+          adhocRec.updatedAt = now;
+          remainingAdhocToRealize -= moveAdhoc;
+        }
+      }
+
       data.budgetLedgerHistories.unshift({
         id: crypto.randomUUID(),
         budgetAllocationId: alloc.id,

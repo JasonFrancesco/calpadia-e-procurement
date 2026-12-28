@@ -593,6 +593,10 @@ export interface BudgetRollupNode {
   rollupMataAnggaran: number;
   ownPaguRemaining: number;
   rollupPaguRemaining: number;
+  ownEffectivePagu: number;
+  childrenEffectivePagu: number;
+  rollupEffectivePagu: number;
+  rollupEffectiveRemaining: number;
   capexAllocated: number;
   opexAllocated: number;
   capexRemaining: number;
@@ -610,6 +614,8 @@ export interface CompanyBudgetRollupSummary {
   companyPagu: number;
   companyMataAnggaran: number;
   companyPaguRemaining: number;
+  companyEffectivePagu: number;
+  companyEffectiveRemaining: number;
   companyCapexAllocated: number;
   companyOpexAllocated: number;
   companyCapexRemaining: number;
@@ -673,6 +679,7 @@ export function computeBudgetRollupSummary(params: {
     const ownRemaining = Math.max(0, directAllocated - ownRealized - ownHeld);
     const ownPagu = Math.max(0, Number(cc.paguAmount ?? 0));
     const ownMataAnggaran = directAllocated;
+    const ownEffectivePagu = ownPagu > 0 ? ownPagu : ownAllocated;
 
     const childRecords = (childrenMap.get(cc.id) ?? [])
       .filter((c) => !visited.has(c.id))
@@ -685,6 +692,7 @@ export function computeBudgetRollupSummary(params: {
     const childrenRemaining = childNodes.reduce((s, c) => s + c.rollupRemaining, 0);
     const childrenPagu = childNodes.reduce((s, c) => s + c.rollupPagu, 0);
     const childrenMataAnggaran = childNodes.reduce((s, c) => s + c.rollupMataAnggaran, 0);
+    const childrenEffectivePagu = childNodes.reduce((s, c) => s + c.rollupEffectivePagu, 0);
     const childrenCapexAlloc = childNodes.reduce((s, c) => s + c.capexAllocated, 0);
     const childrenOpexAlloc = childNodes.reduce((s, c) => s + c.opexAllocated, 0);
     const childrenCapexRem = childNodes.reduce((s, c) => s + c.capexRemaining, 0);
@@ -698,6 +706,8 @@ export function computeBudgetRollupSummary(params: {
     const rollupMataAnggaran = ownMataAnggaran + childrenMataAnggaran;
     const ownPaguRemaining = ownPagu > 0 ? ownPagu - ownMataAnggaran : 0;
     const rollupPaguRemaining = rollupPagu > 0 ? rollupPagu - rollupMataAnggaran : 0;
+    const rollupEffectivePagu = ownEffectivePagu + childrenEffectivePagu;
+    const rollupEffectiveRemaining = Math.max(0, rollupEffectivePagu - rollupHeld - rollupRealized);
 
     return {
       costCenterId: cc.id,
@@ -722,6 +732,10 @@ export function computeBudgetRollupSummary(params: {
       rollupMataAnggaran,
       ownPaguRemaining,
       rollupPaguRemaining,
+      ownEffectivePagu,
+      childrenEffectivePagu,
+      rollupEffectivePagu,
+      rollupEffectiveRemaining,
       capexAllocated: ownCapexAlloc + childrenCapexAlloc,
       opexAllocated: ownOpexAlloc + childrenOpexAlloc,
       capexRemaining: ownCapexRem + childrenCapexRem,
@@ -745,6 +759,8 @@ export function computeBudgetRollupSummary(params: {
   const companyPagu = units.reduce((s, u) => s + u.rollupPagu, 0);
   const companyMataAnggaran = units.reduce((s, u) => s + u.rollupMataAnggaran, 0);
   const companyPaguRemaining = companyPagu > 0 ? companyPagu - companyMataAnggaran : 0;
+  const companyEffectivePagu = units.reduce((s, u) => s + u.rollupEffectivePagu, 0);
+  const companyEffectiveRemaining = units.reduce((s, u) => s + u.rollupEffectiveRemaining, 0);
 
   return {
     fiscalYear: params.fiscalYear,
@@ -755,6 +771,8 @@ export function computeBudgetRollupSummary(params: {
     companyPagu,
     companyMataAnggaran,
     companyPaguRemaining,
+    companyEffectivePagu,
+    companyEffectiveRemaining,
     companyCapexAllocated: units.reduce((s, u) => s + u.capexAllocated, 0),
     companyOpexAllocated: units.reduce((s, u) => s + u.opexAllocated, 0),
     companyCapexRemaining: units.reduce((s, u) => s + u.capexRemaining, 0),

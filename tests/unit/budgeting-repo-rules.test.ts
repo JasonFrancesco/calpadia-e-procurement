@@ -648,5 +648,18 @@ describe("Repository Budgeting Updated Rules (RepoBudget.drawio.png)", () => {
       ],
     });
     expect(allowedWhenUnset).toHaveLength(0);
+
+    // 4. Total Anggaran Sisa (companyEffectiveRemaining) = akumulasi Sisa Tersedia setelah hold & realisasi PR
+    allocs[0].heldAmount = 50_000_000;
+    allocs[0].realizedAmount = 75_000_000;
+    const afterUsage = computeBudgetRollupSummary({
+      costCenters: ccs,
+      budgetAllocations: allocs,
+      fiscalYear: 2026,
+    });
+    // Pagu efektif: Infra 200jt + Network 300jt = 500jt; terpakai/hold = 125jt -> Sisa = 375jt, Terpakai (realized) = 75jt
+    expect(afterUsage.companyEffectivePagu).toBe(500_000_000);
+    expect(afterUsage.companyEffectiveRemaining).toBe(375_000_000);
+    expect(afterUsage.companyRealized).toBe(75_000_000);
   });
 });

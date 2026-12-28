@@ -247,11 +247,45 @@ export async function DELETE(request: Request) {
       const idx = data.budgetPlans.findIndex((p) => p.id === id);
       if (idx === -1) return { status: 404 as const, body: { ok: false, error: "Pengajuan budget tidak ditemukan." } };
       const [removed] = data.budgetPlans.splice(idx, 1);
-      if (removed.status === "HOLD_BUDGET_SUBMITTED" || removed.status === "USED_IN_PR") {
+      if (
+        removed.status === "HOLD_BUDGET_SUBMITTED" ||
+        removed.status === "USED_IN_PR" ||
+        removed.status === "PR_APPROVED"
+      ) {
         const alloc = data.budgetAllocations.find((a) => a.id === removed.budgetAllocationId);
+        const regAmt =
+          typeof removed.regularHoldAmount === "number"
+            ? removed.regularHoldAmount
+            : Math.max(0, removed.estimatedAmount - (removed.adhocHoldAmount ?? 0));
         if (alloc) {
-          alloc.heldAmount = Math.max(0, alloc.heldAmount - removed.estimatedAmount);
+          if (removed.status === "PR_APPROVED") {
+            const decRealized = Math.min(alloc.realizedAmount, regAmt);
+            if (decRealized > 0) {
+              alloc.realizedAmount = Math.max(0, alloc.realizedAmount - decRealized);
+            } else {
+              alloc.heldAmount = Math.max(0, alloc.heldAmount - regAmt);
+            }
+          } else {
+            alloc.heldAmount = Math.max(0, alloc.heldAmount - regAmt);
+          }
           alloc.updatedAt = now;
+        }
+        const adhocAmt = removed.adhocHoldAmount ?? 0;
+        if (adhocAmt > 0 && removed.adhocAllocationId) {
+          const adhocAlloc = data.budgetAllocations.find((a) => a.id === removed.adhocAllocationId);
+          if (adhocAlloc) {
+            if (removed.status === "PR_APPROVED") {
+              const decAdhocRealized = Math.min(adhocAlloc.realizedAmount, adhocAmt);
+              if (decAdhocRealized > 0) {
+                adhocAlloc.realizedAmount = Math.max(0, adhocAlloc.realizedAmount - decAdhocRealized);
+              } else {
+                adhocAlloc.heldAmount = Math.max(0, adhocAlloc.heldAmount - adhocAmt);
+              }
+            } else {
+              adhocAlloc.heldAmount = Math.max(0, adhocAlloc.heldAmount - adhocAmt);
+            }
+            adhocAlloc.updatedAt = now;
+          }
         }
       }
       appendAuditLog(data, {

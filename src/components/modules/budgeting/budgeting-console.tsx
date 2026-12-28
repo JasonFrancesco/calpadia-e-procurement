@@ -1565,9 +1565,18 @@ export function BudgetingConsole() {
 
   const showMasterActions = activeTab === "cost-centers";
   const yearAllocs = data.budgetAllocations.filter((a) => a.fiscalYear === rollupYear);
-  const totalPaguAnggaran = companyRollup.companyPagu;
-  const totalMataAnggaran = yearAllocs.reduce((sum, a) => sum + a.allocatedAmount, 0);
-  const totalAnggaranSisa = totalPaguAnggaran > 0 ? totalPaguAnggaran - totalMataAnggaran : 0;
+  const totalPaguAnggaran = companyRollup.companyEffectivePagu;
+  const totalAnggaranSisa = companyRollup.companyEffectiveRemaining;
+  const totalAnggaranTerpakai = Math.max(
+    yearAllocs.reduce((sum, a) => sum + a.realizedAmount, 0),
+    data.budgetPlans
+      .filter((p) => p.plannedYear === rollupYear && p.status === "PR_APPROVED")
+      .reduce((sum, p) => sum + p.estimatedAmount, 0),
+  );
+  const yearHeldAndRealized = yearAllocs.reduce(
+    (sum, a) => sum + a.heldAmount + a.realizedAmount,
+    0,
+  );
   const totalAdhocPerusahaan = yearAllocs
     .filter((a) => isAdhocAllocation(a))
     .reduce((sum, a) => sum + Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount), 0);
@@ -1607,6 +1616,14 @@ export function BudgetingConsole() {
                 }`}
               >
                 <AnimatedIDR value={totalAnggaranSisa} />
+              </p>
+            </div>
+            <div className="border-l border-border pl-5 lg:text-right">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted whitespace-nowrap">
+                Total Anggaran Terpakai
+              </p>
+              <p className="mt-0.5 font-mono text-lg font-bold text-warning tabular-nums-strict whitespace-nowrap">
+                <AnimatedIDR value={totalAnggaranTerpakai} />
               </p>
             </div>
           </div>
@@ -1722,10 +1739,10 @@ export function BudgetingConsole() {
             <tbody className="divide-y divide-border">
               {masterHierarchyRows.map(({ cc, depth, childCount }) => {
                 const node = rollupNodeById.get(cc.id);
-                const ownPagu = node?.ownPagu ?? Math.max(0, Number(cc.paguAmount ?? 0));
-                const childrenPagu = node?.childrenPagu ?? 0;
-                const rollupPagu = node?.rollupPagu ?? ownPagu;
-                const rollupPaguRemaining = node?.rollupPaguRemaining ?? 0;
+                const ownPagu = node?.ownEffectivePagu ?? Math.max(0, Number(cc.paguAmount ?? 0));
+                const childrenPagu = node?.childrenEffectivePagu ?? 0;
+                const rollupPagu = node?.rollupEffectivePagu ?? ownPagu;
+                const rollupPaguRemaining = node?.rollupEffectiveRemaining ?? 0;
                 const hasPendingEdit = pendingEditSet.has(cc.id);
                 const hasPendingAncestor = pendingAncestorEditSet.has(cc.id);
                 const hasPendingDeact = pendingDeactSet.has(cc.id);
@@ -2813,10 +2830,14 @@ export function BudgetingConsole() {
               >[0]["budgetAllocations"],
               fiscalYear: impYear,
             });
-            const importTotalPagu = importRollup.companyPagu;
-            const importTotalMataAnggaran = yearAllocs.reduce((sum, a) => sum + a.allocatedAmount, 0);
-            const importTotalSisa =
-              importTotalPagu > 0 ? importTotalPagu - importTotalMataAnggaran : 0;
+            const importTotalPagu = importRollup.companyEffectivePagu;
+            const importTotalSisa = importRollup.companyEffectiveRemaining;
+            const importTotalTerpakai = Math.max(
+              yearAllocs.reduce((sum, a) => sum + a.realizedAmount, 0),
+              data.budgetPlans
+                .filter((p) => p.plannedYear === impYear && p.status === "PR_APPROVED")
+                .reduce((sum, p) => sum + p.estimatedAmount, 0),
+            );
             const importRollupById = new Map<string, BudgetRollupNode>();
             const indexImportNodes = (nodes: BudgetRollupNode[]) => {
               for (const n of nodes) {
@@ -3017,6 +3038,14 @@ export function BudgetingConsole() {
                           }`}
                         >
                           <AnimatedIDR value={importTotalSisa} />
+                        </p>
+                      </div>
+                      <div className="border-l border-border pl-5 lg:text-right">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted whitespace-nowrap">
+                          Total Anggaran Terpakai
+                        </p>
+                        <p className="mt-0.5 font-mono text-lg font-bold text-warning tabular-nums-strict whitespace-nowrap">
+                          <AnimatedIDR value={importTotalTerpakai} />
                         </p>
                       </div>
                     </div>
@@ -3275,7 +3304,7 @@ export function BudgetingConsole() {
                         </th>
                         <th className="px-4 py-2.5 text-right align-top">
                           <div>Sisa Tersedia</div>
-                          <div className="text-[10px] font-normal text-ink-muted">Pagu − Mata Anggaran</div>
+                          <div className="text-[10px] font-normal text-ink-muted">Belum terpakai / di-hold</div>
                         </th>
                         <th className="px-4 py-2.5 align-top">Tipe Anggaran</th>
                         <th className="px-4 py-2.5 align-top">Nama Anggaran</th>
@@ -3365,10 +3394,11 @@ export function BudgetingConsole() {
 
                           const { cc, depth, childCcCount, directAllocs, hasExpandable, isExpanded } = row;
                           const ccNode = importRollupById.get(cc.id);
-                          const ccOwnPagu = ccNode?.ownPagu ?? Math.max(0, Number(cc.paguAmount ?? 0));
-                          const ccChildrenPagu = ccNode?.childrenPagu ?? 0;
-                          const ccRollupPagu = ccNode?.rollupPagu ?? ccOwnPagu;
-                          const ccAvailable = ccNode?.rollupPaguRemaining ?? 0;
+                          const ccOwnPagu =
+                            ccNode?.ownEffectivePagu ?? Math.max(0, Number(cc.paguAmount ?? 0));
+                          const ccChildrenPagu = ccNode?.childrenEffectivePagu ?? 0;
+                          const ccRollupPagu = ccNode?.rollupEffectivePagu ?? ccOwnPagu;
+                          const ccAvailable = ccNode?.rollupEffectiveRemaining ?? 0;
                           const singleAlloc = directAllocs.length === 1 ? directAllocs[0] : null;
                           const singleRemaining = singleAlloc
                             ? Math.max(
@@ -6295,7 +6325,7 @@ export function BudgetingConsole() {
           const val = Number(setPaguDrafts[cc.id] ?? 0);
           return sum + (Number.isFinite(val) && val > 0 ? val : 0);
         }, 0);
-        const liveSisa = liveTotalPagu > 0 ? liveTotalPagu - totalMataAnggaran : 0;
+        const liveSisa = Math.max(0, liveTotalPagu - yearHeldAndRealized);
 
         return (
           <div
@@ -6312,7 +6342,7 @@ export function BudgetingConsole() {
                   </h2>
                   <p className="mt-0.5 text-xs text-ink-secondary">
                     Atur plafon Pagu masing-masing Unit, Sub-unit, atau Sub sub-unit.{" "}
-                    <strong className="text-ink">Total Anggaran Sisa</strong> = Total Pagu − Total Mata Anggaran yang sudah diinput ({formatIDR(totalMataAnggaran)}).
+                    <strong className="text-ink">Total Anggaran Sisa</strong> = akumulasi Sisa Tersedia seluruh Cost Center setelah dikurangi hold &amp; realisasi PR ({formatIDR(yearHeldAndRealized)}).
                   </p>
                 </div>
                 <button
@@ -6332,7 +6362,7 @@ export function BudgetingConsole() {
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 gap-3 rounded-[6px] border border-border bg-subtle/50 p-3.5 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 rounded-[6px] border border-border bg-subtle/50 p-3.5 sm:grid-cols-3">
                   <div>
                     <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
                       Total Pagu Anggaran
@@ -6343,7 +6373,7 @@ export function BudgetingConsole() {
                   </div>
                   <div>
                     <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
-                      Total Anggaran Sisa (Pagu − Mata Anggaran {rollupYear})
+                      Total Anggaran Sisa
                     </p>
                     <p
                       className={`mt-0.5 font-mono text-base font-bold tabular-nums-strict ${
@@ -6351,6 +6381,14 @@ export function BudgetingConsole() {
                       }`}
                     >
                       {formatIDR(liveSisa)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
+                      Total Anggaran Terpakai
+                    </p>
+                    <p className="mt-0.5 font-mono text-base font-bold text-warning tabular-nums-strict">
+                      {formatIDR(totalAnggaranTerpakai)}
                     </p>
                   </div>
                 </div>

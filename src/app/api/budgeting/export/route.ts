@@ -46,16 +46,13 @@ export async function GET(request: Request) {
   const summaryTotalOpex = yearAllocsAll
     .filter((a) => a.budgetType === "OPEX")
     .reduce((s, a) => s + a.allocatedAmount, 0);
-  const summaryTotalPaguFromCcs = store.costCenters
-    .filter((c) => c.approvalStatus === "ACTIVE")
-    .reduce((s, c) => s + Math.max(0, Number(c.paguAmount ?? 0)), 0);
-  const summaryTotalMataAnggaran = yearAllocsAll.reduce((s, a) => s + a.allocatedAmount, 0);
-  const summaryTotalPagu =
-    summaryTotalPaguFromCcs > 0 ? summaryTotalPaguFromCcs : summaryTotalMataAnggaran;
-  const summaryTotalSisaPagu =
-    summaryTotalPaguFromCcs > 0
-      ? Math.max(0, summaryTotalPaguFromCcs - summaryTotalMataAnggaran)
-      : yearAllocsAll.reduce((s, a) => s + Math.max(0, computeRemainingBudget(a)), 0);
+  const ccRollupSummary = computeBudgetRollupSummary({
+    costCenters: store.costCenters,
+    budgetAllocations: store.budgetAllocations,
+    fiscalYear,
+  });
+  const summaryTotalPagu = ccRollupSummary.companyEffectivePagu;
+  const summaryTotalSisaPagu = ccRollupSummary.companyEffectiveRemaining;
 
   if (exportType === "cost-centers") {
     const rollup = computeBudgetRollupSummary({
@@ -89,14 +86,11 @@ export async function GET(request: Request) {
         subUnit: cc.subUnitName ?? "",
         subSubUnit: cc.subSubUnitName ?? "",
         name: cc.name,
-        ownAllocated: summaryTotalPaguFromCcs > 0 ? (node?.ownPagu ?? 0) : (node?.ownAllocated ?? 0),
+        ownAllocated: node?.ownEffectivePagu ?? Math.max(0, Number(cc.paguAmount ?? 0)),
         adhocRemaining: adhocRem,
-        childrenAllocated:
-          summaryTotalPaguFromCcs > 0 ? (node?.childrenPagu ?? 0) : (node?.childrenAllocated ?? 0),
-        rollupAllocated:
-          summaryTotalPaguFromCcs > 0 ? (node?.rollupPagu ?? 0) : (node?.rollupAllocated ?? 0),
-        rollupRemaining:
-          summaryTotalPaguFromCcs > 0 ? (node?.rollupPaguRemaining ?? 0) : (node?.rollupRemaining ?? 0),
+        childrenAllocated: node?.childrenEffectivePagu ?? 0,
+        rollupAllocated: node?.rollupEffectivePagu ?? Math.max(0, Number(cc.paguAmount ?? 0)),
+        rollupRemaining: node?.rollupEffectiveRemaining ?? 0,
         status:
           cc.approvalStatus === "PENDING_APPROVAL"
             ? "Menunggu Approval"
