@@ -206,10 +206,7 @@ export function PrConsole() {
   // Form fields UR & PR (Tabel 4 FSD)
   const [orgUnitId, setOrgUnitId] = useState("");
   const [divisionId, setDivisionId] = useState("");
-  const [departmentId, setDepartmentId] = useState("");
-  const [prBudgetType, setPrBudgetType] = useState<"CAPEX" | "OPEX">("OPEX");
   const [divisionPickerOpen, setDivisionPickerOpen] = useState(false);
-  const [departmentPickerOpen, setDepartmentPickerOpen] = useState(false);
   const [pickerSearch, setPickerSearch] = useState("");
   const [title, setTitle] = useState("");
   const [specification, setSpecification] = useState("");
@@ -329,10 +326,6 @@ export function PrConsole() {
           setDivisionPickerOpen(false);
           return;
         }
-        if (departmentPickerOpen) {
-          setDepartmentPickerOpen(false);
-          return;
-        }
         if (catalogPickerOpen) {
           setCatalogPickerOpen(false);
           return;
@@ -343,7 +336,7 @@ export function PrConsole() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [catalogPickerOpen, divisionPickerOpen, departmentPickerOpen]);
+  }, [catalogPickerOpen, divisionPickerOpen]);
 
   const startNewPrFromPlan = (plan: EligiblePlan) => {
     setShowPlanPicker(false);
@@ -359,8 +352,6 @@ export function PrConsole() {
     });
     setOrgUnitId(currentUserOrgUnit?.id || plan.defaultOrgUnitId || orgUnits[0]?.id || "");
     setDivisionId(plan.defaultDivisionId ?? "");
-    setDepartmentId(plan.defaultDepartmentId ?? "");
-    setPrBudgetType(plan.budgetType);
     setTitle(plan.title);
     setSpecification("");
     setVolumeAmount("");
@@ -393,8 +384,6 @@ export function PrConsole() {
     });
     setOrgUnitId(pr.orgUnitId);
     setDivisionId(pr.divisionCostCenterId ?? "");
-    setDepartmentId(pr.departmentCostCenterId ?? "");
-    setPrBudgetType(pr.budgetType);
     setTitle(pr.title);
     setSpecification(pr.userRequirement.specification);
     const parsedVol = parseVolumeText(pr.userRequirement.volumeDescription);
@@ -481,8 +470,7 @@ export function PrConsole() {
       fd.set("budgetPlanId", activePlan.id);
       fd.set("orgUnitId", orgUnitId);
       fd.set("divisionCostCenterId", divisionId);
-      fd.set("departmentCostCenterId", departmentId);
-      fd.set("budgetType", prBudgetType);
+      fd.set("budgetType", activePlan.budgetType);
       fd.set("title", title);
       fd.set("specification", specification);
       const combinedVolume = volumeAmount.trim()
@@ -1516,12 +1504,6 @@ export function PrConsole() {
                 {/* 4a. Informasi PR (Tabel 4 FSD) */}
                 {(() => {
                   const selectedDiv = ccHierarchy.find((c) => c.id === divisionId);
-                  const selectedDept = ccHierarchy.find((c) => c.id === departmentId);
-                  const deptsUnderDiv = selectedDiv
-                    ? ccHierarchy.filter(
-                        (c) => c.levelType !== "UNIT" && c.unitName === selectedDiv.unitName,
-                      )
-                    : [];
 
                   return (
                     <div className="space-y-3">
@@ -1530,7 +1512,7 @@ export function PrConsole() {
                       </h3>
                       <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-12">
                         {/* Divisi (Wajib - Pop-up) */}
-                        <div className="sm:col-span-6">
+                        <div className="sm:col-span-8">
                           <label htmlFor="pr-divisi" className="field-label">
                             Divisi <span className="text-danger">*</span>
                           </label>
@@ -1560,64 +1542,22 @@ export function PrConsole() {
                           </div>
                         </div>
 
-                        {/* Departemen (Wajib - Pop-up mengikuti Divisi) */}
-                        <div className="sm:col-span-6">
-                          <label htmlFor="pr-departemen" className="field-label">
-                            Departemen <span className="text-danger">*</span>
-                          </label>
-                          <div className="flex gap-2">
-                            <input
-                              id="pr-departemen"
-                              type="text"
-                              readOnly
-                              value={
-                                selectedDept
-                                  ? `${selectedDept.code} — ${selectedDept.name}`
-                                  : selectedDiv && deptsUnderDiv.length === 0
-                                    ? `${selectedDiv.code} — ${selectedDiv.ownName} (Level Divisi)`
-                                    : ""
-                              }
-                              placeholder={
-                                selectedDiv
-                                  ? "Pilih Departemen melalui pop-up..."
-                                  : "Pilih Divisi terlebih dahulu..."
-                              }
-                              className="field-control-sm flex-1 border-border bg-subtle text-ink"
-                            />
-                            <button
-                              type="button"
-                              disabled={!selectedDiv || deptsUnderDiv.length === 0}
-                              onClick={() => {
-                                setPickerSearch("");
-                                setDepartmentPickerOpen(true);
-                              }}
-                              className="btn-secondary h-9 shrink-0 px-3 text-xs disabled:opacity-50"
-                            >
-                              Pilih Departemen
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Tipe PR (CapEx/OpEx) - Otomatis dari Rencana Belanja, bisa diperbaiki sebelum submit */}
+                        {/* Tipe Anggaran (CapEx/OpEx) - Otomatis mengikuti Budget Hold, Read-only */}
                         <div className="sm:col-span-4">
                           <label htmlFor="pr-budget-type" className="field-label">
-                            Tipe PR (CapEx/OpEx) <span className="text-danger">*</span>
+                            Tipe Anggaran <span className="font-normal text-ink-muted">(Otomatis)</span>
                           </label>
-                          <select
+                          <input
                             id="pr-budget-type"
-                            value={prBudgetType}
-                            onChange={(e) =>
-                              setPrBudgetType(e.target.value as "CAPEX" | "OPEX")
-                            }
-                            className="field-control-sm font-mono font-semibold"
-                          >
-                            <option value="CAPEX">CapEx</option>
-                            <option value="OPEX">OpEx</option>
-                          </select>
+                            type="text"
+                            readOnly
+                            value={activePlan.budgetType === "CAPEX" ? "CapEx" : "OpEx"}
+                            className="field-control-sm cursor-not-allowed border-border bg-subtle font-mono font-semibold text-ink"
+                          />
                         </div>
 
                         {/* Judul PR - Otomatis dari Rencana Belanja, bisa diperbaiki */}
-                        <div className="sm:col-span-8">
+                        <div className="sm:col-span-12">
                           <label htmlFor="pr-title" className="field-label">
                             Judul PR <span className="text-danger">*</span>
                           </label>
@@ -1941,7 +1881,7 @@ export function PrConsole() {
                 <div>
                   <h2 className="text-sm font-semibold text-ink">Pilih Divisi (Unit)</h2>
                   <p className="text-[11px] text-ink-secondary">
-                    Pilih Divisi untuk PR ini. Daftar Departemen akan otomatis mengikuti Divisi terpilih.
+                    Pilih Divisi untuk pengajuan PR ini.
                   </p>
                 </div>
                 <button
@@ -1974,11 +1914,6 @@ export function PrConsole() {
                       type="button"
                       onClick={() => {
                         setDivisionId(div.id);
-                        // Reset departemen jika tidak berada di bawah divisi baru
-                        const currentDept = ccHierarchy.find((c) => c.id === departmentId);
-                        if (!currentDept || currentDept.unitName !== div.unitName) {
-                          setDepartmentId("");
-                        }
                         setDivisionPickerOpen(false);
                       }}
                       className={`flex w-full items-center justify-between px-5 py-3 text-left text-xs transition-colors hover:bg-subtle ${
@@ -1988,87 +1923,6 @@ export function PrConsole() {
                       <div>
                         <span className="font-mono font-semibold text-brand">{div.code}</span>{" "}
                         <span className="font-medium text-ink">{div.ownName}</span>
-                      </div>
-                      <span className="text-[11px] font-semibold text-brand">Pilih</span>
-                    </button>
-                  ))
-                )}
-              </div>
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* POP-UP PILIH DEPARTEMEN MENGIKUTI DIVISI (Tabel 4a FSD) */}
-      {departmentPickerOpen && (() => {
-        const selectedDiv = ccHierarchy.find((c) => c.id === divisionId);
-        const q = pickerSearch.trim().toLowerCase();
-        const departments = selectedDiv
-          ? ccHierarchy.filter(
-              (c) =>
-                c.levelType !== "UNIT" &&
-                c.unitName === selectedDiv.unitName &&
-                (!q ||
-                  c.code.toLowerCase().includes(q) ||
-                  c.name.toLowerCase().includes(q)),
-            )
-          : [];
-        return (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Pilih Departemen"
-            className="calpadia-modal-backdrop fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4"
-          >
-            <div className="flex max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-[8px] border border-border bg-panel shadow-xl">
-              <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
-                <div>
-                  <h2 className="text-sm font-semibold text-ink">
-                    Pilih Departemen ({selectedDiv?.ownName ?? "-"})
-                  </h2>
-                  <p className="text-[11px] text-ink-secondary">
-                    Menampilkan Sub-unit &amp; Sub sub-unit yang berada di bawah Divisi terpilih.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setDepartmentPickerOpen(false)}
-                  aria-label="Tutup pop-up pilih departemen"
-                  className="rounded-[4px] p-1 text-ink-secondary hover:bg-subtle hover:text-ink"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-              <div className="border-b border-border px-5 py-2.5">
-                <input
-                  type="search"
-                  value={pickerSearch}
-                  onChange={(e) => setPickerSearch(e.target.value)}
-                  placeholder="Cari kode atau nama Departemen..."
-                  className="field-control-sm"
-                />
-              </div>
-              <div className="flex-1 overflow-y-auto divide-y divide-border">
-                {departments.length === 0 ? (
-                  <p className="p-6 text-center text-xs text-ink-secondary">
-                    Tidak ada Departemen / Sub-unit aktif di bawah Divisi ini.
-                  </p>
-                ) : (
-                  departments.map((dept) => (
-                    <button
-                      key={dept.id}
-                      type="button"
-                      onClick={() => {
-                        setDepartmentId(dept.id);
-                        setDepartmentPickerOpen(false);
-                      }}
-                      className={`flex w-full items-center justify-between px-5 py-3 text-left text-xs transition-colors hover:bg-subtle ${
-                        departmentId === dept.id ? "bg-brand-subtle/60" : ""
-                      }`}
-                    >
-                      <div>
-                        <span className="font-mono font-semibold text-brand">{dept.code}</span>{" "}
-                        <span className="font-medium text-ink">{dept.name}</span>
                       </div>
                       <span className="text-[11px] font-semibold text-brand">Pilih</span>
                     </button>

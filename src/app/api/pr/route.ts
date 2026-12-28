@@ -202,8 +202,6 @@ export async function POST(request: Request) {
   const budgetPlanId = String(formData.get("budgetPlanId") ?? "").trim();
   const orgUnitId = String(formData.get("orgUnitId") ?? "").trim();
   const divisionCostCenterId = String(formData.get("divisionCostCenterId") ?? "").trim();
-  const departmentCostCenterId = String(formData.get("departmentCostCenterId") ?? "").trim();
-  const requestedBudgetTypeRaw = String(formData.get("budgetType") ?? "").trim().toUpperCase();
   const title = String(formData.get("title") ?? "").trim();
   const specification = String(formData.get("specification") ?? "").trim();
   const volumeDescription = String(formData.get("volumeDescription") ?? "").trim();
@@ -381,18 +379,13 @@ export async function POST(request: Request) {
       };
     }
 
-    const effectiveBudgetType: "CAPEX" | "OPEX" =
-      requestedBudgetTypeRaw === "CAPEX" || requestedBudgetTypeRaw === "OPEX"
-        ? requestedBudgetTypeRaw
-        : existingPr?.budgetType ?? plan.budgetType;
+    // Tipe PR selalu otomatis mengikuti tipe anggaran (CapEx/OpEx) dari Budget Hold yang dicomot
+    const effectiveBudgetType: "CAPEX" | "OPEX" = plan.budgetType;
 
     const ccLookup = new Map(data.costCenters.map((c) => [c.id, c]));
     const resolvedDivisionId =
       divisionCostCenterId || existingPr?.divisionCostCenterId || "";
-    const resolvedDepartmentId =
-      departmentCostCenterId || existingPr?.departmentCostCenterId || "";
     const divisionCc = resolvedDivisionId ? ccLookup.get(resolvedDivisionId) : undefined;
-    const departmentCc = resolvedDepartmentId ? ccLookup.get(resolvedDepartmentId) : undefined;
 
     if (action === "submit") {
       if (!divisionCc || divisionCc.levelType !== "UNIT" || !divisionCc.isActive) {
@@ -400,28 +393,6 @@ export async function POST(request: Request) {
           status: 400 as const,
           body: { ok: false, error: "Divisi wajib dipilih melalui pop-up sebelum submit PR." },
         };
-      }
-      const hasSubUnderDiv = data.costCenters.some(
-        (c) =>
-          c.approvalStatus === "ACTIVE" &&
-          c.isActive &&
-          c.levelType !== "UNIT" &&
-          c.unitName === divisionCc.unitName,
-      );
-      if (hasSubUnderDiv) {
-        if (
-          !departmentCc ||
-          !departmentCc.isActive ||
-          departmentCc.unitName !== divisionCc.unitName
-        ) {
-          return {
-            status: 400 as const,
-            body: {
-              ok: false,
-              error: `Departemen wajib dipilih melalui pop-up dan harus berada di bawah Divisi "${divisionCc.ownName}".`,
-            },
-          };
-        }
       }
     }
 
@@ -514,12 +485,8 @@ export async function POST(request: Request) {
       existingPr.orgUnitId = effectiveOrgUnitId;
       existingPr.divisionCostCenterId = divisionCc?.id ?? null;
       existingPr.divisionName = divisionCc ? `${divisionCc.code} — ${divisionCc.ownName}` : null;
-      existingPr.departmentCostCenterId = departmentCc?.id ?? null;
-      existingPr.departmentName = departmentCc
-        ? `${departmentCc.code} — ${departmentCc.name}`
-        : divisionCc
-          ? `${divisionCc.code} — ${divisionCc.ownName}`
-          : null;
+      existingPr.departmentCostCenterId = null;
+      existingPr.departmentName = null;
       existingPr.budgetType = effectiveBudgetType;
       existingPr.title = effectiveTitle;
       existingPr.estimatedAmount = estimatedAmount;
@@ -563,12 +530,8 @@ export async function POST(request: Request) {
         orgUnitId: effectiveOrgUnitId,
         divisionCostCenterId: divisionCc?.id ?? null,
         divisionName: divisionCc ? `${divisionCc.code} — ${divisionCc.ownName}` : null,
-        departmentCostCenterId: departmentCc?.id ?? null,
-        departmentName: departmentCc
-          ? `${departmentCc.code} — ${departmentCc.name}`
-          : divisionCc
-            ? `${divisionCc.code} — ${divisionCc.ownName}`
-            : null,
+        departmentCostCenterId: null,
+        departmentName: null,
         title: effectiveTitle,
         budgetType: effectiveBudgetType,
         estimatedAmount,
