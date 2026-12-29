@@ -224,16 +224,6 @@ export async function POST(request: Request) {
         };
       }
 
-      if (input.reallocationType === "BUDGET" && isAdhocAllocation(alloc)) {
-        return {
-          status: 400 as const,
-          body: {
-            ok: false,
-            error: `Sumber #${i + 1}: Realokasi Anggaran hanya boleh mengambil dari mata anggaran CapEx atau OpEx (bukan Ad-hoc).`,
-          },
-        };
-      }
-
       if (input.targetAllocationId && alloc.id === input.targetAllocationId) {
         return {
           status: 400 as const,
@@ -285,32 +275,69 @@ export async function POST(request: Request) {
         sourceCostCenterId: alloc.costCenterId,
         sourceCostCenterCode: srcCc.code,
         sourceCostCenterName: srcCc.name,
-        sourceBudgetName: alloc.budgetName,
-        sourceBudgetType: alloc.budgetType,
+        sourceBudgetName: isAdhocAllocation(alloc)
+          ? alloc.costCenterId === targetCc.id
+            ? "Ad-hoc Sendiri (Prioritas)"
+            : "Ad-hoc 1 Lingkup"
+          : alloc.budgetName,
+        sourceBudgetType: isAdhocAllocation(alloc) ? "ADHOC" : alloc.budgetType,
         amount: s.amount,
       });
     }
 
     const isBudgetMode = input.reallocationType === "BUDGET";
 
-    // Validasi Prioritas #1 khusus Realokasi Pagu (Ad-hoc)
-    if (!isBudgetMode) {
-      const ownAdhocRemaining = computeCostCenterAdhocRemaining(
+    // Helper sisa Ad-hoc tersedia pada sebuah CC (sudah dikurangi reservasi realokasi pending)
+    const getAvailableAdhocForCc = (ccId: string): number => {
+      const raw = computeCostCenterAdhocRemaining(
         data.budgetAllocations,
-        targetCc.id,
+        ccId,
         input.fiscalYear,
       );
-      const ownAdhocTaken = resolvedSources
-        .filter((x) => x.sourceCostCenterId === targetCc.id)
-        .reduce((sum, x) => sum + x.amount, 0);
-      const usesOtherCcAdhoc = resolvedSources.some((x) => x.sourceCostCenterId !== targetCc.id);
+      const pending = pendingOutByAdhocCcId.get(ccId) ?? 0;
+      return Math.max(0, raw - pending);
+    };
 
-      if (usesOtherCcAdhoc && ownAdhocRemaining > 0 && ownAdhocTaken < ownAdhocRemaining) {
+    // Validasi Prioritas #1: Ad-hoc milik CC Tujuan sendiri wajib dihabiskan dulu sebelum memotong sumber lain
+    const ownAdhocRemaining = getAvailableAdhocForCc(targetCc.id);
+    const ownAdhocTaken = resolvedSources
+      .filter((x) => x.sourceCostCenterId === targetCc.id && x.sourceBudgetType === "ADHOC")
+      .reduce((sum, x) => sum + x.amount, 0);
+    const usesNonOwnAdhocSource = resolvedSources.some(
+      (x) => !(x.sourceCostCenterId === targetCc.id && x.sourceBudgetType === "ADHOC"),
+    );
+
+    if (usesNonOwnAdhocSource && ownAdhocRemaining > 0 && ownAdhocTaken < ownAdhocRemaining) {
+      return {
+        status: 400 as const,
+        body: {
+          ok: false,
+          error: `Prioritas #1 (Ad-hoc Sendiri): ${targetCc.code} (${targetCc.ownName}) masih memiliki Sisa Ad-hoc sendiri sebesar ${formatIDR(ownAdhocRemaining)}. Wajib mengambil habis Ad-hoc sendiri terlebih dahulu sebelum memotong sumber anggaran lain.`,
+        },
+      };
+    }
+
+    // Validasi Prioritas #2: Jika memotong CapEx/OpEx suatu CC sumber, Ad-hoc milik CC sumber tersebut wajib dihabiskan dulu
+    const regularSourceCcIds = Array.from(
+      new Set(
+        resolvedSources
+          .filter((x) => x.sourceBudgetType !== "ADHOC")
+          .map((x) => x.sourceCostCenterId),
+      ),
+    );
+    for (const srcCcId of regularSourceCcIds) {
+      const srcAdhocRemaining = getAvailableAdhocForCc(srcCcId);
+      if (srcAdhocRemaining <= 0) continue;
+      const srcAdhocTaken = resolvedSources
+        .filter((x) => x.sourceCostCenterId === srcCcId && x.sourceBudgetType === "ADHOC")
+        .reduce((sum, x) => sum + x.amount, 0);
+      if (srcAdhocTaken < srcAdhocRemaining) {
+        const srcCcRec = data.costCenters.find((c) => c.id === srcCcId);
         return {
           status: 400 as const,
           body: {
             ok: false,
-            error: `Prioritas Ad-hoc Sendiri: ${targetCc.code} (${targetCc.ownName}) masih memiliki Sisa Ad-hoc sendiri sebesar ${formatIDR(ownAdhocRemaining)}. Wajib mengambil habis Ad-hoc sendiri terlebih dahulu sebelum mengambil dari Ad-hoc Cost Center lain dalam satu lingkup.`,
+            error: `Prioritas Ad-hoc Sumber: ${srcCcRec?.code ?? srcCcId} (${srcCcRec?.ownName ?? "-"}) masih memiliki Sisa Ad-hoc sebesar ${formatIDR(srcAdhocRemaining)}. Wajib mengambil habis Ad-hoc ${srcCcRec?.code ?? "CC sumber"} terlebih dahulu sebelum memotong mata anggaran CapEx/OpEx miliknya.`,
           },
         };
       }

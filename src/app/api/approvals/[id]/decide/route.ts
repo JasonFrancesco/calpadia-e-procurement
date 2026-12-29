@@ -807,7 +807,9 @@ export async function POST(
           srcAlloc.updatedAt = now;
           allocatedTransferAmount += src.amount;
           if (srcCcRec) {
-            srcCcRec.paguAmount = 0;
+            if ((srcCcRec.paguAmount ?? 0) > 0) {
+              srcCcRec.paguAmount = Math.max(0, (srcCcRec.paguAmount ?? 0) - src.amount);
+            }
             srcCcRec.updatedAt = now;
           }
           const balanceAfter = computeRemainingBudget(srcAlloc);
@@ -826,9 +828,11 @@ export async function POST(
           });
         }
 
-        // 2) Tambah alokasi di mata anggaran tujuan (Zero-Sum: paguAmount tetap 0 agar rollup mengikuti total alokasi)
+        // 2) Tambah alokasi di mata anggaran tujuan (Zero-Sum: Total Pagu 1 Perusahaan tetap 100%)
         if (allocatedTransferAmount > 0) {
-          targetCcRec.paguAmount = 0;
+          if ((targetCcRec.paguAmount ?? 0) > 0) {
+            targetCcRec.paguAmount = (targetCcRec.paguAmount ?? 0) + allocatedTransferAmount;
+          }
           targetCcRec.updatedAt = now;
 
           const targetNorm = realloc.targetBudgetName.trim().toLowerCase();

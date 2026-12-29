@@ -908,7 +908,7 @@ export function ApprovalConsole() {
                         </span>{" "}
                         Total Pagu Perusahaan <strong>tetap</strong> (tidak bertambah/berkurang).{" "}
                         {isBudgetRealloc
-                          ? "Dana diambil dari sisa mata anggaran CapEx/OpEx sumber dalam 1 lingkup dan dipindahkan ke mata anggaran tujuan."
+                          ? "Dana diprioritaskan dari Ad-hoc sendiri/sumber terlebih dahulu, lalu sisa mata anggaran CapEx/OpEx dalam 1 lingkup, dan dipindahkan ke mata anggaran tujuan."
                           : "Dana diambil dari dana Ad-hoc sumber (prioritas sendiri → 1 lingkup) dan dipindahkan ke tujuan."}
                       </div>
 
