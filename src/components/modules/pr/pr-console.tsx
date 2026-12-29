@@ -1510,56 +1510,57 @@ export function PrConsole() {
                   {formatIDR(activePlan.holdAmount)}
                 </p>
               </div>
-              <div className="space-y-2">
-                <div>
-                  <p className="text-[11px] font-semibold text-ink-muted">Nama Requestor</p>
-                  <p className="mt-0.5 font-medium text-ink">
-                    {currentUserFullName || "-"}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[11px] font-semibold text-ink-muted">Sisa Anggaran Cost Center</p>
-                  <p className="mt-0.5 font-mono font-semibold text-success tabular-nums-strict">
-                    {formatIDR(activePlan.remainingBudget)}
-                  </p>
-                </div>
+              <div>
+                <p className="text-[11px] font-semibold text-ink-muted">Sisa Anggaran Cost Center</p>
+                <p className="mt-0.5 font-mono font-semibold text-success tabular-nums-strict">
+                  {formatIDR(activePlan.remainingBudget)}
+                </p>
               </div>
             </div>
 
-            {/* Step Tabs (Read-only sampai seluruh field wajib UR lengkap) */}
-            <div className="tab-strip mt-4">
-              <button
-                type="button"
-                data-active={wizardStep === 1}
-                disabled={!isUrComplete}
-                aria-disabled={!isUrComplete}
-                title={
-                  !isUrComplete
-                    ? "Lengkapi seluruh field wajib UR terlebih dahulu"
-                    : undefined
-                }
-                onClick={() => {
-                  if (isUrComplete) setWizardStep(1);
-                }}
-                className="tab-btn disabled:cursor-not-allowed"
-              >
-                1. User Requirement (UR)
-              </button>
-              <button
-                type="button"
-                data-active={wizardStep === 2}
-                disabled={!isUrComplete}
-                aria-disabled={!isUrComplete}
-                title={
-                  !isUrComplete
-                    ? `Lengkapi UR terlebih dahulu: ${urValidationError}`
-                    : undefined
-                }
-                onClick={handleProceedToPr}
-                className="tab-btn disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                2. Form PR
-              </button>
+            {/* Step Tabs (Read-only sampai seluruh field wajib UR lengkap) + Nama Requestor di paling kanan */}
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="tab-strip">
+                <button
+                  type="button"
+                  data-active={wizardStep === 1}
+                  disabled={!isUrComplete}
+                  aria-disabled={!isUrComplete}
+                  title={
+                    !isUrComplete
+                      ? "Lengkapi seluruh field wajib UR terlebih dahulu"
+                      : undefined
+                  }
+                  onClick={() => {
+                    if (isUrComplete) setWizardStep(1);
+                  }}
+                  className="tab-btn disabled:cursor-not-allowed"
+                >
+                  1. User Requirement (UR)
+                </button>
+                <button
+                  type="button"
+                  data-active={wizardStep === 2}
+                  disabled={!isUrComplete}
+                  aria-disabled={!isUrComplete}
+                  title={
+                    !isUrComplete
+                      ? `Lengkapi UR terlebih dahulu: ${urValidationError}`
+                      : undefined
+                  }
+                  onClick={handleProceedToPr}
+                  className="tab-btn disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  2. Form PR
+                </button>
+              </div>
+
+              <div className="ml-auto text-right text-xs">
+                <span className="text-ink-muted">Nama Requestor: </span>
+                <span className="font-semibold text-ink">
+                  {currentUserFullName || "-"}
+                </span>
+              </div>
             </div>
 
             {wizardStep === 1 ? (
