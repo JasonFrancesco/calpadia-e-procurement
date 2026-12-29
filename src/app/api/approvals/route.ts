@@ -15,8 +15,11 @@ export async function GET() {
 
   const canFinanceApprove = hasAnyRole(session, ["FINANCE_HEAD", "SUPER_ADMIN"]);
   const canGeneralApprove = hasAnyRole(session, ["APPROVER", "SUPER_ADMIN"]);
+  const isSuperAdmin = session.roles.includes("SUPER_ADMIN");
 
   const data = await readStore();
+  const actorUser = data.users.find((u) => u.id === session.id);
+  const actorJobLevel = (actorUser?.jobLevel ?? "").toUpperCase();
   const orgMap = new Map(data.organizationUnits.map((o) => [o.id, o]));
   const ccMap = new Map(data.costCenters.map((c) => [c.id, c]));
   const planMap = new Map(data.budgetPlans.map((p) => [p.id, p]));
@@ -225,6 +228,14 @@ export async function GET() {
         submittedByName: pr.createdByName,
         nominal: pr.estimatedAmount,
         status: internalStatus,
+        canCurrentUserDecide: internalStatus === "PENDING_APPROVAL" && canGeneralApprove,
+        currentUserDecision:
+          pr.internalApprovedBy === session.id
+            ? "APPROVED"
+            : internalStatus === "REJECTED"
+              ? "REJECTED"
+              : null,
+        actionBlockedReason: null,
         stageLabel: "Approval Internal Rancangan PR",
         createdAt: pr.submittedAt ?? pr.createdAt,
         decidedAt: pr.internalApprovedAt,
@@ -262,6 +273,55 @@ export async function GET() {
           .reverse()
           .find((s) => s.decision === "APPROVED" || s.decision === "REJECTED" || s.decision === "REVISION");
 
+        const userMatrixStep = pr.approvalSteps.find(
+          (s) =>
+            s.approverUserId === session.id &&
+            (s.decision === "APPROVED" || s.decision === "REJECTED" || s.decision === "REVISION"),
+        );
+        const alreadyApprovedInternal = Boolean(
+          pr.internalApprovedBy && pr.internalApprovedBy === session.id,
+        );
+
+        let prMatrixCanDecide = false;
+        let prMatrixBlockedReason: string | null = null;
+        let prMatrixUserDecision: "APPROVED" | "REJECTED" | "REVISION" | null =
+          userMatrixStep &&
+          (userMatrixStep.decision === "APPROVED" ||
+            userMatrixStep.decision === "REJECTED" ||
+            userMatrixStep.decision === "REVISION")
+            ? userMatrixStep.decision
+            : alreadyApprovedInternal
+              ? "APPROVED"
+              : null;
+
+        if (matrixStatus === "PENDING_APPROVAL" && nextPendingStep) {
+          if (isSuperAdmin) {
+            prMatrixCanDecide = true;
+          } else if (alreadyApprovedInternal) {
+            prMatrixCanDecide = false;
+            prMatrixBlockedReason = `Anda sudah menyetujui tahap Approval Internal PR ini. Menunggu persetujuan Matrix Level ${nextPendingStep.levelOrder} (${nextPendingStep.requiredJobLevel}).`;
+          } else if (userMatrixStep) {
+            prMatrixCanDecide = false;
+            prMatrixBlockedReason = `Anda sudah memberikan keputusan pada Matrix Level ${userMatrixStep.levelOrder}. Menunggu persetujuan Matrix Level ${nextPendingStep.levelOrder} (${nextPendingStep.requiredJobLevel}).`;
+          } else if (
+            actorJobLevel &&
+            actorJobLevel !== nextPendingStep.requiredJobLevel.toUpperCase()
+          ) {
+            prMatrixCanDecide = false;
+            prMatrixBlockedReason = `Menunggu giliran persetujuan Matrix Level ${nextPendingStep.levelOrder} (${nextPendingStep.requiredJobLevel}).`;
+          } else {
+            prMatrixCanDecide = true;
+          }
+        } else if (matrixStatus !== "PENDING_APPROVAL") {
+          prMatrixUserDecision =
+            prMatrixUserDecision ??
+            (matrixStatus === "APPROVED" ||
+            matrixStatus === "REJECTED" ||
+            matrixStatus === "REVISION"
+              ? matrixStatus
+              : null);
+        }
+
         items.push({
           queueKey: `PR_MATRIX:${pr.id}`,
           id: pr.id,
@@ -271,6 +331,9 @@ export async function GET() {
           submittedByName: pr.createdByName,
           nominal: pr.estimatedAmount,
           status: matrixStatus,
+          canCurrentUserDecide: prMatrixCanDecide,
+          currentUserDecision: prMatrixUserDecision,
+          actionBlockedReason: prMatrixBlockedReason,
           stageLabel: nextPendingStep
             ? `Matrix Level ${nextPendingStep.levelOrder} (${nextPendingStep.requiredJobLevel})`
             : "Dynamic Approval Matrix Selesai",
@@ -313,6 +376,37 @@ export async function GET() {
             ? "APPROVED"
             : "REJECTED";
 
+      const userHpsStep = hps.approvalSteps.find(
+        (s) =>
+          s.decidedBy === session.id &&
+          (s.decision === "APPROVED" || s.decision === "REJECTED"),
+      );
+
+      let hpsCanDecide = false;
+      let hpsBlockedReason: string | null = null;
+      const hpsUserDecision: "APPROVED" | "REJECTED" | null =
+        userHpsStep &&
+        (userHpsStep.decision === "APPROVED" || userHpsStep.decision === "REJECTED")
+          ? userHpsStep.decision
+          : null;
+
+      if (hpsStatus === "PENDING_APPROVAL" && nextStep) {
+        if (isSuperAdmin) {
+          hpsCanDecide = true;
+        } else if (userHpsStep) {
+          hpsCanDecide = false;
+          hpsBlockedReason = `Anda sudah ${userHpsStep.decision === "APPROVED" ? "menyetujui" : "menolak"} Level ${userHpsStep.levelOrder} (${userHpsStep.requiredJobLevel}). Menunggu persetujuan Level ${nextStep.levelOrder} (${nextStep.requiredJobLevel}).`;
+        } else if (
+          actorJobLevel &&
+          actorJobLevel !== nextStep.requiredJobLevel.toUpperCase()
+        ) {
+          hpsCanDecide = false;
+          hpsBlockedReason = `Menunggu giliran persetujuan Level ${nextStep.levelOrder} (${nextStep.requiredJobLevel}).`;
+        } else {
+          hpsCanDecide = true;
+        }
+      }
+
       items.push({
         queueKey: `HPS:${hps.id}`,
         id: hps.id,
@@ -322,6 +416,9 @@ export async function GET() {
         submittedByName: hps.assignedQsName,
         nominal: hps.totalHpsAmount,
         status: hpsStatus,
+        canCurrentUserDecide: hpsCanDecide,
+        currentUserDecision: hpsUserDecision,
+        actionBlockedReason: hpsBlockedReason,
         stageLabel: nextStep
           ? `Fixed Matrix Level ${nextStep.levelOrder} (${nextStep.requiredJobLevel})`
           : hps.isPermanentlyLocked

@@ -153,6 +153,9 @@ interface ApprovalItem {
   submittedByName: string;
   nominal: number | null;
   status: "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "REVISION";
+  canCurrentUserDecide?: boolean;
+  currentUserDecision?: "APPROVED" | "REJECTED" | "REVISION" | null;
+  actionBlockedReason?: string | null;
   stageLabel?: string;
   createdAt: string;
   decidedAt: string | null;
@@ -301,17 +304,38 @@ export function ApprovalConsole() {
   const canGeneralApprove =
     userRoles.includes("APPROVER") || userRoles.includes("SUPER_ADMIN");
 
+  const canActOnItem = (item: ApprovalItem) =>
+    item.status === "PENDING_APPROVAL" && item.canCurrentUserDecide !== false;
+
   const counts = {
-    PENDING_APPROVAL: items.filter((i) => i.status === "PENDING_APPROVAL").length,
+    PENDING_APPROVAL: items.filter((i) => canActOnItem(i)).length,
     ALL: items.length,
-    APPROVED: items.filter((i) => i.status === "APPROVED").length,
-    REVISION: items.filter((i) => i.status === "REVISION").length,
-    REJECTED: items.filter((i) => i.status === "REJECTED").length,
+    APPROVED: items.filter(
+      (i) => i.status === "APPROVED" || (i.status === "PENDING_APPROVAL" && i.currentUserDecision === "APPROVED"),
+    ).length,
+    REVISION: items.filter(
+      (i) => i.status === "REVISION" || (i.status === "PENDING_APPROVAL" && i.currentUserDecision === "REVISION"),
+    ).length,
+    REJECTED: items.filter(
+      (i) => i.status === "REJECTED" || (i.status === "PENDING_APPROVAL" && i.currentUserDecision === "REJECTED"),
+    ).length,
   };
 
   const filtered = items.filter((item) => {
     const matchType = typeFilter === "ALL" || item.entityType === typeFilter;
-    const matchStatus = statusFilter === "ALL" || item.status === statusFilter;
+    const matchStatus =
+      statusFilter === "ALL"
+        ? true
+        : statusFilter === "PENDING_APPROVAL"
+          ? canActOnItem(item)
+          : statusFilter === "APPROVED"
+            ? item.status === "APPROVED" ||
+              (item.status === "PENDING_APPROVAL" && item.currentUserDecision === "APPROVED")
+            : statusFilter === "REVISION"
+              ? item.status === "REVISION" ||
+                (item.status === "PENDING_APPROVAL" && item.currentUserDecision === "REVISION")
+              : item.status === "REJECTED" ||
+                (item.status === "PENDING_APPROVAL" && item.currentUserDecision === "REJECTED");
     const q = search.trim().toLowerCase();
     const matchSearch =
       !q ||
@@ -538,15 +562,23 @@ export function ApprovalConsole() {
                         </span>
                         <span
                           className={
-                            item.status === "APPROVED"
+                            item.status === "APPROVED" ||
+                            (item.status === "PENDING_APPROVAL" && item.currentUserDecision === "APPROVED")
                               ? "rounded-[4px] bg-success-bg px-1.5 py-0.5 text-[10px] font-semibold text-success"
-                              : item.status === "REJECTED" || item.status === "REVISION"
+                              : item.status === "REJECTED" ||
+                                  item.status === "REVISION" ||
+                                  item.currentUserDecision === "REJECTED" ||
+                                  item.currentUserDecision === "REVISION"
                                 ? "rounded-[4px] bg-danger-bg px-1.5 py-0.5 text-[10px] font-semibold text-danger"
                                 : "rounded-[4px] bg-warning-bg px-1.5 py-0.5 text-[10px] font-semibold text-warning"
                           }
                         >
                           {item.status === "PENDING_APPROVAL"
-                            ? "Menunggu"
+                            ? item.currentUserDecision === "APPROVED"
+                              ? "Sudah Anda Setujui"
+                              : item.canCurrentUserDecide === false
+                                ? "Menunggu Level Lain"
+                                : "Menunggu"
                             : item.status === "REVISION"
                               ? "Revisi"
                               : item.status}
@@ -1342,6 +1374,30 @@ export function ApprovalConsole() {
                         Catatan: {activeSelected.decisionNotes}
                       </p>
                     )}
+                  </div>
+                ) : activeSelected.canCurrentUserDecide === false ? (
+                  <div className="flex items-start gap-2.5 rounded-[6px] border border-border bg-panel p-3.5 text-xs text-ink-secondary">
+                    <CheckCircle
+                      size={16}
+                      weight="fill"
+                      className={
+                        activeSelected.currentUserDecision === "APPROVED"
+                          ? "mt-0.5 shrink-0 text-success"
+                          : "mt-0.5 shrink-0 text-brand"
+                      }
+                      aria-hidden="true"
+                    />
+                    <div className="space-y-0.5">
+                      <p className="font-semibold text-ink">
+                        {activeSelected.currentUserDecision === "APPROVED"
+                          ? "Persetujuan pada level Anda sudah tercatat"
+                          : "Belum pada giliran level persetujuan Anda"}
+                      </p>
+                      <p>
+                        {activeSelected.actionBlockedReason ??
+                          "Dokumen sedang menunggu keputusan dari level persetujuan berikutnya."}
+                      </p>
+                    </div>
                   </div>
                 ) : (
                   <div className="space-y-3">
