@@ -67,6 +67,7 @@ export async function POST(request: Request) {
   const hasNamaUnit =
     parsedSheet.headers.includes("nama_unit") || parsedSheet.headers.includes("nama_path");
   const hasMataAnggaran =
+    parsedSheet.headers.includes("nilai_mata_anggaran") ||
     parsedSheet.headers.includes("mata_anggaran") ||
     parsedSheet.headers.includes("nominal") ||
     parsedSheet.headers.includes("total_alokasi");
@@ -79,7 +80,7 @@ export async function POST(request: Request) {
   const missingCols: string[] = [];
   if (!hasKodeUnit) missingCols.push("Kode Unit");
   if (!hasNamaUnit) missingCols.push("Nama Unit");
-  if (!hasMataAnggaran) missingCols.push("Mata Anggaran");
+  if (!hasMataAnggaran) missingCols.push("Nilai Mata Anggaran");
   if (!hasNamaAnggaran) missingCols.push("Nama Anggaran");
   if (!hasTipeAnggaran) missingCols.push("Tipe Anggaran");
   if (!hasKuartal) missingCols.push("Kuartal");
@@ -88,7 +89,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ok: false,
-        error: `Kolom wajib tidak ditemukan: ${missingCols.join(", ")}. Gunakan template resmi dari tab Import Data Anggaran (Kode Unit, Nama Unit, Mata Anggaran, Nama Anggaran, Tipe Anggaran, Kuartal).`,
+        error: `Kolom wajib tidak ditemukan: ${missingCols.join(", ")}. Gunakan template resmi dari tab Import Data Anggaran (Kode Unit, Nama Unit, Nilai Mata Anggaran, Nama Anggaran, Tipe Anggaran, Kuartal).`,
       },
       { status: 400 },
     );
@@ -124,6 +125,7 @@ export async function POST(request: Request) {
       .trim()
       .toUpperCase();
     const rawNominalCell = (
+      row.values.nilai_mata_anggaran ??
       row.values.mata_anggaran ??
       row.values.nominal ??
       row.values.total_alokasi ??
@@ -305,11 +307,11 @@ export async function POST(request: Request) {
     if (!nominalValid) {
       rowErrors.push({
         rowNo: row.rowNo,
-        column: "Mata Anggaran",
+        column: "Nilai Mata Anggaran",
         value: rawNominalCell,
         message: isAdhocRow
-          ? "Mata Anggaran untuk tipe Adhoc wajib berupa angka numerik >= 0 (atau kosongkan jika 0)."
-          : "Mata Anggaran wajib berupa angka numerik lebih dari 0.",
+          ? "Nilai Mata Anggaran untuk tipe Adhoc wajib berupa angka numerik >= 0 (atau kosongkan jika 0)."
+          : "Nilai Mata Anggaran wajib berupa angka numerik lebih dari 0.",
       });
     }
 
@@ -507,8 +509,13 @@ export async function POST(request: Request) {
       action: "SUBMIT_BUDGET_IMPORT",
       entityType: "BUDGET_IMPORT_BATCH",
       entityId: record.id,
-      newValues: { fiscalYear, totalRows: items.length, totalAllocatedAmount },
-      notes: `Mengajukan import anggaran tahun ${fiscalYear} (${items.length} baris) untuk approval Finance Head.`,
+      newValues: {
+        fiscalYear,
+        fileName: file.name,
+        totalRows: items.length,
+        totalAllocatedAmount,
+      },
+      notes: `${session.fullName} (@${session.username}) mengunggah ${file.name} untuk tahun ${fiscalYear} (${items.length} baris, total Nilai Mata Anggaran ${formatIDR(totalAllocatedAmount)}) guna approval Finance Head.`,
     });
 
     return record;

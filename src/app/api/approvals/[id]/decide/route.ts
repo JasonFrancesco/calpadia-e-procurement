@@ -17,7 +17,13 @@ import {
 import { buildHpsTemplateWithoutPrices } from "@/lib/domain/pr-hps-rules";
 import { formatIDR } from "@/lib/format";
 import { getCurrentSession, hasAnyRole } from "@/lib/session";
-import { appendAuditLog, mutateStore, queueEmailOutbox } from "@/lib/store";
+import {
+  appendAuditLog,
+  generateNextBudgetUid,
+  getBudgetUid,
+  mutateStore,
+  queueEmailOutbox,
+} from "@/lib/store";
 
 const decideSchema = z.object({
   entityType: z.enum([
@@ -511,6 +517,10 @@ export async function POST(
           }
         }
 
+        const actorLabel = `${session.fullName} (@${session.username})`;
+        const uploaderLabel = batch.uploadedByName || uploader?.fullName || "Tim Finance";
+        const changeSummaries: string[] = [];
+
         for (const item of batch.items) {
           const isAdhocItem = item.budgetType === "ADHOC";
           const bName = isAdhocItem
@@ -519,7 +529,10 @@ export async function POST(
           const bQuarter = isAdhocItem ? null : (item.implementationQuarter ?? "Q1");
           let alloc = findMatchedAlloc(item);
           if (alloc) {
+            const prevType = alloc.budgetType;
             const prevName = alloc.budgetName;
+            const prevQuarter = alloc.implementationQuarter;
+            const prevAmount = alloc.allocatedAmount;
             alloc.budgetType = item.budgetType;
             alloc.budgetName = bName;
             alloc.implementationQuarter = bQuarter;
@@ -533,9 +546,60 @@ export async function POST(
                 }
               }
             }
+            const allocUid = getBudgetUid(alloc);
+            const fieldDiffs: string[] = [];
+            if (prevAmount !== alloc.allocatedAmount) {
+              fieldDiffs.push(
+                `Nilai ${formatIDR(prevAmount)} → ${formatIDR(alloc.allocatedAmount)}`,
+              );
+            }
+            if (prevName !== alloc.budgetName) {
+              fieldDiffs.push(`Nama "${prevName}" → "${alloc.budgetName}"`);
+            }
+            if (prevType !== alloc.budgetType) {
+              fieldDiffs.push(`Tipe ${prevType} → ${alloc.budgetType}`);
+            }
+            if (prevQuarter !== alloc.implementationQuarter) {
+              fieldDiffs.push(
+                `Kuartal ${prevQuarter ?? "-"} → ${alloc.implementationQuarter ?? "-"}`,
+              );
+            }
+            if (fieldDiffs.length > 0) {
+              const summaryLine = `UPDATE UID ${allocUid} (${item.costCenterCode} · ${bName}): ${fieldDiffs.join(", ")}`;
+              changeSummaries.push(summaryLine);
+              appendAuditLog(data, {
+                actorUserId: session.id,
+                actorUsername: session.username,
+                actorRole: session.roles.join(","),
+                ipAddress,
+                module: "BUDGETING",
+                action: "UPDATE_BUDGET_ALLOCATION",
+                entityType: "BUDGET_ALLOCATION",
+                entityId: allocUid,
+                oldValues: {
+                  uid: allocUid,
+                  budgetType: prevType,
+                  budgetName: prevName,
+                  implementationQuarter: prevQuarter,
+                  allocatedAmount: prevAmount,
+                },
+                newValues: {
+                  uid: allocUid,
+                  budgetType: alloc.budgetType,
+                  budgetName: alloc.budgetName,
+                  implementationQuarter: alloc.implementationQuarter,
+                  allocatedAmount: alloc.allocatedAmount,
+                  fileName: batch.fileName,
+                  submittedBy: uploaderLabel,
+                },
+                notes: `${actorLabel} menyetujui update Excel (${batch.fileName}, diunggah ${uploaderLabel}) pada UID ${allocUid} (${item.costCenterCode}): ${fieldDiffs.join(", ")}.`,
+              });
+            }
           } else {
+            const newUid = generateNextBudgetUid(data.budgetAllocations, batch.fiscalYear);
             alloc = {
               id: crypto.randomUUID(),
+              uid: newUid,
               costCenterId: item.costCenterId,
               fiscalYear: batch.fiscalYear,
               budgetName: bName,
@@ -548,9 +612,34 @@ export async function POST(
               updatedAt: now,
             };
             data.budgetAllocations.push(alloc);
+            const summaryLine = `CREATE UID ${newUid} (${item.costCenterCode} · ${item.budgetType} · ${bName}${bQuarter ? ` · ${bQuarter}` : ""}): ${formatIDR(alloc.allocatedAmount)}`;
+            changeSummaries.push(summaryLine);
+            appendAuditLog(data, {
+              actorUserId: session.id,
+              actorUsername: session.username,
+              actorRole: session.roles.join(","),
+              ipAddress,
+              module: "BUDGETING",
+              action: "CREATE_BUDGET_ALLOCATION",
+              entityType: "BUDGET_ALLOCATION",
+              entityId: newUid,
+              newValues: {
+                uid: newUid,
+                costCenterCode: item.costCenterCode,
+                fiscalYear: batch.fiscalYear,
+                budgetType: alloc.budgetType,
+                budgetName: alloc.budgetName,
+                implementationQuarter: alloc.implementationQuarter,
+                allocatedAmount: alloc.allocatedAmount,
+                fileName: batch.fileName,
+                submittedBy: uploaderLabel,
+              },
+              notes: `${actorLabel} mengaktifkan UID ${newUid} (${item.costCenterCode} · ${alloc.budgetType} "${alloc.budgetName}"${bQuarter ? ` · ${bQuarter}` : ""}) dengan Nilai Mata Anggaran ${formatIDR(alloc.allocatedAmount)} dari ${batch.fileName} (diunggah ${uploaderLabel}).`,
+            });
           }
 
           const remaining = alloc.allocatedAmount - alloc.realizedAmount - alloc.heldAmount;
+          const allocUid = getBudgetUid(alloc);
           data.budgetLedgerHistories.unshift({
             id: crypto.randomUUID(),
             budgetAllocationId: alloc.id,
@@ -561,8 +650,8 @@ export async function POST(
             amountDelta: item.allocatedBudget,
             balanceAfter: remaining,
             notes: isAdhocItem
-              ? `Aktivasi Anggaran Ad-hoc [${batch.fiscalYear}]`
-              : `Aktivasi Anggaran [${bName} · ${bQuarter} ${batch.fiscalYear}] (${batch.fileName})`,
+              ? `Aktivasi Anggaran Ad-hoc UID ${allocUid} [${batch.fiscalYear}]`
+              : `Aktivasi Anggaran UID ${allocUid} [${bName} · ${bQuarter} ${batch.fiscalYear}] (${batch.fileName})`,
             actorUsername: session.username,
             createdAt: now,
           });
@@ -577,15 +666,22 @@ export async function POST(
                 isAdhocAllocation(a),
             );
             if (adhocAlloc) {
+              const prevAdhocAmt = adhocAlloc.allocatedAmount;
               adhocAlloc.budgetType = "ADHOC";
               adhocAlloc.budgetName = "Ad-hoc";
               adhocAlloc.implementationQuarter = null;
               adhocAlloc.annualAmount += rowAdhocAmt;
               adhocAlloc.allocatedAmount += rowAdhocAmt;
               adhocAlloc.updatedAt = now;
+              const adhocUid = getBudgetUid(adhocAlloc);
+              changeSummaries.push(
+                `UPDATE Ad-hoc UID ${adhocUid} (${item.costCenterCode}): ${formatIDR(prevAdhocAmt)} → ${formatIDR(adhocAlloc.allocatedAmount)}`,
+              );
             } else {
+              const newAdhocUid = generateNextBudgetUid(data.budgetAllocations, batch.fiscalYear);
               adhocAlloc = {
                 id: crypto.randomUUID(),
+                uid: newAdhocUid,
                 costCenterId: item.costCenterId,
                 fiscalYear: batch.fiscalYear,
                 budgetName: "Ad-hoc",
@@ -598,6 +694,9 @@ export async function POST(
                 updatedAt: now,
               };
               data.budgetAllocations.push(adhocAlloc);
+              changeSummaries.push(
+                `CREATE Ad-hoc UID ${newAdhocUid} (${item.costCenterCode}): ${formatIDR(rowAdhocAmt)}`,
+              );
             }
             const adhocRem = computeRemainingBudget(adhocAlloc);
             data.budgetLedgerHistories.unshift({
@@ -609,7 +708,7 @@ export async function POST(
               movementType: "ALLOCATE",
               amountDelta: rowAdhocAmt,
               balanceAfter: adhocRem,
-              notes: `Aktivasi Dana Ad-hoc ${item.costCenterCode} [${batch.fiscalYear}] (${batch.fileName})`,
+              notes: `Aktivasi Dana Ad-hoc UID ${getBudgetUid(adhocAlloc)} (${item.costCenterCode}) [${batch.fiscalYear}] (${batch.fileName})`,
               actorUsername: session.username,
               createdAt: now,
             });
@@ -631,6 +730,10 @@ export async function POST(
           });
         }
 
+        const previewList = changeSummaries.slice(0, 4).join("; ");
+        const extraMore =
+          changeSummaries.length > 4 ? `; +${changeSummaries.length - 4} perubahan lainnya` : "";
+
         appendAuditLog(data, {
           actorUserId: session.id,
           actorUsername: session.username,
@@ -640,8 +743,16 @@ export async function POST(
           action: "APPROVE_BUDGET_IMPORT",
           entityType: "BUDGET_IMPORT_BATCH",
           entityId: batch.id,
-          newValues: { fiscalYear: batch.fiscalYear, totalAllocatedAmount: batch.totalAllocatedAmount },
-          notes: `Mengaktifkan import anggaran tahun ${batch.fiscalYear} (${batch.totalRows} baris).`,
+          newValues: {
+            fiscalYear: batch.fiscalYear,
+            fileName: batch.fileName,
+            submittedBy: uploaderLabel,
+            approvedBy: actorLabel,
+            totalAllocatedAmount: batch.totalAllocatedAmount,
+            changeCount: changeSummaries.length,
+            changes: changeSummaries,
+          },
+          notes: `${actorLabel} menyetujui & mengaktifkan import anggaran ${batch.fiscalYear} (${batch.fileName}, pengaju: ${uploaderLabel}, ${batch.totalRows} baris)${previewList ? ` — ${previewList}${extraMore}` : ""}.`,
         });
 
         return {
@@ -771,6 +882,15 @@ export async function POST(
         // sehingga mengurangi srcAlloc.allocatedAmount dan menambah targetAlloc.allocatedAmount otomatis
         // memperbarui Pagu CC sumber (-X), Pagu CC tujuan (+X), dan menjaga Total Pagu Perusahaan 100% tetap.
         let allocatedTransferAmount = 0;
+        const sourceAuditTrails: {
+          uid: string;
+          costCenterCode: string;
+          budgetName: string;
+          before: number;
+          after: number;
+          deducted: number;
+        }[] = [];
+
         for (const src of realloc.sources) {
           const srcCcRec = data.costCenters.find((c) => c.id === src.sourceCostCenterId);
           if (src.sourceAllocationId === "PAGU_UNALLOCATED") {
@@ -802,10 +922,20 @@ export async function POST(
           }
 
           const srcAlloc = data.budgetAllocations.find((a) => a.id === src.sourceAllocationId)!;
+          const srcBefore = srcAlloc.allocatedAmount;
+          const srcUid = getBudgetUid(srcAlloc);
           srcAlloc.allocatedAmount = Math.max(0, srcAlloc.allocatedAmount - src.amount);
           srcAlloc.annualAmount = Math.max(0, srcAlloc.annualAmount - src.amount);
           srcAlloc.updatedAt = now;
           allocatedTransferAmount += src.amount;
+          sourceAuditTrails.push({
+            uid: srcUid,
+            costCenterCode: src.sourceCostCenterCode,
+            budgetName: srcAlloc.budgetName,
+            before: srcBefore,
+            after: srcAlloc.allocatedAmount,
+            deducted: src.amount,
+          });
           if (srcCcRec) {
             if ((srcCcRec.paguAmount ?? 0) > 0) {
               srcCcRec.paguAmount = Math.max(0, (srcCcRec.paguAmount ?? 0) - src.amount);
@@ -822,13 +952,18 @@ export async function POST(
             movementType: "REALLOCATE_OUT",
             amountDelta: -src.amount,
             balanceAfter,
-            notes: `Realokasi Keluar [${realloc.reallocationCode}] → ${realloc.targetCostCenterCode} (${realloc.targetBudgetName})`,
+            notes: `Realokasi Keluar UID ${srcUid} [${realloc.reallocationCode}] (${formatIDR(srcBefore)} → ${formatIDR(srcAlloc.allocatedAmount)}) → ${realloc.targetCostCenterCode} (${realloc.targetBudgetName})`,
             actorUsername: session.username,
             createdAt: now,
           });
         }
 
         // 2) Tambah alokasi di mata anggaran tujuan (Zero-Sum: Total Pagu 1 Perusahaan tetap 100%)
+        let targetAuditUid: string | null = null;
+        let targetBeforeAmount = 0;
+        let targetAfterAmount = 0;
+        let createdNewTargetUid = false;
+
         if (allocatedTransferAmount > 0) {
           if ((targetCcRec.paguAmount ?? 0) > 0) {
             targetCcRec.paguAmount = (targetCcRec.paguAmount ?? 0) + allocatedTransferAmount;
@@ -856,8 +991,10 @@ export async function POST(
                 );
           if (!targetAlloc) {
             const createAsRegular = Boolean(realloc.targetAllocationId) || isBudgetRealloc;
+            const newTargetUid = generateNextBudgetUid(data.budgetAllocations, realloc.fiscalYear);
             targetAlloc = {
               id: crypto.randomUUID(),
+              uid: newTargetUid,
               costCenterId: realloc.targetCostCenterId,
               fiscalYear: realloc.fiscalYear,
               budgetName: createAsRegular ? realloc.targetBudgetName : "Ad-hoc",
@@ -870,11 +1007,17 @@ export async function POST(
               updatedAt: now,
             };
             data.budgetAllocations.push(targetAlloc);
+            createdNewTargetUid = true;
+            targetBeforeAmount = 0;
+            targetAfterAmount = allocatedTransferAmount;
           } else {
+            targetBeforeAmount = targetAlloc.allocatedAmount;
             targetAlloc.annualAmount += allocatedTransferAmount;
             targetAlloc.allocatedAmount += allocatedTransferAmount;
             targetAlloc.updatedAt = now;
+            targetAfterAmount = targetAlloc.allocatedAmount;
           }
+          targetAuditUid = getBudgetUid(targetAlloc);
 
           const targetBalanceAfter = computeRemainingBudget(targetAlloc);
           data.budgetLedgerHistories.unshift({
@@ -886,7 +1029,7 @@ export async function POST(
             movementType: "REALLOCATE_IN",
             amountDelta: allocatedTransferAmount,
             balanceAfter: targetBalanceAfter,
-            notes: `Realokasi Masuk [${realloc.reallocationCode}] dari ${realloc.sources.length} sumber ${isBudgetRealloc ? "Anggaran" : "Ad-hoc"} (Total Perusahaan tetap)`,
+            notes: `Realokasi Masuk ke UID ${targetAuditUid} [${realloc.reallocationCode}] (${formatIDR(targetBeforeAmount)} → ${formatIDR(targetAfterAmount)}) dari ${sourceAuditTrails.map((s) => `UID ${s.uid} (-${formatIDR(s.deducted)})`).join(", ")}`,
             actorUsername: session.username,
             createdAt: now,
           });
@@ -923,10 +1066,22 @@ export async function POST(
           queueEmailOutbox(data, {
             to: submitter.email,
             subject: `[E-Procurement Calpadia] ${reallocLabel} ${realloc.reallocationCode} Disetujui`,
-            bodyText: `${reallocLabel} ${realloc.reallocationCode} sebesar ${formatIDR(realloc.totalAmount)} ke ${realloc.targetCostCenterCode} (${realloc.targetBudgetName}) telah disetujui oleh ${session.fullName}. Pagu masing-masing unit telah diperbarui dan Total Anggaran Perusahaan tetap.`,
+            bodyText: `${reallocLabel} ${realloc.reallocationCode} sebesar ${formatIDR(realloc.totalAmount)} ke ${realloc.targetCostCenterCode} (${realloc.targetBudgetName}${targetAuditUid ? ` · UID ${targetAuditUid}` : ""}) telah disetujui oleh ${session.fullName}. Pagu masing-masing unit telah diperbarui dan Total Anggaran Perusahaan tetap.`,
             actionUrl: "/budgeting",
           });
         }
+
+        const actorLabel = `${session.fullName} (@${session.username})`;
+        const submitterLabel = realloc.submittedByName || submitter?.fullName || "Tim Finance";
+        const srcText = sourceAuditTrails
+          .map(
+            (s) =>
+              `UID ${s.uid} (${s.costCenterCode} · ${s.budgetName}: ${formatIDR(s.before)} → ${formatIDR(s.after)}, -${formatIDR(s.deducted)})`,
+          )
+          .join(" + ");
+        const tgtText = targetAuditUid
+          ? `UID ${targetAuditUid} (${realloc.targetCostCenterCode} · ${realloc.targetBudgetName}${createdNewTargetUid ? " [Baru]" : ""}: ${formatIDR(targetBeforeAmount)} → ${formatIDR(targetAfterAmount)}, +${formatIDR(allocatedTransferAmount)})`
+          : `${realloc.targetCostCenterCode} (${realloc.targetBudgetName}, +${formatIDR(realloc.totalAmount)})`;
 
         appendAuditLog(data, {
           actorUserId: session.id,
@@ -936,13 +1091,39 @@ export async function POST(
           module: "APPROVAL",
           action: "APPROVE_BUDGET_REALLOCATION",
           entityType: "BUDGET_REALLOCATION",
-          entityId: realloc.id,
+          entityId: targetAuditUid ?? realloc.id,
+          oldValues: {
+            sources: sourceAuditTrails.map((s) => ({
+              uid: s.uid,
+              costCenterCode: s.costCenterCode,
+              allocatedAmount: s.before,
+            })),
+            target: {
+              uid: targetAuditUid,
+              costCenterCode: realloc.targetCostCenterCode,
+              allocatedAmount: targetBeforeAmount,
+            },
+          },
           newValues: {
             reallocationCode: realloc.reallocationCode,
+            submittedBy: submitterLabel,
+            approvedBy: actorLabel,
             totalAmount: realloc.totalAmount,
-            targetCostCenterCode: realloc.targetCostCenterCode,
+            sources: sourceAuditTrails.map((s) => ({
+              uid: s.uid,
+              costCenterCode: s.costCenterCode,
+              allocatedAmount: s.after,
+              deducted: s.deducted,
+            })),
+            target: {
+              uid: targetAuditUid,
+              costCenterCode: realloc.targetCostCenterCode,
+              budgetName: realloc.targetBudgetName,
+              allocatedAmount: targetAfterAmount,
+              createdNew: createdNewTargetUid,
+            },
           },
-          notes: `Menyetujui ${reallocLabel.toLowerCase()} ${realloc.reallocationCode} sebesar ${formatIDR(realloc.totalAmount)} ke ${realloc.targetCostCenterCode}.`,
+          notes: `${actorLabel} menyetujui ${reallocLabel} ${realloc.reallocationCode} (pengaju: ${submitterLabel}): transfer ${srcText} → ${tgtText}. Total Pagu Perusahaan tetap.`,
         });
 
         return {

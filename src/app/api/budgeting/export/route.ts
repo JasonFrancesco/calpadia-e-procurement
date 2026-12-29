@@ -179,24 +179,38 @@ export async function GET(request: Request) {
   ws.getCell("D3").numFmt = "#,##0";
   ws.getCell("D3").font = { bold: true, size: 11, color: { argb: "FF1D4ED8" } };
 
+  ws.mergeCells("A4:I4");
+  ws.getCell("A4").value =
+    "Keterangan Warna: Kolom Abu-abu = Data Sistem (Read-Only / Tidak Dapat Diubah) | Kolom Biru/Putih = Dapat Diedit Tim Finance";
+  ws.getCell("A4").font = { italic: true, size: 10, color: { argb: "FF475569" } };
+  ws.getCell("A4").fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF8FAFC" } };
+
   const exportHeaders = [
     "Kode Cost Center",
     "Nama Path",
     "Tipe Anggaran",
     "Nama Anggaran",
     "Kuartal Implementasi",
-    "Mata Anggaran",
+    "Nilai Mata Anggaran",
     "Realisasi (PR)",
     "Sedang Di-hold",
     "Sisa Tersedia",
     "ID Anggaran",
   ];
+  // Kolom read-only (tidak boleh diubah di Excel): Kode CC (1), Nama Path (2), Realisasi (7), Sedang Di-hold (8), Sisa Tersedia (9)
+  const READONLY_COL_INDICES = new Set([1, 2, 7, 8, 9]);
   const exportHeaderRow = ws.getRow(5);
   exportHeaders.forEach((label, idx) => {
-    const c = exportHeaderRow.getCell(idx + 1);
+    const colNo = idx + 1;
+    const isReadOnlyCol = READONLY_COL_INDICES.has(colNo);
+    const c = exportHeaderRow.getCell(colNo);
     c.value = label;
     c.font = { bold: true, color: { argb: "FFFFFFFF" } };
-    c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E3A8A" } };
+    c.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: isReadOnlyCol ? "FF475569" : "FF1E3A8A" },
+    };
   });
 
   for (const colIdx of [6, 7, 8, 9]) {
@@ -205,6 +219,7 @@ export async function GET(request: Request) {
 
   budgetExportRows.forEach((row, idx) => {
     const r = ws.getRow(EXPORT_DATA_START + idx);
+    const isAdhocRow = row.type === "Adhoc";
     r.getCell(1).value = row.code;
     r.getCell(2).value = row.name;
     r.getCell(3).value = row.type;
@@ -215,6 +230,45 @@ export async function GET(request: Request) {
     r.getCell(8).value = row.held;
     r.getCell(9).value = row.remaining;
     r.getCell(10).value = row.allocationId;
+
+    for (let colNo = 1; colNo <= 9; colNo++) {
+      const cell = r.getCell(colNo);
+      const isCellReadOnly =
+        READONLY_COL_INDICES.has(colNo) || (isAdhocRow && (colNo === 3 || colNo === 4 || colNo === 5));
+      if (isCellReadOnly) {
+        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF1F5F9" } };
+        cell.font = { color: { argb: "FF475569" } };
+        cell.protection = { locked: true };
+      } else {
+        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFFFF" } };
+        cell.font = { color: { argb: "FF0F172A" } };
+        cell.protection = { locked: false };
+      }
+    }
+  });
+
+  // Baris kosong di bawah data dibiarkan unlocked pada kolom input agar Tim Finance tetap dapat menambah baris baru
+  for (let rowNo = exportDataEnd + 1; rowNo <= exportDataEnd + 80; rowNo++) {
+    const r = ws.getRow(rowNo);
+    for (let colNo = 1; colNo <= 6; colNo++) {
+      r.getCell(colNo).protection = { locked: false };
+    }
+    for (let colNo = 7; colNo <= 9; colNo++) {
+      const cell = r.getCell(colNo);
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF1F5F9" } };
+      cell.protection = { locked: true };
+    }
+  }
+
+  await ws.protect("", {
+    selectLockedCells: true,
+    selectUnlockedCells: true,
+    formatCells: true,
+    formatColumns: true,
+    formatRows: true,
+    insertRows: true,
+    sort: true,
+    autoFilter: true,
   });
 
   const budgetReallocs = (store.budgetReallocations ?? []).filter(

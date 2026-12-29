@@ -5,11 +5,12 @@ import {
   isAdhocAllocation,
 } from "@/lib/domain/budgeting-rules";
 import { formatIDR } from "@/lib/format";
-import type {
-  BudgetAllocationRecord,
-  BudgetPlanRecord,
-  PurchaseRequisitionRecord,
-  EprocStoreData,
+import {
+  getBudgetUid,
+  type BudgetAllocationRecord,
+  type BudgetPlanRecord,
+  type PurchaseRequisitionRecord,
+  type EprocStoreData,
 } from "@/lib/store";
 
 interface ResolvedHoldBreakdown {
@@ -206,7 +207,7 @@ export function settleBudgetHoldOnPrApproved(params: {
       movementType: "UPGRADE_HOLD",
       amountDelta: surplusRegular,
       balanceAfter: computeRemainingBudget(regularAlloc),
-      notes: `Upgrade status Budget Hold ke PR Disetujui (${pr.prNumber}): realisasi ${formatIDR(realizedRegular)}${surplusNote}`,
+      notes: `Upgrade status Budget Hold UID ${getBudgetUid(regularAlloc)} ke PR Disetujui (${pr.prNumber}): realisasi ${formatIDR(realizedRegular)}${surplusNote}`,
       actorUsername,
       createdAt: now,
     });
@@ -246,7 +247,7 @@ export function settleBudgetHoldOnPrApproved(params: {
       movementType: "UPGRADE_HOLD",
       amountDelta: surplusThis,
       balanceAfter: computeRemainingBudget(bucket.alloc),
-      notes: `Upgrade Budget Hold Ad-hoc ke PR Disetujui (${pr.prNumber}): realisasi ${formatIDR(realizeThis)}${surplusNote}`,
+      notes: `Upgrade Budget Hold Ad-hoc UID ${getBudgetUid(bucket.alloc)} ke PR Disetujui (${pr.prNumber}): realisasi ${formatIDR(realizeThis)}${surplusNote}`,
       actorUsername,
       createdAt: now,
     });

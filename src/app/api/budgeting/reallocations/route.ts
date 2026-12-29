@@ -13,6 +13,7 @@ import { formatIDR } from "@/lib/format";
 import { getCurrentSession, hasAnyRole } from "@/lib/session";
 import {
   appendAuditLog,
+  getBudgetUid,
   mutateStore,
   queueEmailOutbox,
   type BudgetReallocationRecord,
@@ -487,6 +488,20 @@ export async function POST(request: Request) {
       });
     }
 
+    const actorLabel = `${session.fullName} (@${session.username})`;
+    const sourceUidsText = resolvedSources
+      .map((s) => {
+        const a = data.budgetAllocations.find((x) => x.id === s.sourceAllocationId);
+        return `UID ${getBudgetUid(a)} (${s.sourceCostCenterCode} · ${s.sourceBudgetName}: -${formatIDR(s.amount)})`;
+      })
+      .join(" + ");
+    const targetAllocRec = resolvedTargetAllocId
+      ? data.budgetAllocations.find((x) => x.id === resolvedTargetAllocId)
+      : null;
+    const targetText = targetAllocRec
+      ? `UID ${getBudgetUid(targetAllocRec)} (${targetCc.code} · ${resolvedTargetBudgetName})`
+      : `${targetCc.code} · "${resolvedTargetBudgetName}" [Anggaran Baru]`;
+
     appendAuditLog(data, {
       actorUserId: session.id,
       actorUsername: session.username,
@@ -498,12 +513,14 @@ export async function POST(request: Request) {
       entityId: record.id,
       newValues: {
         reallocationCode,
+        submittedBy: actorLabel,
         totalAmount,
         sourceCount: resolvedSources.length,
         targetCostCenterCode: targetCc.code,
         targetBudgetName: resolvedTargetBudgetName,
+        targetUid: targetAllocRec ? getBudgetUid(targetAllocRec) : null,
       },
-      notes: `Mengajukan ${reallocLabel.toLowerCase()} ${reallocationCode} sebesar ${formatIDR(totalAmount)} ke ${targetCc.code} (${resolvedTargetBudgetName}) — Total Perusahaan tetap.`,
+      notes: `${actorLabel} mengajukan ${reallocLabel} ${reallocationCode} sebesar ${formatIDR(totalAmount)}: dari ${sourceUidsText} → ${targetText} (menunggu approval Finance Head; Total Pagu Perusahaan tetap).`,
     });
 
     return {

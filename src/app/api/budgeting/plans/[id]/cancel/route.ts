@@ -3,7 +3,12 @@ import { z } from "zod";
 import { releaseBudgetHold } from "@/lib/domain/budget-settlement";
 import { formatIDR } from "@/lib/format";
 import { getCurrentSession, hasAnyRole } from "@/lib/session";
-import { appendAuditLog, mutateStore, queueEmailOutbox } from "@/lib/store";
+import {
+  appendAuditLog,
+  getBudgetUid,
+  mutateStore,
+  queueEmailOutbox,
+} from "@/lib/store";
 
 const cancelPlanSchema = z.object({
   cancelReason: z.string().trim().min(10, "Alasan pembatalan wajib diisi minimal 10 karakter.").max(1000),
@@ -76,6 +81,8 @@ export async function POST(
       meta: { planCode: plan.planCode, status: "CANCELLED" },
     });
 
+    const actorLabel = `${session.fullName} (@${session.username})`;
+    const releasedUid = getBudgetUid(alloc ?? adhocAlloc);
     appendAuditLog(data, {
       actorUserId: session.id,
       actorUsername: session.username,
@@ -85,9 +92,9 @@ export async function POST(
       action: "CANCEL_BUDGET_HOLD",
       entityType: "BUDGET_PLAN",
       entityId: plan.id,
-      oldValues: { status: "HOLD_BUDGET_SUBMITTED" },
-      newValues: { status: "CANCELLED", balanceAfter },
-      notes: `Membatalkan ${plan.planCode} dan melepas Budget Hold ${formatIDR(plan.estimatedAmount)}.`,
+      oldValues: { status: "HOLD_BUDGET_SUBMITTED", uid: releasedUid },
+      newValues: { status: "CANCELLED", uid: releasedUid, balanceAfter },
+      notes: `${actorLabel} membatalkan Budget Hold ${plan.planCode} dan melepas ${formatIDR(plan.estimatedAmount)} kembali ke UID ${releasedUid} (${cc.code}; sisa saldo ${formatIDR(balanceAfter)}). Alasan: ${parsed.data.cancelReason}`,
     });
 
     return {

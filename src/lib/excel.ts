@@ -120,7 +120,7 @@ export async function generateBudgetTemplateBuffer(
   const headerValues = [
     "Kode Unit",
     "Nama Unit",
-    "Mata Anggaran",
+    "Nilai Mata Anggaran",
     "Nama Anggaran",
     "Tipe Anggaran",
     "Kuartal",
@@ -130,7 +130,12 @@ export async function generateBudgetTemplateBuffer(
     const cell = headerRow.getCell(idx + 1);
     cell.value = label;
     cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
-    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E3A8A" } };
+    // Kolom Nama Unit (otomatis VLOOKUP / read-only) dibedakan warnanya (slate abu-abu)
+    cell.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: idx === 1 ? "FF475569" : "FF1E3A8A" },
+    };
   });
 
   ws.getColumn(3).numFmt = "#,##0";
@@ -166,6 +171,12 @@ export async function generateBudgetTemplateBuffer(
     ws.getCell(`B${r}`).value = {
       formula: `IF(A${r}="","",IFERROR(VLOOKUP(A${r},Master_Cost_Center!$A$2:$B$${lastRefRow},2,FALSE),""))`,
     };
+    ws.getCell(`B${r}`).fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: "FFF1F5F9" },
+    };
+    ws.getCell(`B${r}`).font = { color: { argb: "FF475569" } };
     ws.getCell(`E${r}`).dataValidation = {
       type: "list",
       allowBlank: true,

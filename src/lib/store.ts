@@ -307,6 +307,7 @@ export interface BudgetImportBatchRecord {
 
 export interface BudgetAllocationRecord {
   id: string;
+  uid?: string; // Unique ID manusia-baca permanen, mis. MA-2026-0001
   costCenterId: string;
   fiscalYear: number;
   budgetName: string;
@@ -317,6 +318,38 @@ export interface BudgetAllocationRecord {
   realizedAmount: number;
   heldAmount: number;
   updatedAt: string;
+}
+
+export function generateNextBudgetUid(
+  allocations: { uid?: string; fiscalYear: number }[],
+  fiscalYear: number,
+): string {
+  const prefix = `MA-${fiscalYear}-`;
+  const used = new Set<string>();
+  let maxSeq = 0;
+  for (const a of allocations) {
+    if (!a.uid) continue;
+    const upper = a.uid.trim().toUpperCase();
+    used.add(upper);
+    if (upper.startsWith(prefix)) {
+      const n = Number(upper.slice(prefix.length));
+      if (Number.isFinite(n) && n > maxSeq) maxSeq = n;
+    }
+  }
+  let next = maxSeq + 1;
+  let candidate = `${prefix}${String(next).padStart(4, "0")}`;
+  while (used.has(candidate)) {
+    next += 1;
+    candidate = `${prefix}${String(next).padStart(4, "0")}`;
+  }
+  return candidate;
+}
+
+export function getBudgetUid(alloc: { uid?: string; id: string } | null | undefined): string {
+  if (!alloc) return "-";
+  return alloc.uid && alloc.uid.trim().length > 0
+    ? alloc.uid.trim()
+    : alloc.id.slice(0, 8).toUpperCase();
 }
 
 export interface BudgetPlanRecord {
@@ -1184,6 +1217,14 @@ async function normalizeLoadedStore(
     }
   }
   normalized.budgetAllocations = normalizedAllocs;
+
+  // Pastikan setiap Nilai Mata Anggaran memiliki Unique ID (UID) permanen, mis. MA-2026-0001
+  for (const alloc of normalized.budgetAllocations) {
+    if (!alloc.uid || !alloc.uid.trim()) {
+      alloc.uid = generateNextBudgetUid(normalized.budgetAllocations, alloc.fiscalYear);
+      migratedAllocationsOrPagu = true;
+    }
+  }
 
   // Repoint referensi plan & realokasi jika ada Ad-hoc yang digabung
   if (mergedAdhocIdMap.size > 0) {

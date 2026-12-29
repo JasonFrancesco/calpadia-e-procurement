@@ -75,6 +75,7 @@ interface CostCenterBatch {
 
 interface BudgetAllocation {
   id: string;
+  uid?: string;
   costCenterId: string;
   fiscalYear: number;
   budgetName: string;
@@ -1593,7 +1594,7 @@ export function BudgetingConsole() {
                 {!showMasterActions && (
                   <>
                     <th className="px-4 py-2.5 text-right align-top">
-                      <div>Pagu</div>
+                      <div>Pagu Sendiri</div>
                       <div className="text-[10px] font-normal text-ink-muted">Khusus level ini</div>
                     </th>
                     <th className="px-4 py-2.5 text-right align-top">
@@ -3069,7 +3070,7 @@ export function BudgetingConsole() {
                         <th className="px-4 py-2.5 align-top">Kode CC</th>
                         <th className="px-4 py-2.5 align-top">Nama Unit</th>
                         <th className="px-4 py-2.5 text-right align-top">
-                          <div>Pagu</div>
+                          <div>Pagu Sendiri</div>
                           <div className="text-[10px] font-normal text-ink-muted">Khusus level ini</div>
                         </th>
                         <th className="px-4 py-2.5 text-right align-top">
@@ -3088,7 +3089,7 @@ export function BudgetingConsole() {
                         <th className="px-4 py-2.5 align-top">Nama Anggaran</th>
                         <th className="px-4 py-2.5 align-top">Kuartal</th>
                         <th className="px-4 py-2.5 text-right align-top">
-                          <div>Mata Anggaran</div>
+                          <div>Nilai Mata Anggaran</div>
                           <div className="text-[10px] font-normal text-ink-muted">Nominal pos ini</div>
                         </th>
                         <th className="px-4 py-2.5 text-right align-top">Detail</th>
@@ -3141,8 +3142,11 @@ export function BudgetingConsole() {
                                     </span>
                                   )}
                                 </td>
-                                <td className="px-4 py-2 text-ink max-w-[220px] truncate" title={namaAnggaranSummary}>
-                                  {namaAnggaranSummary}
+                                <td className="px-4 py-2 text-ink max-w-[240px]" title={namaAnggaranSummary}>
+                                  <p className="truncate font-medium text-ink">{namaAnggaranSummary}</p>
+                                  {alloc.uid && (
+                                    <p className="font-mono text-[10px] text-ink-muted">{alloc.uid}</p>
+                                  )}
                                 </td>
                                 <td className="px-4 py-2 font-mono font-semibold text-ink-secondary whitespace-nowrap">
                                   {isPureAdhoc ? "—" : (alloc.implementationQuarter ?? "Q1")}
@@ -3281,8 +3285,13 @@ export function BudgetingConsole() {
                                       </span>
                                     )}
                                   </td>
-                                  <td className="px-4 py-2.5 text-ink max-w-[220px] truncate" title={singleName ?? ""}>
-                                    {singleName}
+                                  <td className="px-4 py-2.5 text-ink max-w-[240px]" title={singleName ?? ""}>
+                                    <p className="truncate text-ink">{singleName}</p>
+                                    {singleAlloc.uid && (
+                                      <p className="font-mono text-[10px] font-normal text-ink-muted">
+                                        {singleAlloc.uid}
+                                      </p>
+                                    )}
                                   </td>
                                   <td className="px-4 py-2.5 font-mono font-semibold text-ink-secondary whitespace-nowrap">
                                     {singleIsAdhoc ? "—" : (singleAlloc.implementationQuarter ?? "Q1")}
@@ -3607,7 +3616,7 @@ export function BudgetingConsole() {
                     <p className="text-ink-muted">
                       Urutan kolom: <code className="font-mono">Kode Unit</code> (Dropdown),{" "}
                       <code className="font-mono">Nama Unit</code> (Auto-fill),{" "}
-                      <code className="font-mono">Mata Anggaran</code> (Nominal),{" "}
+                      <code className="font-mono">Nilai Mata Anggaran</code> (Nominal),{" "}
                       <code className="font-mono">Nama Anggaran</code>,{" "}
                       <code className="font-mono">Tipe Anggaran</code> (CapEx / OpEx / Adhoc),{" "}
                       <code className="font-mono">Kuartal</code> (Q1–Q4).
@@ -3628,7 +3637,7 @@ export function BudgetingConsole() {
                       1. Ekspor Data Anggaran Saat Ini (Tahun {impYear})
                     </p>
                     <p className="text-ink-secondary">
-                      Unduh data anggaran aktif terbaru dalam format Excel (.xlsx), edit nilai <code className="font-mono">Mata Anggaran</code> atau tambah baris baru, lalu unggah kembali di bawah.
+                      Unduh data anggaran aktif terbaru dalam format Excel (.xlsx), edit kolom berwarna biru/putih (termasuk <code className="font-mono">Nilai Mata Anggaran</code>) atau tambah baris baru di bawah (kolom abu-abu bersifat read-only), lalu unggah kembali.
                     </p>
                   </div>
                   <a
@@ -3743,7 +3752,7 @@ export function BudgetingConsole() {
                           <th className="px-3 py-2">Tipe Anggaran</th>
                           <th className="px-3 py-2">Nama Anggaran</th>
                           <th className="px-3 py-2">Kuartal</th>
-                          <th className="px-3 py-2 text-right">Mata Anggaran</th>
+                          <th className="px-3 py-2 text-right">Nilai Mata Anggaran</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border bg-panel">
@@ -4799,6 +4808,7 @@ export function BudgetingConsole() {
               <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
                 <div>
                   <p className="font-mono text-xs font-semibold text-brand">
+                    {budgetDetailTarget.uid ? `UID ${budgetDetailTarget.uid} · ` : ""}
                     {cc?.code ?? "-"} · {budgetDetailTarget.budgetType} · Tahun {budgetDetailTarget.fiscalYear}
                   </p>
                   <h2 className="mt-0.5 text-base font-semibold text-ink">
@@ -4827,8 +4837,16 @@ export function BudgetingConsole() {
                 />
 
                 <dl className="divide-y divide-border rounded-[6px] border border-border bg-subtle/40 px-4 text-xs">
+                  {budgetDetailTarget.uid && (
+                    <div className="flex items-center justify-between py-2.5">
+                      <dt className="text-ink-secondary">UID Mata Anggaran</dt>
+                      <dd className="font-mono font-semibold text-brand">
+                        {budgetDetailTarget.uid}
+                      </dd>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between py-2.5">
-                    <dt className="text-ink-secondary">Alokasi Anggaran Aktif</dt>
+                    <dt className="text-ink-secondary">Nilai Mata Anggaran Aktif</dt>
                     <dd className="font-mono font-semibold text-ink tabular-nums-strict">
                       {formatIDR(budgetDetailTarget.allocatedAmount)}
                     </dd>
@@ -5079,6 +5097,7 @@ export function BudgetingConsole() {
               <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
                 <div>
                   <p className="font-mono text-xs font-semibold text-brand">
+                    {editAllocTarget.uid ? `UID ${editAllocTarget.uid} · ` : ""}
                     {cc?.code ?? "-"} · Tahun {editAllocTarget.fiscalYear}
                   </p>
                   <h2 className="mt-0.5 text-base font-semibold text-ink">
@@ -5163,7 +5182,7 @@ export function BudgetingConsole() {
 
                 <div>
                   <label htmlFor="edit-alloc-amount" className="field-label">
-                    Mata Anggaran (Rp) <span className="font-normal text-ink-muted">(Terkunci)</span>
+                    Nilai Mata Anggaran (Rp) <span className="font-normal text-ink-muted">(Terkunci)</span>
                   </label>
                   <input
                     id="edit-alloc-amount"
@@ -5174,7 +5193,7 @@ export function BudgetingConsole() {
                     className="field-control-sm cursor-not-allowed bg-subtle/70 font-mono font-semibold text-ink-secondary"
                   />
                   <p className="mt-1 text-[11px] text-ink-muted">
-                    Nominal Mata Anggaran tidak dapat diedit langsung. Gunakan fitur Realokasi Anggaran atau Update Data Anggaran untuk mengubah nominal.
+                    Nilai Mata Anggaran tidak dapat diedit langsung. Gunakan fitur Realokasi Anggaran atau Update Data Anggaran untuk mengubah nominal.
                   </p>
                 </div>
 
@@ -5258,6 +5277,12 @@ export function BudgetingConsole() {
                 )}
 
                 <dl className="divide-y divide-border rounded-[6px] border border-border bg-subtle/40 px-3.5">
+                  {deleteAllocTarget.uid && (
+                    <div className="flex items-center justify-between py-2">
+                      <dt className="text-ink-secondary">UID Mata Anggaran</dt>
+                      <dd className="font-mono font-semibold text-brand">{deleteAllocTarget.uid}</dd>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between py-2">
                     <dt className="text-ink-secondary">Cost Center</dt>
                     <dd className="font-mono font-semibold text-ink">{cc?.code ?? "-"}</dd>
@@ -5285,7 +5310,7 @@ export function BudgetingConsole() {
                     </>
                   )}
                   <div className="flex items-center justify-between py-2">
-                    <dt className="text-ink-secondary">Mata Anggaran</dt>
+                    <dt className="text-ink-secondary">Nilai Mata Anggaran</dt>
                     <dd className="font-mono font-semibold text-brand tabular-nums-strict">
                       {formatIDR(deleteAllocTarget.allocatedAmount)}
                     </dd>

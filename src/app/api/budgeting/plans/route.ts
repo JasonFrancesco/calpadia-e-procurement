@@ -11,7 +11,12 @@ import {
 } from "@/lib/domain/budgeting-rules";
 import { formatIDR } from "@/lib/format";
 import { getCurrentSession, hasAnyRole } from "@/lib/session";
-import { appendAuditLog, mutateStore, queueEmailOutbox } from "@/lib/store";
+import {
+  appendAuditLog,
+  getBudgetUid,
+  mutateStore,
+  queueEmailOutbox,
+} from "@/lib/store";
 
 export { computeRemainingBudget };
 
@@ -288,6 +293,15 @@ export async function POST(request: Request) {
       meta: { planCode },
     });
 
+    const primaryUid = getBudgetUid(isAdhocOnly ? adhocAlloc : selectedRegularAlloc);
+    const adhocUidsUsed = adhocHoldBreakdown
+      .map((b) => {
+        const a = data.budgetAllocations.find((x) => x.id === b.allocationId);
+        return `UID ${getBudgetUid(a)} (${formatIDR(b.amount)})`;
+      })
+      .join(", ");
+    const actorLabel = `${session.fullName} (@${session.username})`;
+
     appendAuditLog(data, {
       actorUserId: session.id,
       actorUsername: session.username,
@@ -299,6 +313,7 @@ export async function POST(request: Request) {
       entityId: plan.id,
       newValues: {
         planCode,
+        primaryUid,
         budgetName: chosenBudgetName,
         estimatedAmount: input.estimatedAmount,
         regularHoldAmount: evaluation.regularHoldAmount,
@@ -306,7 +321,7 @@ export async function POST(request: Request) {
         usesAdhoc: evaluation.usesAdhoc,
         balanceAfter: primaryBalanceAfter,
       },
-      notes: `Mengajukan Budget Hold ${planCode} pada pos "${chosenBudgetName}" sebesar ${formatIDR(input.estimatedAmount)}${adhocSummaryText}.`,
+      notes: `${actorLabel} mengajukan Budget Hold ${planCode} sebesar ${formatIDR(input.estimatedAmount)} dari UID ${primaryUid} (${cc.code} · "${chosenBudgetName}")${adhocUidsUsed ? ` + Ad-hoc ${adhocUidsUsed}` : ""}; sisa saldo saat ini ${formatIDR(primaryBalanceAfter)}.`,
     });
 
     return {

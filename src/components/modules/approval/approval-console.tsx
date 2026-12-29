@@ -1010,7 +1010,7 @@ export function ApprovalConsole() {
                             <th className="px-3 py-2">Tipe Anggaran</th>
                             <th className="px-3 py-2">Nama Anggaran</th>
                             <th className="px-3 py-2">Kuartal</th>
-                            <th className="px-3 py-2 text-right">Mata Anggaran</th>
+                            <th className="px-3 py-2 text-right">Nilai Mata Anggaran</th>
                             {activeSelected.detail.items.some((r) => (r.adhocAmount ?? 0) > 0) && (
                               <th className="px-3 py-2 text-right">Ad-hoc</th>
                             )}

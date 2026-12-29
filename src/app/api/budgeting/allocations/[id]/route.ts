@@ -8,7 +8,12 @@ import {
 } from "@/lib/domain/budgeting-rules";
 import { formatIDR } from "@/lib/format";
 import { getCurrentSession, hasAnyRole } from "@/lib/session";
-import { appendAuditLog, mutateStore } from "@/lib/store";
+import {
+  appendAuditLog,
+  generateNextBudgetUid,
+  getBudgetUid,
+  mutateStore,
+} from "@/lib/store";
 
 const updateAllocationSchema = z.object({
   budgetType: z.enum(["CAPEX", "OPEX"]),
@@ -187,6 +192,22 @@ export async function PATCH(
 
     const cc = data.costCenters.find((c) => c.id === alloc.costCenterId);
     const ccCode = cc?.code ?? "-";
+    const allocUid = getBudgetUid(alloc);
+    const actorLabel = `${session.fullName} (@${session.username})`;
+    const diffs: string[] = [];
+    if (oldValues.budgetType !== alloc.budgetType) {
+      diffs.push(`Tipe ${oldValues.budgetType} → ${alloc.budgetType}`);
+    }
+    if (oldValues.budgetName !== alloc.budgetName) {
+      diffs.push(`Nama "${oldValues.budgetName}" → "${alloc.budgetName}"`);
+    }
+    if (oldValues.implementationQuarter !== alloc.implementationQuarter) {
+      diffs.push(
+        `Kuartal ${oldValues.implementationQuarter ?? "-"} → ${alloc.implementationQuarter ?? "-"}`,
+      );
+    }
+    const diffSummary =
+      diffs.length > 0 ? diffs.join(", ") : "tidak ada perubahan atribut";
 
     appendAuditLog(data, {
       actorUserId: session.id,
@@ -196,14 +217,16 @@ export async function PATCH(
       module: "BUDGETING",
       action: "UPDATE_BUDGET_ALLOCATION",
       entityType: "BUDGET_ALLOCATION",
-      entityId: alloc.id,
-      oldValues,
+      entityId: allocUid,
+      oldValues: { uid: allocUid, ...oldValues, allocatedAmount: alloc.allocatedAmount },
       newValues: {
+        uid: allocUid,
         budgetType: alloc.budgetType,
         budgetName: alloc.budgetName,
         implementationQuarter: alloc.implementationQuarter,
+        allocatedAmount: alloc.allocatedAmount,
       },
-      notes: `Memperbarui rincian mata anggaran ${ccCode} · ${alloc.budgetType} "${alloc.budgetName}" (${alloc.implementationQuarter} ${alloc.fiscalYear}); nominal tetap ${formatIDR(alloc.allocatedAmount)}.`,
+      notes: `${actorLabel} mengubah UID ${allocUid} (${ccCode}): ${diffSummary}; Nilai Mata Anggaran tetap ${formatIDR(alloc.allocatedAmount)}.`,
     });
 
     return {
@@ -308,9 +331,14 @@ export async function DELETE(
     }
 
     const [removed] = data.budgetAllocations.splice(idx, 1);
+    const removedUid = getBudgetUid(removed);
     const cc = data.costCenters.find((c) => c.id === removed.costCenterId);
     const ccCode = cc?.code ?? "-";
     const now = new Date().toISOString();
+    const actorLabel = `${session.fullName} (@${session.username})`;
+    let adhocUidUsed: string | null = null;
+    let adhocBefore = 0;
+    let adhocAfter = 0;
 
     if (removed.allocatedAmount > 0) {
       // Pindahkan dana mata anggaran yang dihapus ke kantong Ad-hoc Cost Center yang sama (Total Pagu tetap)
@@ -323,6 +351,7 @@ export async function DELETE(
       if (!adhocAlloc) {
         adhocAlloc = {
           id: crypto.randomUUID(),
+          uid: generateNextBudgetUid(data.budgetAllocations, removed.fiscalYear),
           costCenterId: removed.costCenterId,
           fiscalYear: removed.fiscalYear,
           budgetName: "Ad-hoc",
@@ -337,12 +366,15 @@ export async function DELETE(
         data.budgetAllocations.push(adhocAlloc);
       }
 
+      adhocBefore = adhocAlloc.allocatedAmount;
       adhocAlloc.budgetName = "Ad-hoc";
       adhocAlloc.budgetType = "ADHOC";
       adhocAlloc.implementationQuarter = null;
       adhocAlloc.annualAmount += removed.allocatedAmount;
       adhocAlloc.allocatedAmount += removed.allocatedAmount;
       adhocAlloc.updatedAt = now;
+      adhocAfter = adhocAlloc.allocatedAmount;
+      adhocUidUsed = getBudgetUid(adhocAlloc);
 
       data.budgetLedgerHistories.unshift({
         id: crypto.randomUUID(),
@@ -353,7 +385,7 @@ export async function DELETE(
         movementType: "REALLOCATE_OUT",
         amountDelta: -removed.allocatedAmount,
         balanceAfter: 0,
-        notes: `Hapus Mata Anggaran [${removed.budgetName} · ${removed.implementationQuarter ?? "Q1"} ${removed.fiscalYear}] — dana dipindahkan ke Ad-hoc ${ccCode}`,
+        notes: `Hapus UID ${removedUid} [${removed.budgetName} · ${removed.implementationQuarter ?? "Q1"} ${removed.fiscalYear}] — Nilai Mata Anggaran dipindahkan ke Ad-hoc UID ${adhocUidUsed} (${ccCode})`,
         actorUsername: session.username,
         createdAt: now,
       });
@@ -367,7 +399,7 @@ export async function DELETE(
         movementType: "REALLOCATE_IN",
         amountDelta: removed.allocatedAmount,
         balanceAfter: computeRemainingBudget(adhocAlloc),
-        notes: `Dana masuk ke Ad-hoc ${ccCode} dari penghapusan Mata Anggaran [${removed.budgetName} · ${removed.implementationQuarter ?? "Q1"} ${removed.fiscalYear}] (${formatIDR(removed.allocatedAmount)})`,
+        notes: `Dana masuk ke Ad-hoc UID ${adhocUidUsed} (${ccCode}) dari penghapusan UID ${removedUid} [${removed.budgetName}]: ${formatIDR(adhocBefore)} → ${formatIDR(adhocAfter)} (+${formatIDR(removed.allocatedAmount)})`,
         actorUsername: session.username,
         createdAt: now,
       });
@@ -381,7 +413,7 @@ export async function DELETE(
         movementType: "RELEASE_CANCEL",
         amountDelta: 0,
         balanceAfter: 0,
-        notes: `Hapus Mata Anggaran [${removed.budgetName} · ${removed.implementationQuarter ?? "Q1"} ${removed.fiscalYear}] (Rp 0)`,
+        notes: `Hapus UID ${removedUid} [${removed.budgetName} · ${removed.implementationQuarter ?? "Q1"} ${removed.fiscalYear}] (Rp 0)`,
         actorUsername: session.username,
         createdAt: now,
       });
@@ -395,8 +427,9 @@ export async function DELETE(
       module: "BUDGETING",
       action: "DELETE_BUDGET_ALLOCATION",
       entityType: "BUDGET_ALLOCATION",
-      entityId: removed.id,
+      entityId: removedUid,
       oldValues: {
+        uid: removedUid,
         costCenterCode: ccCode,
         fiscalYear: removed.fiscalYear,
         budgetType: removed.budgetType,
@@ -405,12 +438,15 @@ export async function DELETE(
         allocatedAmount: removed.allocatedAmount,
       },
       newValues: {
+        transferredToAdhocUid: adhocUidUsed,
         transferredToAdhocAmount: removed.allocatedAmount,
+        adhocBefore,
+        adhocAfter,
       },
       notes:
-        removed.allocatedAmount > 0
-          ? `Menghapus mata anggaran ${ccCode} · ${removed.budgetType} "${removed.budgetName}" (${removed.implementationQuarter ?? "Q1"} ${removed.fiscalYear}); dana ${formatIDR(removed.allocatedAmount)} dipindahkan ke Ad-hoc ${ccCode} (Total Pagu tetap).`
-          : `Menghapus mata anggaran ${ccCode} · ${removed.budgetType} "${removed.budgetName}" (${removed.implementationQuarter ?? "Q1"} ${removed.fiscalYear}).`,
+        removed.allocatedAmount > 0 && adhocUidUsed
+          ? `${actorLabel} menghapus UID ${removedUid} (${ccCode} · ${removed.budgetType} "${removed.budgetName}", ${removed.implementationQuarter ?? "Q1"} ${removed.fiscalYear}); Nilai Mata Anggaran ${formatIDR(removed.allocatedAmount)} ditransfer ke Ad-hoc UID ${adhocUidUsed} (${formatIDR(adhocBefore)} → ${formatIDR(adhocAfter)}). Total Pagu Perusahaan tetap.`
+          : `${actorLabel} menghapus UID ${removedUid} (${ccCode} · ${removed.budgetType} "${removed.budgetName}", ${removed.implementationQuarter ?? "Q1"} ${removed.fiscalYear}).`,
     });
 
     return {

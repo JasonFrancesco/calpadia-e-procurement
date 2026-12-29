@@ -47,6 +47,7 @@ function formatActionLabel(action: string): string {
     CREATE_BUDGET_HOLD: "Budget Hold Diajukan",
     CANCEL_BUDGET_PLAN: "Budget Hold Dibatalkan",
     CANCEL_BUDGET_HOLD: "Budget Hold Dibatalkan",
+    CREATE_BUDGET_ALLOCATION: "Mata Anggaran Baru",
     UPDATE_BUDGET_ALLOCATION: "Edit Mata Anggaran",
     DELETE_BUDGET_ALLOCATION: "Hapus Mata Anggaran",
     APPROVE_COST_CENTER_BATCH: "Cost Center Disetujui",

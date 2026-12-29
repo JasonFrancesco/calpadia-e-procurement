@@ -56,7 +56,7 @@ describe("Milestone 2 Business Rules (FR-04 Budgeting & FR-05 Katalog)", () => {
     ]).toEqual([
       "Kode Unit",
       "Nama Unit",
-      "Mata Anggaran",
+      "Nilai Mata Anggaran",
       "Nama Anggaran",
       "Tipe Anggaran",
       "Kuartal",
