@@ -40,11 +40,9 @@ export async function GET(request: Request) {
     const ws = wb.addWorksheet("Struktur_Cost_Center");
     ws.columns = [
       { header: "Kode CC", key: "code", width: 20 },
-      { header: "Level", key: "level", width: 15 },
-      { header: "Unit", key: "unit", width: 30 },
-      { header: "Sub Unit", key: "subUnit", width: 28 },
-      { header: "Sub Sub Unit", key: "subSubUnit", width: 28 },
-      { header: "Status", key: "status", width: 18 },
+      { header: "Unit", key: "unit", width: 32 },
+      { header: "Sub Unit", key: "subUnit", width: 38 },
+      { header: "Sub Sub Unit", key: "subSubUnit", width: 32 },
     ];
 
     const headerRow = ws.getRow(1);
@@ -56,21 +54,9 @@ export async function GET(request: Request) {
     for (const cc of sortedCcs) {
       ws.addRow({
         code: cc.code,
-        level:
-          cc.levelType === "UNIT"
-            ? "Unit"
-            : cc.levelType === "SUB_UNIT"
-              ? "Sub-unit"
-              : "Sub sub-unit",
         unit: cc.unitName,
         subUnit: cc.subUnitName ?? "",
         subSubUnit: cc.subSubUnitName ?? "",
-        status:
-          cc.approvalStatus === "PENDING_APPROVAL"
-            ? "Menunggu Approval"
-            : cc.isActive
-              ? "Aktif"
-              : "Nonaktif",
       });
     }
 
