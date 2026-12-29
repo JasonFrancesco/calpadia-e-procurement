@@ -167,10 +167,10 @@ export async function POST(request: Request) {
 
     if (!evaluation.allowed) {
       const detailMsg = isAdhocOnly
-        ? `Estimasi nominal (${formatIDR(input.estimatedAmount)}) melebihi Sisa Ad-hoc ${input.budgetType} (${formatIDR(adhocRemaining)}).`
+        ? `Estimasi nominal (${formatIDR(input.estimatedAmount)}) melebihi Sisa Ad-hoc (${formatIDR(adhocRemaining)}).`
         : adhocRemaining > 0
-          ? `Estimasi nominal (${formatIDR(input.estimatedAmount)}) melebihi gabungan Sisa Pos "${selectedRegularAlloc?.budgetName}" (${formatIDR(regularRemaining)}) + Sisa Ad-hoc (${formatIDR(adhocRemaining)}). Kekurangan: ${formatIDR(evaluation.shortfall)}.`
-          : `Estimasi nominal (${formatIDR(input.estimatedAmount)}) melebihi Sisa Pos "${selectedRegularAlloc?.budgetName}" (${formatIDR(regularRemaining)}) dan belum ada Sisa Ad-hoc ${input.budgetType}.`;
+          ? `Estimasi nominal (${formatIDR(input.estimatedAmount)}) melebihi gabungan Sisa Mata Anggaran "${selectedRegularAlloc?.budgetName}" (${formatIDR(regularRemaining)}) + Sisa Ad-hoc (${formatIDR(adhocRemaining)}). Kekurangan: ${formatIDR(evaluation.shortfall)}.`
+          : `Estimasi nominal (${formatIDR(input.estimatedAmount)}) melebihi Sisa Mata Anggaran "${selectedRegularAlloc?.budgetName}" (${formatIDR(regularRemaining)}) dan belum ada Sisa Ad-hoc.`;
       return {
         status: 400 as const,
         body: {

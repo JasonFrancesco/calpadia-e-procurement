@@ -2231,7 +2231,7 @@ export function BudgetingConsole() {
                   <div>
                     <h2 className="text-base font-semibold text-ink">Ajukan Penggunaan Budget</h2>
                     <p className="mt-0.5 text-xs text-ink-secondary">
-                      Pilih Nama Anggaran dari tabel Excel. Nominal melebihi pos Excel dapat mengambil Sisa Ad-hoc (approval di tahap PR).
+                      Pilih Nama Anggaran yang tersedia. Nominal melebihi mata anggaran dapat mengambil Sisa Ad-hoc (approval di tahap PR).
                     </p>
                   </div>
                   <span className="page-eyebrow shrink-0">{selectedType} {selectedYear}</span>
@@ -2336,15 +2336,13 @@ export function BudgetingConsole() {
                   >
                     <div className="flex justify-between font-semibold">
                       <span>
-                        {isAdhocOnlySelection
-                          ? `Sisa Ad-hoc (${selectedType}):`
-                          : `Sisa Pos Excel (${selectedType}):`}
+                        {isAdhocOnlySelection ? "Sisa Ad-hoc:" : "Sisa Mata Anggaran:"}
                       </span>
                       <span className="font-mono">{formatIDR(remainingAmt)}</span>
                     </div>
                     {!isAdhocOnlySelection && activeAdhocAllocs.length > 0 && (
                       <div className="mt-1 flex justify-between text-[11px] opacity-90">
-                        <span>Sisa Cadangan Ad-hoc ({selectedType}):</span>
+                        <span>Sisa Ad-hoc:</span>
                         <span className="font-mono font-semibold">{formatIDR(activeAdhocRemaining)}</span>
                       </div>
                     )}
@@ -2358,7 +2356,7 @@ export function BudgetingConsole() {
                       <p className="mt-1.5 font-semibold">
                         {isAdhocOnlySelection
                           ? `Menggunakan Anggaran Ad-hoc sebesar ${formatIDR(planEval.adhocHoldAmount)}. Approval penggunaan Ad-hoc akan diproses di tahap PR.`
-                          : `Melebihi pos Excel: mengambil ${formatIDR(planEval.regularHoldAmount)} dari pos Excel + ${formatIDR(planEval.adhocHoldAmount)} dari Sisa Ad-hoc. Approval Ad-hoc diproses di tahap PR.`}
+                          : `Melebihi mata anggaran: mengambil ${formatIDR(planEval.regularHoldAmount)} dari mata anggaran + ${formatIDR(planEval.adhocHoldAmount)} dari Sisa Ad-hoc. Approval Ad-hoc diproses di tahap PR.`}
                       </p>
                     )}
                     {!effectiveAllocId && (
