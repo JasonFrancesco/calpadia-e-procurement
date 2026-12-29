@@ -11,7 +11,7 @@ const reviewSchema = z.object({
   procurementMethod: z.enum(["OPEN", "CLOSED"]).optional(),
   checklist: z.object({
     urComplete: z.boolean(),
-    kakAttached: z.boolean(),
+    kakAttached: z.boolean().optional().default(true),
     budgetMatched: z.boolean(),
   }),
   notes: z.string().trim().max(1500).optional().default(""),

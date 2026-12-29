@@ -279,7 +279,6 @@ export function PrConsole() {
 
   // Review Tim E-Proc (SCR-22)
   const [eprocUrOk, setEprocUrOk] = useState(true);
-  const [eprocKakOk, setEprocKakOk] = useState(true);
   const [eprocBudgetOk, setEprocBudgetOk] = useState(true);
   const [eprocMethod, setEprocMethod] = useState<"OPEN" | "CLOSED">("OPEN");
   const [eprocNotes, setEprocNotes] = useState("");
@@ -685,7 +684,6 @@ export function PrConsole() {
           procurementMethod: decision === "APPROVE_EPROC" ? eprocMethod : undefined,
           checklist: {
             urComplete: eprocUrOk,
-            kakAttached: eprocKakOk,
             budgetMatched: eprocBudgetOk,
           },
           notes: eprocNotes,
@@ -1133,14 +1131,6 @@ export function PrConsole() {
                       onChange={(e) => setEprocUrOk(e.target.checked)}
                     />
                     Spesifikasi &amp; Justifikasi UR lengkap
-                  </label>
-                  <label className="flex items-center gap-2 text-ink">
-                    <input
-                      type="checkbox"
-                      checked={eprocKakOk}
-                      onChange={(e) => setEprocKakOk(e.target.checked)}
-                    />
-                    Draft KAK terlampir dan terbaca (jika ada)
                   </label>
                   <label className="flex items-center gap-2 text-ink">
                     <input
