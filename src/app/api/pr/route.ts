@@ -82,6 +82,7 @@ export async function GET() {
         : 0;
       return {
         ...p,
+        budgetName: p.budgetName || alloc?.budgetName || p.title,
         costCenterCode: cc?.code ?? "-",
         costCenterName: cc?.name ?? "-",
         remainingBudget,
@@ -116,6 +117,7 @@ export async function GET() {
         (divCc ? `${divCc.code} — ${divCc.ownName}` : (cc?.unitName ?? null)),
       budgetPlanCode: plan?.planCode ?? "-",
       budgetPlanTitle: plan?.title ?? "-",
+      budgetName: plan?.budgetName || alloc?.budgetName || plan?.title || "-",
       budgetHoldAmount: plan?.estimatedAmount ?? 0,
       remainingBudget,
       budgetPlanStatus: plan?.status ?? "-",
@@ -480,16 +482,27 @@ export async function POST(request: Request) {
           body: { ok: false, error: "Latar Belakang / Justifikasi Bisnis wajib diisi minimal 10 karakter." },
         };
       }
-      if (!neededDate && !needStartDate) {
+      const effectiveStart = needStartDate || neededDate;
+      if (!effectiveStart) {
         return {
           status: 400 as const,
-          body: { ok: false, error: "Tanggal Dibutuhkan wajib diisi." },
+          body: { ok: false, error: "Tanggal Ekspektasi Pengadaan Dimulai wajib diisi." },
         };
       }
-      if (needStartDate && needEndDate && needEndDate < needStartDate) {
+      if (!needEndDate) {
         return {
           status: 400 as const,
-          body: { ok: false, error: "Periode Pelaksanaan Selesai tidak boleh sebelum Periode Mulai." },
+          body: { ok: false, error: "Tanggal Ekspektasi Penunjukan Pemenang Selesai wajib diisi." },
+        };
+      }
+      if (needEndDate < effectiveStart) {
+        return {
+          status: 400 as const,
+          body: {
+            ok: false,
+            error:
+              "Tanggal Ekspektasi Penunjukan Pemenang Selesai tidak boleh sebelum Tanggal Ekspektasi Pengadaan Dimulai.",
+          },
         };
       }
       if (rawItemCount === 0 && itemsToValidate.length === 0) {

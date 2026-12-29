@@ -1103,7 +1103,14 @@ export function ApprovalConsole() {
                           Quantity: {activeSelected.detail.userRequirement?.volumeDescription || "-"}
                         </p>
                         <p className="font-mono text-[11px] text-ink-muted">
-                          Dibutuhkan: {activeSelected.detail.userRequirement?.neededDate || activeSelected.detail.userRequirement?.needStartDate || "-"}
+                          Ekspektasi Pengadaan Dimulai:{" "}
+                          {activeSelected.detail.userRequirement?.needStartDate ||
+                            activeSelected.detail.userRequirement?.neededDate ||
+                            "-"}
+                        </p>
+                        <p className="font-mono text-[11px] text-ink-muted">
+                          Ekspektasi Penunjukan Pemenang Selesai:{" "}
+                          {activeSelected.detail.userRequirement?.needEndDate || "-"}
                         </p>
                         <p className="mt-1 whitespace-pre-wrap text-ink-secondary">
                           {activeSelected.detail.userRequirement?.specification}

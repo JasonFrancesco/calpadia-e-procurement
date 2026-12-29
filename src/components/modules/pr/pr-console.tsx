@@ -23,6 +23,7 @@ interface EligiblePlan {
   id: string;
   planCode: string;
   title: string;
+  budgetName?: string;
   budgetType: "CAPEX" | "OPEX";
   estimatedAmount: number;
   remainingBudget: number;
@@ -134,6 +135,7 @@ interface PrRow {
   budgetPlanId: string;
   budgetPlanCode: string;
   budgetPlanTitle: string;
+  budgetName?: string;
   budgetHoldAmount: number;
   remainingBudget: number;
   budgetType: "CAPEX" | "OPEX";
@@ -230,12 +232,14 @@ export function PrConsole() {
     id: string;
     code: string;
     title: string;
+    budgetName: string;
     holdAmount: number;
     remainingBudget: number;
     budgetType: string;
     costCenterLabel: string;
     divisionLabel: string;
   } | null>(null);
+  const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
   const [existingAttachments, setExistingAttachments] = useState<PrAttachmentRow[]>([]);
   const [revisionBanner, setRevisionBanner] = useState<string | null>(null);
   const [wizardError, setWizardError] = useState<string | null>(null);
@@ -267,6 +271,7 @@ export function PrConsole() {
     return { amount: trimmed, unit: "Unit" };
   };
   const [neededDate, setNeededDate] = useState("");
+  const [expectedEndDate, setExpectedEndDate] = useState("");
   const [businessJustification, setBusinessJustification] = useState("");
   const [urItems, setUrItems] = useState<UrItemDraft[]>(() => [makeUrDraftItem("NON_CATALOG")]);
   const [catalogPickerTargetIdx, setCatalogPickerTargetIdx] = useState<number | null>(null);
@@ -354,6 +359,10 @@ export function PrConsole() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (showSubmitConfirm) {
+          setShowSubmitConfirm(false);
+          return;
+        }
         if (catalogPickerTargetIdx !== null) {
           setCatalogPickerTargetIdx(null);
           return;
@@ -364,10 +373,11 @@ export function PrConsole() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [catalogPickerTargetIdx]);
+  }, [catalogPickerTargetIdx, showSubmitConfirm]);
 
   const startNewPrFromPlan = (plan: EligiblePlan) => {
     setShowPlanPicker(false);
+    setShowSubmitConfirm(false);
     setEditingPrId(null);
     const resolvedDiv =
       plan.defaultDivisionLabel ||
@@ -381,6 +391,7 @@ export function PrConsole() {
       id: plan.id,
       code: plan.planCode,
       title: plan.title,
+      budgetName: plan.budgetName || plan.title,
       holdAmount: plan.estimatedAmount,
       remainingBudget: plan.remainingBudget ?? 0,
       budgetType: plan.budgetType,
@@ -392,6 +403,7 @@ export function PrConsole() {
     setDeliveryLocation("");
     const today = new Date().toISOString().slice(0, 10);
     setNeededDate(today);
+    setExpectedEndDate("");
     setBusinessJustification("");
     setUrItems([makeUrDraftItem("NON_CATALOG")]);
     setCatalogPickerTargetIdx(null);
@@ -405,6 +417,7 @@ export function PrConsole() {
   };
 
   const openEditPr = (pr: PrRow) => {
+    setShowSubmitConfirm(false);
     setEditingPrId(pr.id);
     const resolvedDiv =
       pr.divisionName ||
@@ -418,6 +431,7 @@ export function PrConsole() {
       id: pr.budgetPlanId,
       code: pr.budgetPlanCode,
       title: pr.budgetPlanTitle,
+      budgetName: pr.budgetName || pr.budgetPlanTitle,
       holdAmount: pr.budgetHoldAmount,
       remainingBudget: pr.remainingBudget ?? 0,
       budgetType: pr.budgetType,
@@ -428,8 +442,9 @@ export function PrConsole() {
     setTitle(pr.title);
     setDeliveryLocation(pr.deliveryLocation ?? "");
     setNeededDate(
-      pr.userRequirement.neededDate ?? pr.userRequirement.needStartDate ?? "",
+      pr.userRequirement.needStartDate || pr.userRequirement.neededDate || "",
     );
+    setExpectedEndDate(pr.userRequirement.needEndDate || "");
     setBusinessJustification(pr.userRequirement.businessJustification);
     if (pr.items.length > 0) {
       setUrItems(
@@ -561,7 +576,13 @@ export function PrConsole() {
       return "Latar Belakang / Justifikasi Bisnis wajib diisi minimal 10 karakter.";
     }
     if (!neededDate.trim()) {
-      return "Tanggal Dibutuhkan wajib diisi.";
+      return "Tanggal Ekspektasi Pengadaan Dimulai wajib diisi.";
+    }
+    if (!expectedEndDate.trim()) {
+      return "Tanggal Ekspektasi Penunjukan Pemenang Selesai wajib diisi.";
+    }
+    if (expectedEndDate.trim() < neededDate.trim()) {
+      return "Tanggal Ekspektasi Penunjukan Pemenang Selesai tidak boleh sebelum Tanggal Ekspektasi Pengadaan Dimulai.";
     }
     if (urItems.length === 0) {
       return "Minimal 1 item kebutuhan wajib diisi.";
@@ -599,6 +620,43 @@ export function PrConsole() {
     setWizardStep(2);
   };
 
+  const handleRequestSubmitConfirm = () => {
+    if (!activePlan) return;
+    if (!isUrComplete) {
+      setWizardError(urValidationError);
+      return;
+    }
+    if (title.trim().length < 3) {
+      setWizardError("Judul PR wajib diisi minimal 3 karakter.");
+      return;
+    }
+    if (deliveryLocation.trim().length < 3) {
+      setWizardError("Lokasi Pengiriman / Pelaksanaan wajib diisi minimal 3 karakter.");
+      return;
+    }
+    for (let i = 0; i < urItems.length; i++) {
+      const price = Number(urItems[i].unitPriceText);
+      if (!Number.isFinite(price) || price <= 0) {
+        setWizardError(
+          `${urItems.length > 1 ? `Item #${i + 1}: ` : ""}Estimasi Harga Satuan wajib diisi dan lebih dari Rp 0.`,
+        );
+        return;
+      }
+    }
+    if (effectiveEstimate <= 0) {
+      setWizardError("Total Estimasi Nilai PR harus lebih besar dari Rp 0.");
+      return;
+    }
+    if (exceedsHold) {
+      setWizardError(
+        `HARD BLOCK ANGGARAN: Estimasi PR (${formatIDR(effectiveEstimate)}) melebihi Budget Hold (${formatIDR(activePlan.holdAmount)}).`,
+      );
+      return;
+    }
+    setWizardError(null);
+    setShowSubmitConfirm(true);
+  };
+
   const handleSavePr = async (action: "draft" | "submit") => {
     if (!activePlan) return;
     setNotice(null);
@@ -615,7 +673,7 @@ export function PrConsole() {
       fd.set("deliveryLocation", deliveryLocation);
       fd.set("neededDate", neededDate);
       fd.set("needStartDate", neededDate);
-      fd.set("needEndDate", neededDate);
+      fd.set("needEndDate", expectedEndDate);
       fd.set("businessJustification", businessJustification);
 
       const itemsPayload: PrItemRow[] = urItems.map((it) => {
@@ -658,6 +716,7 @@ export function PrConsole() {
         budgetWarning?: string | null;
       };
       if (!res.ok || !json.ok) {
+        setShowSubmitConfirm(false);
         setWizardError(json.error ?? "Gagal memproses PR.");
         return;
       }
@@ -665,6 +724,7 @@ export function PrConsole() {
         type: json.budgetWarning ? "warn" : "ok",
         text: json.budgetWarning ?? json.message ?? "PR berhasil diproses.",
       });
+      setShowSubmitConfirm(false);
       setWizardOpen(false);
       await loadData();
     } finally {
@@ -988,11 +1048,21 @@ export function PrConsole() {
               </div>
               <div className="rounded-[4px] border border-border bg-subtle p-3">
                 <p className="font-semibold text-ink">Latar Belakang &amp; Jadwal</p>
-                <p className="mt-1 text-ink-secondary">
+                {selectedPr.budgetName && (
+                  <p className="mt-1 text-ink-secondary">
+                    Nama Anggaran: <strong className="text-ink">{selectedPr.budgetName}</strong>
+                  </p>
+                )}
+                <p className="mt-0.5 text-ink-secondary">
                   Quantity: {selectedPr.userRequirement.volumeDescription || "-"}
                 </p>
                 <p className="font-mono text-[11px] text-ink-muted">
-                  Tanggal Dibutuhkan: {selectedPr.userRequirement.neededDate || selectedPr.userRequirement.needStartDate || "-"}
+                  Ekspektasi Pengadaan Dimulai:{" "}
+                  {selectedPr.userRequirement.needStartDate || selectedPr.userRequirement.neededDate || "-"}
+                </p>
+                <p className="font-mono text-[11px] text-ink-muted">
+                  Ekspektasi Penunjukan Pemenang Selesai:{" "}
+                  {selectedPr.userRequirement.needEndDate || "-"}
                 </p>
                 <p className="mt-1 whitespace-pre-wrap text-ink-secondary">
                   {selectedPr.userRequirement.businessJustification || "-"}
@@ -1499,18 +1569,36 @@ export function PrConsole() {
                   />
                 </div>
 
-                {/* 2. Tanggal Dibutuhkan (Mandatory) */}
-                <div className="max-w-xs">
-                  <label htmlFor="ur-needed" className="field-label">
-                    Tanggal Dibutuhkan <span className="text-danger">*</span>
-                  </label>
-                  <input
-                    id="ur-needed"
-                    type="date"
-                    value={neededDate}
-                    onChange={(e) => setNeededDate(e.target.value)}
-                    className="field-control-sm"
-                  />
+                {/* 2. Jadwal Ekspektasi Pengadaan (Mandatory) */}
+                <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="ur-start-date" className="field-label">
+                      Tanggal Ekspektasi Pengadaan Dimulai <span className="text-danger">*</span>
+                    </label>
+                    <input
+                      id="ur-start-date"
+                      type="date"
+                      required
+                      value={neededDate}
+                      onChange={(e) => setNeededDate(e.target.value)}
+                      className="field-control-sm"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="ur-end-date" className="field-label">
+                      Tanggal Ekspektasi Penunjukan Pemenang Selesai{" "}
+                      <span className="text-danger">*</span>
+                    </label>
+                    <input
+                      id="ur-end-date"
+                      type="date"
+                      required
+                      min={neededDate || undefined}
+                      value={expectedEndDate}
+                      onChange={(e) => setExpectedEndDate(e.target.value)}
+                      className="field-control-sm"
+                    />
+                  </div>
                 </div>
 
                 {/* 3-8. Daftar Item Kebutuhan (Mendukung Multiple Item: Katalog / Non-Katalog) */}
@@ -1906,6 +1994,20 @@ export function PrConsole() {
                       />
                     </div>
 
+                    {/* Nama Anggaran (Otomatis dari mata anggaran yang dicomot, Read-Only) */}
+                    <div className="sm:col-span-12">
+                      <label htmlFor="pr-budget-name" className="field-label">
+                        Nama Anggaran <span className="font-normal text-ink-muted">(Otomatis · Read-Only)</span>
+                      </label>
+                      <input
+                        id="pr-budget-name"
+                        type="text"
+                        readOnly
+                        value={activePlan.budgetName}
+                        className="field-control-sm cursor-not-allowed border-border bg-subtle font-medium text-ink"
+                      />
+                    </div>
+
                     {/* Judul PR - Otomatis dari Rencana Belanja, bisa diperbaiki */}
                     <div className="sm:col-span-12">
                       <label htmlFor="pr-title" className="field-label">
@@ -2097,7 +2199,7 @@ export function PrConsole() {
                     <button
                       type="button"
                       disabled={submitting || exceedsHold}
-                      onClick={() => void handleSavePr("submit")}
+                      onClick={handleRequestSubmitConfirm}
                       className="btn-primary h-9 px-4 text-xs disabled:opacity-50"
                     >
                       <FileArrowUp size={15} weight="bold" aria-hidden="true" />
@@ -2107,6 +2209,208 @@ export function PrConsole() {
                 </div>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* POP-UP KONFIRMASI SUBMIT UR & PR (RINGKASAN LENGKAP) */}
+      {showSubmitConfirm && activePlan && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pr-submit-confirm-title"
+          className="fixed inset-0 z-[65] flex items-center justify-center bg-black/55 p-4"
+        >
+          <div className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-[8px] border border-border bg-panel shadow-xl">
+            <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
+              <div>
+                <p className="font-mono text-xs font-semibold text-brand">
+                  {activePlan.code} ({activePlan.budgetType === "CAPEX" ? "CapEx" : "OpEx"})
+                </p>
+                <h2 id="pr-submit-confirm-title" className="mt-0.5 text-base font-semibold text-ink">
+                  Konfirmasi Submit UR &amp; PR
+                </h2>
+                <p className="mt-0.5 text-xs text-ink-secondary">
+                  Periksa kembali ringkasan User Requirement (UR) dan Purchase Requisition (PR) di bawah ini sebelum diajukan ke Approval Internal.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Tutup konfirmasi submit"
+                onClick={() => setShowSubmitConfirm(false)}
+                className="rounded-[4px] p-1.5 text-ink-secondary hover:bg-subtle hover:text-ink"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4 text-xs">
+              {/* Ringkasan PR */}
+              <div className="rounded-[6px] border border-border bg-subtle/40 p-3.5 space-y-2.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-brand">
+                  Ringkasan Purchase Requisition (PR)
+                </p>
+                <dl className="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2">
+                  <div>
+                    <dt className="text-[11px] text-ink-muted">Divisi / Cost Center</dt>
+                    <dd className="font-medium text-ink">{activePlan.divisionLabel}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] text-ink-muted">Tipe Anggaran</dt>
+                    <dd className="font-mono font-semibold text-ink">
+                      {activePlan.budgetType === "CAPEX" ? "CapEx" : "OpEx"}
+                    </dd>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <dt className="text-[11px] text-ink-muted">Nama Anggaran</dt>
+                    <dd className="font-semibold text-ink">{activePlan.budgetName}</dd>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <dt className="text-[11px] text-ink-muted">Judul PR</dt>
+                    <dd className="font-semibold text-ink">{title.trim()}</dd>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <dt className="text-[11px] text-ink-muted">Lokasi Pengiriman / Pelaksanaan</dt>
+                    <dd className="text-ink">{deliveryLocation.trim()}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] text-ink-muted">Nominal Budget Hold</dt>
+                    <dd className="font-mono font-semibold text-ink tabular-nums-strict">
+                      {formatIDR(activePlan.holdAmount)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] text-ink-muted">Total Estimasi Nilai PR</dt>
+                    <dd className="font-mono font-bold text-brand tabular-nums-strict">
+                      {formatIDR(effectiveEstimate)}
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+
+              {/* Ringkasan UR */}
+              <div className="rounded-[6px] border border-border bg-subtle/40 p-3.5 space-y-2.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-brand">
+                  Ringkasan User Requirement (UR)
+                </p>
+                <dl className="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2">
+                  <div>
+                    <dt className="text-[11px] text-ink-muted">Tanggal Ekspektasi Pengadaan Dimulai</dt>
+                    <dd className="font-mono font-semibold text-ink">{neededDate || "-"}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] text-ink-muted">
+                      Tanggal Ekspektasi Penunjukan Pemenang Selesai
+                    </dt>
+                    <dd className="font-mono font-semibold text-ink">{expectedEndDate || "-"}</dd>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <dt className="text-[11px] text-ink-muted">Latar Belakang / Justifikasi Bisnis</dt>
+                    <dd className="mt-0.5 whitespace-pre-wrap text-ink">
+                      {businessJustification.trim()}
+                    </dd>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <dt className="text-[11px] text-ink-muted">Lampiran Pendukung</dt>
+                    <dd className="mt-0.5 text-ink">
+                      {suppFiles.length > 0
+                        ? suppFiles.map((f) => f.name).join(", ")
+                        : existingAttachments.length > 0
+                          ? existingAttachments.map((a) => a.originalName).join(", ")
+                          : "Tidak ada lampiran"}
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+
+              {/* Ringkasan Item */}
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-secondary">
+                  Daftar Item Kebutuhan ({urItems.length} Item)
+                </p>
+                <div className="overflow-x-auto rounded-[6px] border border-border">
+                  <table className="w-full min-w-[560px] border-collapse text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                        <th className="px-3 py-2">#</th>
+                        <th className="px-3 py-2">Item &amp; Spesifikasi</th>
+                        <th className="px-3 py-2 text-right">Qty</th>
+                        <th className="px-3 py-2 text-right">Est. Harga Satuan</th>
+                        <th className="px-3 py-2 text-right">Subtotal</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {urItems.map((it, idx) => {
+                        const qty = Math.max(0, Number(it.quantityText) || 0);
+                        const price = Math.max(0, Number(it.unitPriceText) || 0);
+                        const sub = Math.round(qty * price);
+                        return (
+                          <tr key={it.key}>
+                            <td className="px-3 py-2 font-mono text-ink-muted">{idx + 1}</td>
+                            <td className="px-3 py-2">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span
+                                  className={
+                                    it.source === "CATALOG"
+                                      ? "rounded-[4px] bg-brand-subtle px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand"
+                                      : "rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-semibold text-ink-secondary"
+                                  }
+                                >
+                                  {it.source === "CATALOG" ? it.itemCode || "Katalog" : "Non-Katalog"}
+                                </span>
+                                <span className="font-semibold text-ink">{it.itemName.trim()}</span>
+                              </div>
+                              <p className="mt-0.5 whitespace-pre-wrap text-[11px] text-ink-secondary">
+                                {it.specification.trim()}
+                              </p>
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono tabular-nums-strict whitespace-nowrap">
+                              {qty} {it.uom}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono tabular-nums-strict whitespace-nowrap">
+                              {formatIDR(price)}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict whitespace-nowrap">
+                              {formatIDR(sub)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                    <tfoot>
+                      <tr className="border-t border-border bg-subtle/60 font-semibold">
+                        <td colSpan={4} className="px-3 py-2 text-right text-ink-secondary">
+                          Total Estimasi Nilai PR
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono text-sm font-bold text-brand tabular-nums-strict whitespace-nowrap">
+                          {formatIDR(effectiveEstimate)}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-border bg-subtle/50 px-5 py-3.5">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => setShowSubmitConfirm(false)}
+                className="btn-secondary h-9 px-4 text-xs disabled:opacity-50"
+              >
+                Kembali &amp; Periksa
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void handleSavePr("submit")}
+                className="btn-primary h-9 px-4 text-xs disabled:opacity-50"
+              >
+                <CheckCircle size={15} weight="bold" aria-hidden="true" />
+                {submitting ? "Mengirim..." : "Ya, Konfirmasi & Submit PR"}
+              </button>
+            </div>
           </div>
         </div>
       )}

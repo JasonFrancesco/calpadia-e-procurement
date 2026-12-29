@@ -898,9 +898,11 @@ export function HpsConsole() {
             const prItems = activeHps.prItems ?? [];
             const prItemTotal = prItems.reduce((sum, it) => sum + (it.subtotal ?? 0), 0);
             const neededDateDisplay =
-              activeHps.prUserRequirement?.neededDate ||
               activeHps.prUserRequirement?.needStartDate ||
+              activeHps.prUserRequirement?.neededDate ||
               "-";
+            const expectedEndDateDisplay =
+              activeHps.prUserRequirement?.needEndDate || "-";
             const methodLabel = activeHps.prProcurementMethod
               ? (PROCUREMENT_METHOD_LABEL[activeHps.prProcurementMethod] ??
                   activeHps.prProcurementMethod)
@@ -959,7 +961,7 @@ export function HpsConsole() {
                 {refExpanded && (
                   <div className="space-y-4 p-4 text-xs">
                     {/* A. Informasi PR & Pengiriman */}
-                    <div className="grid grid-cols-1 gap-3 rounded-[6px] border border-border bg-subtle/40 p-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="grid grid-cols-1 gap-3 rounded-[6px] border border-border bg-subtle/40 p-3 sm:grid-cols-2 lg:grid-cols-5">
                       <div>
                         <p className="text-[11px] font-semibold text-ink-muted">Pemohon (Requestor)</p>
                         <p className="mt-0.5 font-medium text-ink">{activeHps.prCreatedByName || "-"}</p>
@@ -969,8 +971,18 @@ export function HpsConsole() {
                         <p className="mt-0.5 font-medium text-ink">{methodLabel}</p>
                       </div>
                       <div>
-                        <p className="text-[11px] font-semibold text-ink-muted">Tanggal Dibutuhkan</p>
+                        <p className="text-[11px] font-semibold text-ink-muted">
+                          Ekspektasi Pengadaan Dimulai
+                        </p>
                         <p className="mt-0.5 font-mono font-medium text-ink">{neededDateDisplay}</p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] font-semibold text-ink-muted">
+                          Ekspektasi Pemenang Selesai
+                        </p>
+                        <p className="mt-0.5 font-mono font-medium text-ink">
+                          {expectedEndDateDisplay}
+                        </p>
                       </div>
                       <div>
                         <p className="text-[11px] font-semibold text-ink-muted">
