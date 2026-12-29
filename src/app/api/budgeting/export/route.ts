@@ -1,8 +1,6 @@
 import ExcelJS from "exceljs";
 import { NextResponse } from "next/server";
 import {
-  computeBudgetRollupSummary,
-  computeCostCenterAdhocRemaining,
   computeRemainingBudget,
   isAdhocAllocation,
 } from "@/lib/domain/budgeting-rules";
@@ -33,44 +31,30 @@ export async function GET(request: Request) {
   wb.creator = "Calpadia E-Procurement";
   wb.created = new Date();
 
-  const yearAllocsAll = store.budgetAllocations.filter((a) => a.fiscalYear === fiscalYear);
-  const summaryTotalCapex = yearAllocsAll
-    .filter((a) => !isAdhocAllocation(a) && a.budgetType === "CAPEX")
-    .reduce((s, a) => s + a.allocatedAmount, 0);
-  const summaryTotalOpex = yearAllocsAll
-    .filter((a) => !isAdhocAllocation(a) && a.budgetType === "OPEX")
-    .reduce((s, a) => s + a.allocatedAmount, 0);
-  const ccRollupSummary = computeBudgetRollupSummary({
-    costCenters: store.costCenters,
-    budgetAllocations: store.budgetAllocations,
-    fiscalYear,
-  });
-  const summaryTotalPagu = ccRollupSummary.companyEffectivePagu;
-  const summaryTotalSisaPagu = ccRollupSummary.companyEffectiveRemaining;
-
   if (exportType === "cost-centers") {
-    const rollup = computeBudgetRollupSummary({
-      costCenters: store.costCenters,
-      budgetAllocations: store.budgetAllocations,
-      fiscalYear,
-    });
-
-    const nodeById = new Map<string, ReturnType<typeof computeBudgetRollupSummary>["units"][number]>();
-    const indexNodes = (nodes: typeof rollup.units) => {
-      for (const n of nodes) {
-        nodeById.set(n.costCenterId, n);
-        indexNodes(n.children);
-      }
-    };
-    indexNodes(rollup.units);
-
+    // Ekspor murni struktur Master Cost Center (tanpa kolom anggaran/pagu/nominal)
     const sortedCcs = store.costCenters
       .filter((c) => c.approvalStatus !== "REJECTED")
       .sort((a, b) => a.code.localeCompare(b.code));
-    const ccExportRows = sortedCcs.map((cc) => {
-      const node = nodeById.get(cc.id);
-      const adhocRem = computeCostCenterAdhocRemaining(store.budgetAllocations, cc.id, fiscalYear);
-      return {
+
+    const ws = wb.addWorksheet("Struktur_Cost_Center");
+    ws.columns = [
+      { header: "Kode CC", key: "code", width: 20 },
+      { header: "Level", key: "level", width: 15 },
+      { header: "Unit", key: "unit", width: 30 },
+      { header: "Sub Unit", key: "subUnit", width: 28 },
+      { header: "Sub Sub Unit", key: "subSubUnit", width: 28 },
+      { header: "Status", key: "status", width: 18 },
+    ];
+
+    const headerRow = ws.getRow(1);
+    headerRow.eachCell((cell) => {
+      cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E3A8A" } };
+    });
+
+    for (const cc of sortedCcs) {
+      ws.addRow({
         code: cc.code,
         level:
           cc.levelType === "UNIT"
@@ -81,153 +65,13 @@ export async function GET(request: Request) {
         unit: cc.unitName,
         subUnit: cc.subUnitName ?? "",
         subSubUnit: cc.subSubUnitName ?? "",
-        name: cc.name,
-        ownAllocated: node?.ownEffectivePagu ?? Math.max(0, Number(cc.paguAmount ?? 0)),
-        adhocRemaining: adhocRem,
-        childrenAllocated: node?.childrenEffectivePagu ?? 0,
-        rollupAllocated: node?.rollupEffectivePagu ?? Math.max(0, Number(cc.paguAmount ?? 0)),
-        rollupRemaining: node?.rollupEffectiveRemaining ?? 0,
         status:
           cc.approvalStatus === "PENDING_APPROVAL"
             ? "Menunggu Approval"
-            : cc.approvalStatus === "REJECTED"
-              ? "Ditolak"
-              : cc.isActive
-                ? "Aktif"
-                : "Nonaktif",
-      };
-    });
-
-    const ws = wb.addWorksheet("Master_Cost_Center");
-    ws.columns = [
-      { key: "code", width: 18 },
-      { key: "level", width: 14 },
-      { key: "unit", width: 26 },
-      { key: "subUnit", width: 24 },
-      { key: "subSubUnit", width: 24 },
-      { key: "name", width: 42 },
-      { key: "ownAllocated", width: 20 },
-      { key: "adhocRemaining", width: 18 },
-      { key: "childrenAllocated", width: 20 },
-      { key: "rollupAllocated", width: 20 },
-      { key: "rollupRemaining", width: 20 },
-      { key: "status", width: 16 },
-    ];
-
-    const CC_DATA_START = 6;
-    const ccDataEnd = Math.max(CC_DATA_START, CC_DATA_START + ccExportRows.length - 1);
-
-    ws.mergeCells("A1:L1");
-    ws.getCell("A1").value = `RINGKASAN MASTER COST CENTER TAHUN ${fiscalYear}`;
-    ws.getCell("A1").font = { bold: true, size: 11, color: { argb: "FF0F172A" } };
-    ws.getCell("A1").fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEFF6FF" } };
-
-    ws.getCell("A2").value = "Total CapEx";
-    ws.getCell("A2").font = { bold: true };
-    ws.getCell("B2").value = summaryTotalCapex;
-    ws.getCell("B2").numFmt = "#,##0";
-    ws.getCell("B2").font = { bold: true, color: { argb: "FF1D4ED8" } };
-
-    ws.getCell("C2").value = "Total OpEx";
-    ws.getCell("C2").font = { bold: true };
-    ws.getCell("D2").value = summaryTotalOpex;
-    ws.getCell("D2").numFmt = "#,##0";
-    ws.getCell("D2").font = { bold: true, color: { argb: "FF1D4ED8" } };
-
-    ws.getCell("A3").value = "Total Pagu Anggaran";
-    ws.getCell("A3").font = { bold: true };
-    ws.getCell("B3").value = {
-      formula: `SUM($G$${CC_DATA_START}:$G$${ccDataEnd})`,
-      result: summaryTotalPagu,
-    };
-    ws.getCell("B3").numFmt = "#,##0";
-    ws.getCell("B3").font = { bold: true, size: 11, color: { argb: "FF047857" } };
-
-    ws.getCell("C3").value = "Total Sisa Pagu Anggaran";
-    ws.getCell("C3").font = { bold: true };
-    ws.getCell("D3").value = {
-      formula: `SUMIF($B$${CC_DATA_START}:$B$${ccDataEnd},"Unit",$K$${CC_DATA_START}:$K$${ccDataEnd})`,
-      result: summaryTotalSisaPagu,
-    };
-    ws.getCell("D3").numFmt = "#,##0";
-    ws.getCell("D3").font = { bold: true, size: 11, color: { argb: "FF1D4ED8" } };
-
-    const ccHeaders = [
-      "Kode CC",
-      "Level",
-      "Unit",
-      "Sub-unit",
-      "Sub sub-unit",
-      "Nama Path",
-      "Pagu",
-      "Sisa Ad-hoc",
-      "Total dari Bawahan",
-      "Total Pagu",
-      "Sisa Tersedia",
-      "Status",
-    ];
-    const ccHeaderRow = ws.getRow(5);
-    ccHeaders.forEach((label, idx) => {
-      const c = ccHeaderRow.getCell(idx + 1);
-      c.value = label;
-      c.font = { bold: true, color: { argb: "FFFFFFFF" } };
-      c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E3A8A" } };
-    });
-
-    for (const colIdx of [7, 8, 9, 10, 11]) {
-      ws.getColumn(colIdx).numFmt = "#,##0";
-    }
-
-    ccExportRows.forEach((row, idx) => {
-      const r = ws.getRow(CC_DATA_START + idx);
-      r.getCell(1).value = row.code;
-      r.getCell(2).value = row.level;
-      r.getCell(3).value = row.unit;
-      r.getCell(4).value = row.subUnit;
-      r.getCell(5).value = row.subSubUnit;
-      r.getCell(6).value = row.name;
-      r.getCell(7).value = row.ownAllocated;
-      r.getCell(8).value = row.adhocRemaining;
-      r.getCell(9).value = row.childrenAllocated;
-      r.getCell(10).value = row.rollupAllocated;
-      r.getCell(11).value = row.rollupRemaining;
-      r.getCell(12).value = row.status;
-    });
-
-    const paguReallocs = (store.budgetReallocations ?? []).filter(
-      (r) => (r.reallocationType ?? "PAGU") === "PAGU" && r.fiscalYear === fiscalYear,
-    );
-    if (paguReallocs.length > 0) {
-      const wsRealloc = wb.addWorksheet("Riwayat_Realokasi_Pagu");
-      wsRealloc.columns = [
-        { header: "Kode", key: "code", width: 18 },
-        { header: "Tahun", key: "year", width: 10 },
-        { header: "Cost Center Sumber", key: "sources", width: 46 },
-        { header: "Cost Center Tujuan", key: "target", width: 38 },
-        { header: "Nominal Transfer", key: "amount", width: 20 },
-        { header: "Status", key: "status", width: 18 },
-        { header: "Catatan", key: "notes", width: 32 },
-      ];
-      wsRealloc.getRow(1).font = { bold: true };
-      wsRealloc.getColumn(5).numFmt = "#,##0";
-      for (const r of paguReallocs) {
-        wsRealloc.addRow({
-          code: r.reallocationCode,
-          year: r.fiscalYear,
-          sources: r.sources
-            .map((s) => `${s.sourceCostCenterCode} (-${s.amount.toLocaleString("id-ID")})`)
-            .join("; "),
-          target: `${r.targetCostCenterCode} — ${r.targetCostCenterName}`,
-          amount: r.totalAmount,
-          status:
-            r.status === "APPROVED"
-              ? "Disetujui"
-              : r.status === "REJECTED"
-                ? "Ditolak"
-                : "Menunggu Approval",
-          notes: r.notes ?? "",
-        });
-      }
+            : cc.isActive
+              ? "Aktif"
+              : "Nonaktif",
+      });
     }
 
     const buf = Buffer.from(await wb.xlsx.writeBuffer());
@@ -236,7 +80,7 @@ export async function GET(request: Request) {
       headers: {
         "Content-Type":
           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "Content-Disposition": `attachment; filename="export-master-cost-center-${fiscalYear}.xlsx"`,
+        "Content-Disposition": 'attachment; filename="export-struktur-cost-center.xlsx"',
         "Cache-Control": "no-store",
       },
     });
