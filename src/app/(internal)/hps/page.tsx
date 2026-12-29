@@ -9,6 +9,6 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function HpsPage() {
-  await requirePageRoles(["SUPER_ADMIN", "EPROC_TEAM", "HPS_QS", "APPROVER", "REQUESTOR"]);
+  await requirePageRoles(["SUPER_ADMIN", "EPROC_TEAM", "HPS_QS", "APPROVER"]);
   return <HpsConsole />;
 }

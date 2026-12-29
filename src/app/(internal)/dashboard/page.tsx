@@ -46,7 +46,7 @@ export default async function DashboardPage() {
     ? hasAnyRole(session, ["SUPER_ADMIN", "REQUESTOR", "APPROVER", "EPROC_TEAM"])
     : false;
   const canHps = session
-    ? hasAnyRole(session, ["SUPER_ADMIN", "EPROC_TEAM", "HPS_QS", "APPROVER", "REQUESTOR"])
+    ? hasAnyRole(session, ["SUPER_ADMIN", "EPROC_TEAM", "HPS_QS", "APPROVER"])
     : false;
   const canVendors = session
     ? hasAnyRole(session, ["SUPER_ADMIN", "EPROC_TEAM"])
@@ -128,6 +128,14 @@ export default async function DashboardPage() {
     .filter((entry) => {
       if (IGNORED_AUTH_ACTIONS.has(entry.action)) return false;
       if (!isSuperAdmin && !allowedModules.has(entry.module)) return false;
+      if (
+        !canHps &&
+        (entry.module === "HPS" ||
+          entry.entityType === "HPS_DOCUMENT" ||
+          entry.action.includes("HPS"))
+      ) {
+        return false;
+      }
       return true;
     })
     .slice(0, 50)

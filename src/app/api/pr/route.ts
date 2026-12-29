@@ -122,8 +122,8 @@ export async function GET() {
       costCenterCode: cc?.code ?? "-",
       costCenterName: cc?.name ?? "-",
       orgUnitLabel: org ? `${org.code} - ${org.name}` : "-",
-      linkedHpsStatus: linkedHps?.status ?? null,
-      linkedHpsNumber: linkedHps?.hpsNumber ?? null,
+      linkedHpsStatus: isRequestorOnly ? null : (linkedHps?.status ?? null),
+      linkedHpsNumber: isRequestorOnly ? null : (linkedHps?.hpsNumber ?? null),
     };
   });
 

@@ -8,7 +8,6 @@ const ALLOWED_ROLES = [
   "EPROC_TEAM",
   "HPS_QS",
   "APPROVER",
-  "REQUESTOR",
   "SUPER_ADMIN",
 ] as const;
 
@@ -30,7 +29,7 @@ export async function GET() {
 
   const isQsOnly =
     session.roles.includes("HPS_QS") &&
-    !hasAnyRole(session, ["SUPER_ADMIN", "EPROC_TEAM", "APPROVER", "REQUESTOR"]);
+    !hasAnyRole(session, ["SUPER_ADMIN", "EPROC_TEAM", "APPROVER"]);
 
   const approvedPrs = data.purchaseRequisitions
     .filter((pr) => {

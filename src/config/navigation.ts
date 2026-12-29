@@ -86,7 +86,7 @@ export const INTERNAL_NAV_GROUPS: NavGroup[] = [
         label: "Repository HPS",
         href: "/hps",
         icon: "hps",
-        roles: ["SUPER_ADMIN", "EPROC_TEAM", "HPS_QS", "APPROVER", "REQUESTOR"],
+        roles: ["SUPER_ADMIN", "EPROC_TEAM", "HPS_QS", "APPROVER"],
       },
     ],
   },

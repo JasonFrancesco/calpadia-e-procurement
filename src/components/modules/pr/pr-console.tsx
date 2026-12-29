@@ -288,6 +288,11 @@ export function PrConsole() {
 
   const canCreatePr = userRoles.includes("REQUESTOR") || userRoles.includes("SUPER_ADMIN");
   const canEprocReview = userRoles.includes("EPROC_TEAM") || userRoles.includes("SUPER_ADMIN");
+  const canViewHps =
+    userRoles.includes("SUPER_ADMIN") ||
+    userRoles.includes("EPROC_TEAM") ||
+    userRoles.includes("HPS_QS") ||
+    userRoles.includes("APPROVER");
   const isSuperAdmin = userRoles.includes("SUPER_ADMIN");
 
   const handleAdminDeletePr = async (pr: PrRow) => {
@@ -1235,12 +1240,14 @@ export function PrConsole() {
                         : "Menunggu"}
                     </dd>
                   </div>
-                  <div className="flex justify-between py-2">
-                    <dt className="text-ink-secondary">Status HPS</dt>
-                    <dd className="font-mono text-ink">
-                      {selectedPr.linkedHpsNumber ?? selectedPr.linkedHpsStatus ?? "Belum Ditugaskan"}
-                    </dd>
-                  </div>
+                  {canViewHps && (
+                    <div className="flex justify-between py-2">
+                      <dt className="text-ink-secondary">Status HPS</dt>
+                      <dd className="font-mono text-ink">
+                        {selectedPr.linkedHpsNumber ?? selectedPr.linkedHpsStatus ?? "Belum Ditugaskan"}
+                      </dd>
+                    </div>
+                  )}
                 </dl>
                 {selectedPr.revisionHistory.length > 0 && (
                   <div className="pt-2">
