@@ -23,7 +23,6 @@ const QUICK_ROLE_ACCOUNTS = [
   { id: "finance", label: "Tim Finance", username: "finance.staff", password: "CalpadiaFin#2026" },
   { id: "finhead", label: "Finance Head", username: "finance.head", password: "CalpadiaHead#2026" },
   { id: "requestor-it", label: "Requestor IT", username: "requestor.it", password: "CalpadiaIt#2026" },
-  { id: "requestor", label: "Requestor Ops", username: "requestor.ops", password: "CalpadiaReq#2026" },
   { id: "approver-mgr", label: "Approver Mgr", username: "approver.mgr", password: "CalpadiaAppr#2026" },
   { id: "approver-dir", label: "Approver Dir", username: "approver.dir", password: "CalpadiaDir#2026" },
   { id: "qs", label: "Penyusun HPS", username: "qs.hps", password: "CalpadiaQs#2026" },

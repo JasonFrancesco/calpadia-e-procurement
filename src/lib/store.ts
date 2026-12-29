@@ -930,10 +930,10 @@ const DEFAULT_ROLE_ACCOUNTS: SeedAccountSpec[] = [
     jobLevel: "HEAD",
   },
   {
-    username: "requestor.ops",
-    email: "requestor@calpadia.local",
-    password: "CalpadiaReq#2026",
-    fullName: "User Requestor Operasional",
+    username: "requestor.it",
+    email: "requestor.it@calpadia.local",
+    password: "CalpadiaIt#2026",
+    fullName: "Requestor IT",
     roles: ["REQUESTOR"],
     jobLevel: "STAFF",
   },
@@ -1017,6 +1017,13 @@ async function normalizeLoadedStore(
       if (!admin.roles.includes(r)) {
         admin.roles.push(r);
       }
+    }
+  }
+  let removedLegacyUsers = false;
+  for (let i = users.length - 1; i >= 0; i--) {
+    if (users[i].username === "requestor.ops") {
+      users.splice(i, 1);
+      removedLegacyUsers = true;
     }
   }
   const addedRoleAccounts = await ensureRoleAccounts(
@@ -1208,7 +1215,10 @@ async function normalizeLoadedStore(
     }
   }
 
-  return { normalized, changed: addedRoleAccounts || migratedAllocationsOrPagu };
+  return {
+    normalized,
+    changed: addedRoleAccounts || removedLegacyUsers || migratedAllocationsOrPagu,
+  };
 }
 
 async function readStoreFromPostgres(): Promise<EprocStoreData> {
