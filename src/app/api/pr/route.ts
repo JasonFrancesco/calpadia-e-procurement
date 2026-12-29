@@ -231,7 +231,7 @@ export async function POST(request: Request) {
       parsedItems = rawArr.map((r) => {
         const qty = Math.max(0, Number(r.quantity) || 0);
         const isCat = r.source === "CATALOG";
-        const price = isCat ? Math.max(0, Number(r.unitPrice) || 0) : 0;
+        const price = Math.max(0, Number(r.unitPrice) || 0);
         return {
           id: crypto.randomUUID(),
           source: isCat ? "CATALOG" : "NON_CATALOG",
@@ -243,7 +243,7 @@ export async function POST(request: Request) {
           uom: String(r.uom ?? "Unit").trim() || "Unit",
           quantity: qty,
           unitPrice: price,
-          subtotal: isCat ? Math.round(qty * price) : 0,
+          subtotal: Math.round(qty * price),
           specificationNote: String(r.specificationNote ?? "").trim(),
         };
       });
@@ -255,14 +255,9 @@ export async function POST(request: Request) {
     );
   }
 
-  const catalogItemsSum = parsedItems
-    .filter((it) => it.source === "CATALOG")
-    .reduce((acc, it) => acc + it.subtotal, 0);
-  const allCatalog = parsedItems.length > 0 && parsedItems.every((it) => it.source === "CATALOG");
+  const allItemsSum = parsedItems.reduce((acc, it) => acc + it.subtotal, 0);
   const estimatedAmount =
-    allCatalog && catalogItemsSum > 0
-      ? catalogItemsSum
-      : Math.round(Number(manualEstimateRaw) || 0);
+    allItemsSum > 0 ? allItemsSum : Math.round(Number(manualEstimateRaw) || 0);
 
   // Simpan file lampiran (jika ada yang diunggah) dengan batas parameter max 5 MB
   const snapshotStore = await readStore();
@@ -551,6 +546,15 @@ export async function POST(request: Request) {
             },
           };
         }
+        if (!Number.isFinite(it.unitPrice) || it.unitPrice <= 0) {
+          return {
+            status: 400 as const,
+            body: {
+              ok: false,
+              error: `${prefix}Estimasi Harga Satuan wajib diisi dan harus lebih dari Rp 0.`,
+            },
+          };
+        }
       }
       if (deliveryLocation.length < 3) {
         return {
@@ -565,15 +569,6 @@ export async function POST(request: Request) {
         return {
           status: 400 as const,
           body: { ok: false, error: "Total estimasi biaya PR harus lebih besar dari Rp 0." },
-        };
-      }
-      if (catalogItemsSum > 0 && estimatedAmount < catalogItemsSum) {
-        return {
-          status: 400 as const,
-          body: {
-            ok: false,
-            error: `Estimasi Nilai PR (${formatIDR(estimatedAmount)}) tidak boleh lebih kecil dari total subtotal Item Katalog (${formatIDR(catalogItemsSum)}).`,
-          },
         };
       }
       if (budgetCheck.exceedsHold) {

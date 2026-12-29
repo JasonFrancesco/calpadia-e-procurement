@@ -1120,10 +1120,10 @@ export function ApprovalConsole() {
                                     {it.quantity} {it.uom}
                                   </td>
                                   <td className="px-3 py-2 text-right font-mono tabular-nums-strict whitespace-nowrap">
-                                    {it.source === "CATALOG" ? formatIDR(it.unitPrice) : "—"}
+                                    {it.unitPrice > 0 ? formatIDR(it.unitPrice) : "—"}
                                   </td>
                                   <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict whitespace-nowrap">
-                                    {it.source === "CATALOG" ? formatIDR(it.subtotal) : "—"}
+                                    {it.subtotal > 0 ? formatIDR(it.subtotal) : "—"}
                                   </td>
                                 </tr>
                               ))}

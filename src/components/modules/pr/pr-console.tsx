@@ -88,6 +88,8 @@ interface UrItemDraft {
   quantityText: string;
   uom: string;
   unitPrice: number;
+  unitPriceText: string;
+  catalogUnitPrice: number;
 }
 
 function makeUrDraftItem(source: "CATALOG" | "NON_CATALOG" = "NON_CATALOG"): UrItemDraft {
@@ -101,6 +103,8 @@ function makeUrDraftItem(source: "CATALOG" | "NON_CATALOG" = "NON_CATALOG"): UrI
     quantityText: "",
     uom: "Unit",
     unitPrice: 0,
+    unitPriceText: "",
+    catalogUnitPrice: 0,
   };
 }
 
@@ -435,7 +439,9 @@ export function PrConsole() {
           specification: it.specificationNote || pr.userRequirement.specification || "",
           quantityText: it.quantity > 0 ? String(it.quantity) : "",
           uom: it.uom || "Unit",
-          unitPrice: it.source === "CATALOG" ? it.unitPrice : 0,
+          unitPrice: it.unitPrice,
+          unitPriceText: it.unitPrice > 0 ? String(it.unitPrice) : "",
+          catalogUnitPrice: it.source === "CATALOG" ? it.unitPrice : 0,
         })),
       );
     } else {
@@ -451,6 +457,8 @@ export function PrConsole() {
           quantityText: parsedVol.amount,
           uom: parsedVol.unit,
           unitPrice: 0,
+          unitPriceText: "",
+          catalogUnitPrice: 0,
         },
       ]);
     }
@@ -486,6 +494,8 @@ export function PrConsole() {
             catalogItemId: null,
             itemCode: "NON-CAT",
             unitPrice: 0,
+            unitPriceText: "",
+            catalogUnitPrice: 0,
             itemName: wasCatalog ? "" : row.itemName,
             specification: wasCatalog ? "" : row.specification,
           };
@@ -498,6 +508,8 @@ export function PrConsole() {
           itemName: "",
           specification: "",
           unitPrice: 0,
+          unitPriceText: "",
+          catalogUnitPrice: 0,
         };
       }),
     );
@@ -518,23 +530,27 @@ export function PrConsole() {
           quantityText: String(qtyNum),
           uom: cat.uom || "Unit",
           unitPrice: cat.currentUnitPrice,
+          unitPriceText: cat.currentUnitPrice > 0 ? String(cat.currentUnitPrice) : "",
+          catalogUnitPrice: cat.currentUnitPrice,
         };
       }),
     );
   };
 
+  const totalItemsSubtotal = urItems.reduce((sum, it) => {
+    const qty = Math.max(0, Number(it.quantityText) || 0);
+    const price = Math.max(0, Number(it.unitPriceText) || 0);
+    return sum + Math.round(qty * price);
+  }, 0);
   const catalogItemsTotal = urItems.reduce((sum, it) => {
     if (it.source !== "CATALOG" || !it.catalogItemId) return sum;
     const qty = Math.max(0, Number(it.quantityText) || 0);
-    return sum + Math.round(qty * it.unitPrice);
+    const price = Math.max(0, Number(it.unitPriceText) || 0);
+    return sum + Math.round(qty * price);
   }, 0);
   const allItemsAreCatalog =
     urItems.length > 0 && urItems.every((it) => it.source === "CATALOG");
-  const hasAnyNonCatalog = urItems.some((it) => it.source === "NON_CATALOG");
-  const effectiveEstimate =
-    allItemsAreCatalog && catalogItemsTotal > 0
-      ? catalogItemsTotal
-      : Math.round(Number(manualEstimate) || 0);
+  const effectiveEstimate = totalItemsSubtotal;
   const exceedsHold = activePlan ? effectiveEstimate > activePlan.holdAmount : false;
 
   const handleSavePr = async (action: "draft" | "submit") => {
@@ -559,7 +575,7 @@ export function PrConsole() {
       const itemsPayload: PrItemRow[] = urItems.map((it) => {
         const qty = Math.max(0, Number(it.quantityText) || 0);
         const isCat = it.source === "CATALOG";
-        const price = isCat ? it.unitPrice : 0;
+        const price = Math.max(0, Number(it.unitPriceText) || 0);
         return {
           id: it.key,
           source: it.source,
@@ -569,7 +585,7 @@ export function PrConsole() {
           uom: it.uom || "Unit",
           quantity: qty,
           unitPrice: price,
-          subtotal: isCat ? Math.round(qty * price) : 0,
+          subtotal: Math.round(qty * price),
           specificationNote: it.specification.trim(),
         };
       });
@@ -583,7 +599,7 @@ export function PrConsole() {
         firstItem && firstItem.quantity > 0 ? `${firstItem.quantity} ${firstItem.uom}` : "",
       );
       fd.set("itemsJson", JSON.stringify(itemsPayload));
-      fd.set("estimatedAmount", String(effectiveEstimate));
+      fd.set("estimatedAmount", String(effectiveEstimate || Math.round(Number(manualEstimate) || 0)));
       for (const sf of suppFiles) {
         fd.append("supportingFile", sf);
       }
@@ -972,10 +988,10 @@ export function PrConsole() {
                             {it.quantity} {it.uom}
                           </td>
                           <td className="px-3 py-2 text-right font-mono tabular-nums-strict whitespace-nowrap">
-                            {it.source === "CATALOG" ? formatIDR(it.unitPrice) : "—"}
+                            {it.unitPrice > 0 ? formatIDR(it.unitPrice) : "—"}
                           </td>
                           <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict whitespace-nowrap">
-                            {it.source === "CATALOG" ? formatIDR(it.subtotal) : "—"}
+                            {it.subtotal > 0 ? formatIDR(it.subtotal) : "—"}
                           </td>
                         </tr>
                       ))}
@@ -1524,6 +1540,8 @@ export function PrConsole() {
                                       itemName: "",
                                       specification: "",
                                       unitPrice: 0,
+                                      unitPriceText: "",
+                                      catalogUnitPrice: 0,
                                     })
                                   }
                                   className="inline-flex h-9 shrink-0 items-center gap-1 rounded-[6px] border border-danger/40 bg-danger-bg px-2.5 text-xs font-semibold text-danger hover:opacity-90"
@@ -1801,92 +1819,118 @@ export function PrConsole() {
                       />
                     </div>
 
-                    {/* Estimasi Nilai PR - > 0 dan tidak melebihi nominal Rencana Belanja */}
+                    {/* Estimasi Nilai PR - Otomatis dari Total Estimasi Nilai seluruh item */}
                     <div className="sm:col-span-12">
                       <label htmlFor="pr-manual-est" className="field-label">
-                        Estimasi Nilai PR (Rp) <span className="text-danger">*</span>{" "}
-                        <span className="font-normal text-ink-muted">
-                          (Harus lebih dari 0 dan tidak melebihi nominal Rencana Belanja {formatIDR(activePlan.holdAmount)})
-                        </span>
+                        Estimasi Nilai PR (Rp) <span className="font-normal text-ink-muted">(Otomatis dari Total Estimasi Nilai di bawah · Maks. {formatIDR(activePlan.holdAmount)})</span>
                       </label>
-                      {allItemsAreCatalog && catalogItemsTotal > 0 ? (
-                        <input
-                          id="pr-manual-est"
-                          type="text"
-                          readOnly
-                          value={`${formatIDR(catalogItemsTotal)} (otomatis dari ${urItems.length} item Katalog)`}
-                          className="field-control-sm cursor-not-allowed border-border bg-subtle font-mono font-semibold text-brand"
-                        />
-                      ) : (
-                        <>
-                          <NominalInput
-                            id="pr-manual-est"
-                            value={manualEstimate}
-                            onValueChange={(v) => setManualEstimate(v)}
-                            className="field-control-sm font-mono"
-                          />
-                          {hasAnyNonCatalog && catalogItemsTotal > 0 && (
-                            <p className="mt-1 text-[11px] text-ink-secondary">
-                              Termasuk subtotal Item Katalog sebesar{" "}
-                              <span className="font-mono font-semibold text-brand">
-                                {formatIDR(catalogItemsTotal)}
-                              </span>
-                              . Masukkan total estimasi gabungan seluruh item (minimal {formatIDR(catalogItemsTotal)}).
-                            </p>
-                          )}
-                        </>
-                      )}
+                      <input
+                        id="pr-manual-est"
+                        type="text"
+                        readOnly
+                        value={formatIDR(totalItemsSubtotal)}
+                        className="field-control-sm cursor-not-allowed border-border bg-subtle font-mono font-semibold text-brand"
+                      />
                     </div>
                   </div>
                 </div>
 
-                {/* Ringkasan Item UR */}
-                <div className="space-y-2 border-t border-border pt-4">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
-                    Ringkasan Item UR ({urItems.length} Item)
-                  </h3>
+                {/* Rincian Item & Estimasi Harga Satuan PR (Item, Spesifikasi, Qty, Satuan dari UR read-only) */}
+                <div className="space-y-2.5 border-t border-border pt-4">
+                  <div>
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                      Rincian Item &amp; Estimasi Harga PR ({urItems.length} Item)
+                    </h3>
+                    <p className="mt-0.5 text-[11px] text-ink-secondary">
+                      Item, Spesifikasi, Qty, dan Satuan diambil otomatis dari UR (read-only). Isi Estimasi Harga Satuan untuk menghitung Subtotal dan Total Estimasi Nilai.
+                    </p>
+                  </div>
                   <div className="overflow-x-auto rounded-[6px] border border-border">
-                    <table className="w-full border-collapse text-left text-xs">
+                    <table className="w-full min-w-[720px] border-collapse text-left text-xs">
                       <thead>
                         <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
-                          <th className="px-3 py-2">#</th>
-                          <th className="px-3 py-2">Sumber &amp; Barang / Jasa</th>
-                          <th className="px-3 py-2 text-right">Qty</th>
-                          <th className="px-3 py-2 text-right">Subtotal Katalog</th>
+                          <th className="w-8 px-3 py-2.5">#</th>
+                          <th className="px-3 py-2.5">Item</th>
+                          <th className="px-3 py-2.5">Spesifikasi</th>
+                          <th className="w-16 px-3 py-2.5 text-right">Qty</th>
+                          <th className="w-20 px-3 py-2.5">Satuan</th>
+                          <th className="w-44 px-3 py-2.5">Estimasi Harga Satuan (Rp) *</th>
+                          <th className="w-36 px-3 py-2.5 text-right">Subtotal</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border">
                         {urItems.map((it, idx) => {
                           const qty = Math.max(0, Number(it.quantityText) || 0);
-                          const sub =
-                            it.source === "CATALOG" ? Math.round(qty * it.unitPrice) : 0;
+                          const price = Math.max(0, Number(it.unitPriceText) || 0);
+                          const sub = Math.round(qty * price);
                           return (
-                            <tr key={it.key}>
-                              <td className="px-3 py-2 font-mono text-ink-muted">{idx + 1}</td>
+                            <tr key={it.key} className="align-top">
+                              <td className="px-3 py-2.5 font-mono text-ink-muted">{idx + 1}</td>
+                              <td className="px-3 py-2.5">
+                                <div className="mb-1">
+                                  <span
+                                    className={
+                                      it.source === "CATALOG"
+                                        ? "inline-flex rounded-[4px] bg-brand-subtle px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand"
+                                        : "inline-flex rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-semibold text-ink-secondary"
+                                    }
+                                  >
+                                    {it.source === "CATALOG" ? it.itemCode || "Katalog" : "Non-Katalog"}
+                                  </span>
+                                </div>
+                                <p className="font-medium text-ink">
+                                  {it.itemName.trim() || "(Belum diisi di UR)"}
+                                </p>
+                              </td>
+                              <td className="max-w-[200px] px-3 py-2.5 text-ink-secondary whitespace-pre-wrap break-words">
+                                {it.specification.trim() || "—"}
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-mono font-medium text-ink tabular-nums-strict whitespace-nowrap">
+                                {qty > 0 ? qty : "0"}
+                              </td>
+                              <td className="px-3 py-2.5 text-ink-secondary whitespace-nowrap">
+                                {it.uom || "—"}
+                              </td>
                               <td className="px-3 py-2">
-                                <span
-                                  className={
-                                    it.source === "CATALOG"
-                                      ? "mr-1.5 rounded-[4px] bg-brand-subtle px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand"
-                                      : "mr-1.5 rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-semibold text-ink-secondary"
+                                <NominalInput
+                                  aria-label={`Estimasi harga satuan item ${idx + 1}`}
+                                  value={it.unitPriceText}
+                                  onValueChange={(v) =>
+                                    updateUrItem(idx, {
+                                      unitPriceText: v,
+                                      unitPrice: Number(v || 0),
+                                    })
                                   }
-                                >
-                                  {it.source === "CATALOG" ? it.itemCode || "Katalog" : "Non-Katalog"}
-                                </span>
-                                <span className="font-medium text-ink">
-                                  {it.itemName.trim() || "(Belum diisi)"}
-                                </span>
+                                  placeholder="Contoh: 15.000.000"
+                                  className="field-control-sm font-mono"
+                                />
+                                {it.source === "CATALOG" && it.catalogUnitPrice > 0 && (
+                                  <p className="mt-1 font-mono text-[10px] text-ink-muted">
+                                    Harga Katalog: {formatIDR(it.catalogUnitPrice)}
+                                  </p>
+                                )}
                               </td>
-                              <td className="px-3 py-2 text-right font-mono tabular-nums-strict whitespace-nowrap">
-                                {qty > 0 ? `${qty} ${it.uom}` : "—"}
-                              </td>
-                              <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict whitespace-nowrap">
-                                {it.source === "CATALOG" && it.catalogItemId ? formatIDR(sub) : "—"}
+                              <td className="px-3 py-2.5 text-right font-mono font-semibold text-ink tabular-nums-strict whitespace-nowrap">
+                                {formatIDR(sub)}
                               </td>
                             </tr>
                           );
                         })}
                       </tbody>
+                      <tfoot>
+                        <tr className="border-t-2 border-border bg-subtle/70">
+                          <td colSpan={6} className="px-3 py-2.5 text-right text-xs font-semibold text-ink">
+                            Total Estimasi Nilai (Jumlah seluruh subtotal)
+                          </td>
+                          <td
+                            className={`px-3 py-2.5 text-right font-mono text-sm font-bold tabular-nums-strict whitespace-nowrap ${
+                              exceedsHold ? "text-danger" : "text-brand"
+                            }`}
+                          >
+                            {formatIDR(totalItemsSubtotal)}
+                          </td>
+                        </tr>
+                      </tfoot>
                     </table>
                   </div>
                 </div>
