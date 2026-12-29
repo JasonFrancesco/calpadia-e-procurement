@@ -553,6 +553,49 @@ export function PrConsole() {
   const effectiveEstimate = totalItemsSubtotal;
   const exceedsHold = activePlan ? effectiveEstimate > activePlan.holdAmount : false;
 
+  const urValidationError: string | null = (() => {
+    if (businessJustification.trim().length < 10) {
+      return "Latar Belakang / Justifikasi Bisnis wajib diisi minimal 10 karakter.";
+    }
+    if (!neededDate.trim()) {
+      return "Tanggal Dibutuhkan wajib diisi.";
+    }
+    if (urItems.length === 0) {
+      return "Minimal 1 item kebutuhan wajib diisi.";
+    }
+    for (let i = 0; i < urItems.length; i++) {
+      const it = urItems[i];
+      const prefix = urItems.length > 1 ? `Item #${i + 1}: ` : "";
+      if (it.source === "CATALOG" && !it.catalogItemId) {
+        return `${prefix}Item Katalog wajib dipilih dari Repository Katalog.`;
+      }
+      if (it.itemName.trim().length < 2) {
+        return `${prefix}Nama Barang / Jasa wajib diisi (minimal 2 karakter).`;
+      }
+      if (it.specification.trim().length < 3) {
+        return `${prefix}Spesifikasi wajib diisi minimal 3 karakter.`;
+      }
+      const qtyNum = Number(it.quantityText);
+      if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
+        return `${prefix}Quantity wajib diisi dan harus lebih dari 0.`;
+      }
+      if (!it.uom.trim()) {
+        return `${prefix}Satuan wajib dipilih.`;
+      }
+    }
+    return null;
+  })();
+  const isUrComplete = urValidationError === null;
+
+  const handleProceedToPr = () => {
+    if (!isUrComplete) {
+      setWizardError(urValidationError);
+      return;
+    }
+    setWizardError(null);
+    setWizardStep(2);
+  };
+
   const handleSavePr = async (action: "draft" | "submit") => {
     if (!activePlan) return;
     setNotice(null);
@@ -1299,7 +1342,7 @@ export function PrConsole() {
                   {activePlan.code} ({activePlan.budgetType}) / Hold: {formatIDR(activePlan.holdAmount)}
                 </p>
                 <h2 id="pr-wizard-title" className="text-lg font-semibold text-ink">
-                  {editingPrId ? "Edit / Revisi Paket UR & PR" : "Wizard Penyusunan UR & PR"}
+                  {editingPrId ? "Edit / Revisi Paket UR & PR" : "Penyusunan UR & PR"}
                 </h2>
               </div>
               <button
@@ -1344,21 +1387,37 @@ export function PrConsole() {
               </div>
             </div>
 
-            {/* Step Tabs */}
+            {/* Step Tabs (Read-only sampai seluruh field wajib UR lengkap) */}
             <div className="tab-strip mt-4">
               <button
                 type="button"
                 data-active={wizardStep === 1}
-                onClick={() => setWizardStep(1)}
-                className="tab-btn"
+                disabled={!isUrComplete}
+                aria-disabled={!isUrComplete}
+                title={
+                  !isUrComplete
+                    ? "Lengkapi seluruh field wajib UR terlebih dahulu"
+                    : undefined
+                }
+                onClick={() => {
+                  if (isUrComplete) setWizardStep(1);
+                }}
+                className="tab-btn disabled:cursor-not-allowed"
               >
                 1. User Requirement (UR)
               </button>
               <button
                 type="button"
                 data-active={wizardStep === 2}
-                onClick={() => setWizardStep(2)}
-                className="tab-btn"
+                disabled={!isUrComplete}
+                aria-disabled={!isUrComplete}
+                title={
+                  !isUrComplete
+                    ? `Lengkapi UR terlebih dahulu: ${urValidationError}`
+                    : undefined
+                }
+                onClick={handleProceedToPr}
+                className="tab-btn disabled:cursor-not-allowed disabled:opacity-50"
               >
                 2. Form PR
               </button>
@@ -1742,11 +1801,23 @@ export function PrConsole() {
                   )}
                 </div>
 
-                <div className="flex justify-end border-t border-border pt-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+                  <p className="text-xs text-ink-secondary">
+                    {!isUrComplete ? (
+                      <span className="text-warning font-medium">
+                        Lengkapi UR untuk lanjut ke Form PR: {urValidationError}
+                      </span>
+                    ) : (
+                      <span className="text-success font-medium">
+                        Semua field wajib UR sudah lengkap.
+                      </span>
+                    )}
+                  </p>
                   <button
                     type="button"
-                    onClick={() => setWizardStep(2)}
-                    className="btn-primary h-9 px-4 text-xs"
+                    disabled={!isUrComplete}
+                    onClick={handleProceedToPr}
+                    className="btn-primary h-9 px-4 text-xs disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     Lanjut ke Form PR
                   </button>
