@@ -87,6 +87,9 @@ export async function GET() {
         remainingBudget,
         defaultOrgUnitId: cc?.subSubUnitId ?? cc?.subUnitId ?? cc?.unitId ?? "",
         defaultDivisionId: divCc?.id ?? "",
+        defaultDivisionLabel: divCc
+          ? `${divCc.code} — ${divCc.ownName}`
+          : (cc?.unitName ?? "-"),
         defaultDepartmentId: cc && cc.levelType !== "UNIT" ? cc.id : "",
       };
     });
@@ -102,10 +105,15 @@ export async function GET() {
       ? alloc.allocatedAmount - alloc.realizedAmount - alloc.heldAmount
       : 0;
     const cc = ccMap.get(pr.costCenterId);
+    const divCc = cc ? findDivisionForCc(cc.id) : null;
     const org = orgMap.get(pr.orgUnitId);
     const linkedHps = hpsByPr.get(pr.id);
     return {
       ...pr,
+      divisionCostCenterId: pr.divisionCostCenterId ?? divCc?.id ?? null,
+      divisionName:
+        pr.divisionName ??
+        (divCc ? `${divCc.code} — ${divCc.ownName}` : (cc?.unitName ?? null)),
       budgetPlanCode: plan?.planCode ?? "-",
       budgetPlanTitle: plan?.title ?? "-",
       budgetHoldAmount: plan?.estimatedAmount ?? 0,
@@ -201,8 +209,10 @@ export async function POST(request: Request) {
   const prId = String(formData.get("prId") ?? "").trim() || null;
   const budgetPlanId = String(formData.get("budgetPlanId") ?? "").trim();
   const orgUnitId = String(formData.get("orgUnitId") ?? "").trim();
-  const divisionCostCenterId = String(formData.get("divisionCostCenterId") ?? "").trim();
   const title = String(formData.get("title") ?? "").trim();
+  const deliveryLocation = String(formData.get("deliveryLocation") ?? "").trim();
+  const rawItemSource = String(formData.get("itemSource") ?? "").trim().toUpperCase();
+  const itemName = String(formData.get("itemName") ?? "").trim();
   const specification = String(formData.get("specification") ?? "").trim();
   const volumeDescription = String(formData.get("volumeDescription") ?? "").trim();
   const neededDate = String(formData.get("neededDate") ?? "").trim();
@@ -379,22 +389,30 @@ export async function POST(request: Request) {
       };
     }
 
-    // Tipe PR selalu otomatis mengikuti tipe anggaran (CapEx/OpEx) dari Budget Hold yang dicomot
+    // Tipe PR dan Divisi selalu otomatis mengikuti Budget Hold & Cost Center yang dicomot
     const effectiveBudgetType: "CAPEX" | "OPEX" = plan.budgetType;
 
     const ccLookup = new Map(data.costCenters.map((c) => [c.id, c]));
-    const resolvedDivisionId =
-      divisionCostCenterId || existingPr?.divisionCostCenterId || "";
-    const divisionCc = resolvedDivisionId ? ccLookup.get(resolvedDivisionId) : undefined;
-
-    if (action === "submit") {
-      if (!divisionCc || divisionCc.levelType !== "UNIT" || !divisionCc.isActive) {
-        return {
-          status: 400 as const,
-          body: { ok: false, error: "Divisi wajib dipilih melalui pop-up sebelum submit PR." },
-        };
-      }
+    const planCc = ccLookup.get(plan.costCenterId);
+    let divisionCc = planCc;
+    const seenCc = new Set<string>();
+    while (divisionCc && !seenCc.has(divisionCc.id)) {
+      seenCc.add(divisionCc.id);
+      if (divisionCc.levelType === "UNIT" || !divisionCc.parentCostCenterId) break;
+      divisionCc = ccLookup.get(divisionCc.parentCostCenterId);
     }
+    const resolvedDivisionId = divisionCc?.id ?? null;
+    const resolvedDivisionName = divisionCc
+      ? `${divisionCc.code} — ${divisionCc.ownName}`
+      : (planCc?.unitName ?? null);
+
+    const effectiveItemSource: "CATALOG" | "NON_CATALOG" =
+      rawItemSource === "CATALOG" ||
+      (rawItemSource !== "NON_CATALOG" && parsedItems.some((it) => it.source === "CATALOG"))
+        ? "CATALOG"
+        : "NON_CATALOG";
+    const effectiveItemName =
+      itemName || parsedItems[0]?.itemName || "";
 
     // Gabungkan lampiran eksisting (replace tipe yang sama jika upload baru)
     const mergedAttachments: PrAttachmentRecord[] = [
@@ -410,16 +428,10 @@ export async function POST(request: Request) {
     );
 
     if (action === "submit") {
-      if (parsedItems.length === 0 && specification.length < 3) {
+      if (businessJustification.length < 10) {
         return {
           status: 400 as const,
-          body: { ok: false, error: "Spesifikasi wajib diisi minimal 3 karakter atau pilih item dari Repository Katalog." },
-        };
-      }
-      if (volumeDescription.length < 2) {
-        return {
-          status: 400 as const,
-          body: { ok: false, error: "Volume / kuantitas kebutuhan wajib diisi." },
+          body: { ok: false, error: "Latar Belakang / Justifikasi Bisnis wajib diisi minimal 10 karakter." },
         };
       }
       if (!neededDate && !needStartDate) {
@@ -434,10 +446,49 @@ export async function POST(request: Request) {
           body: { ok: false, error: "Periode Pelaksanaan Selesai tidak boleh sebelum Periode Mulai." },
         };
       }
-      if (businessJustification.length < 10) {
+      if (
+        effectiveItemSource === "CATALOG" &&
+        !parsedItems.some((it) => it.source === "CATALOG" && Boolean(it.catalogItemId))
+      ) {
         return {
           status: 400 as const,
-          body: { ok: false, error: "Justifikasi bisnis wajib diisi minimal 10 karakter." },
+          body: { ok: false, error: "Item Katalog wajib dipilih dari Repository Katalog." },
+        };
+      }
+      if (effectiveItemName.length < 2) {
+        return {
+          status: 400 as const,
+          body: { ok: false, error: "Nama Barang / Jasa wajib diisi (minimal 2 karakter)." },
+        };
+      }
+      if (specification.length < 3) {
+        return {
+          status: 400 as const,
+          body: { ok: false, error: "Spesifikasi wajib diisi minimal 3 karakter." },
+        };
+      }
+      const volMatch = volumeDescription.match(/^(\d+(?:\.\d+)?)\s*(.*)$/);
+      const parsedQty = volMatch ? Number(volMatch[1]) : 0;
+      const parsedUnit = volMatch ? volMatch[2].trim() : "";
+      if (!Number.isFinite(parsedQty) || parsedQty <= 0) {
+        return {
+          status: 400 as const,
+          body: { ok: false, error: "Quantity wajib diisi dan harus lebih dari 0." },
+        };
+      }
+      if (!parsedUnit) {
+        return {
+          status: 400 as const,
+          body: { ok: false, error: "Satuan wajib dipilih." },
+        };
+      }
+      if (deliveryLocation.length < 3) {
+        return {
+          status: 400 as const,
+          body: {
+            ok: false,
+            error: "Lokasi Pengiriman / Pelaksanaan wajib diisi (minimal 3 karakter).",
+          },
         };
       }
       if (estimatedAmount <= 0) {
@@ -483,17 +534,20 @@ export async function POST(request: Request) {
 
     if (existingPr) {
       existingPr.orgUnitId = effectiveOrgUnitId;
-      existingPr.divisionCostCenterId = divisionCc?.id ?? null;
-      existingPr.divisionName = divisionCc ? `${divisionCc.code} — ${divisionCc.ownName}` : null;
+      existingPr.divisionCostCenterId = resolvedDivisionId;
+      existingPr.divisionName = resolvedDivisionName;
       existingPr.departmentCostCenterId = null;
       existingPr.departmentName = null;
       existingPr.budgetType = effectiveBudgetType;
       existingPr.title = effectiveTitle;
+      existingPr.deliveryLocation = deliveryLocation;
       existingPr.estimatedAmount = estimatedAmount;
       existingPr.prNumber = prNumber;
       existingPr.currentVersion = nextVersion;
       existingPr.status = nextStatus;
       existingPr.userRequirement = {
+        itemSource: effectiveItemSource,
+        itemName: effectiveItemName,
         specification,
         volumeDescription,
         neededDate: neededDate || needStartDate,
@@ -528,17 +582,20 @@ export async function POST(request: Request) {
         budgetPlanId: plan.id,
         costCenterId: plan.costCenterId,
         orgUnitId: effectiveOrgUnitId,
-        divisionCostCenterId: divisionCc?.id ?? null,
-        divisionName: divisionCc ? `${divisionCc.code} — ${divisionCc.ownName}` : null,
+        divisionCostCenterId: resolvedDivisionId,
+        divisionName: resolvedDivisionName,
         departmentCostCenterId: null,
         departmentName: null,
         title: effectiveTitle,
+        deliveryLocation,
         budgetType: effectiveBudgetType,
         estimatedAmount,
         procurementMethod: null,
         currentVersion: nextVersion,
         status: nextStatus,
         userRequirement: {
+          itemSource: effectiveItemSource,
+          itemName: effectiveItemName,
           specification,
           volumeDescription,
           neededDate: neededDate || needStartDate,

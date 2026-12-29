@@ -188,9 +188,13 @@ interface ApprovalItem {
     internalApprovedByName?: string | null;
     costCenterLabel?: string;
     orgUnitLabel?: string;
+    deliveryLocation?: string;
     userRequirement?: {
+      itemSource?: "CATALOG" | "NON_CATALOG";
+      itemName?: string;
       specification: string;
       volumeDescription: string;
+      neededDate?: string;
       needStartDate: string;
       needEndDate: string;
       businessJustification: string;
@@ -1026,20 +1030,35 @@ export function ApprovalConsole() {
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div className="rounded-[6px] border border-border bg-subtle p-3">
-                        <p className="font-semibold text-ink">Unit &amp; Cost Center</p>
-                        <p className="mt-1 text-ink-secondary">{activeSelected.detail.orgUnitLabel}</p>
+                        <p className="font-semibold text-ink">Divisi, Cost Center &amp; Lokasi</p>
+                        <p className="mt-1 text-ink-secondary">Divisi: {activeSelected.detail.orgUnitLabel}</p>
                         <p className="text-ink-secondary">
                           {activeSelected.detail.costCenterLabel} ({activeSelected.detail.budgetType})
                         </p>
+                        {activeSelected.detail.deliveryLocation && (
+                          <p className="mt-1 text-ink-secondary">
+                            Lokasi: <span className="font-medium text-ink">{activeSelected.detail.deliveryLocation}</span>
+                          </p>
+                        )}
                       </div>
                       <div className="rounded-[6px] border border-border bg-subtle p-3">
                         <p className="font-semibold text-ink">User Requirement</p>
-                        <p className="mt-1 text-ink-secondary">
-                          Volume: {activeSelected.detail.userRequirement?.volumeDescription || "-"}
+                        {activeSelected.detail.userRequirement?.itemName && (
+                          <p className="mt-1 text-ink">
+                            Item:{" "}
+                            <span className="font-medium">
+                              {activeSelected.detail.userRequirement.itemName}
+                            </span>{" "}
+                            <span className="text-ink-muted">
+                              ({activeSelected.detail.userRequirement.itemSource === "CATALOG" ? "Katalog" : "Non-Katalog"})
+                            </span>
+                          </p>
+                        )}
+                        <p className="mt-0.5 text-ink-secondary">
+                          Quantity: {activeSelected.detail.userRequirement?.volumeDescription || "-"}
                         </p>
                         <p className="font-mono text-[11px] text-ink-muted">
-                          {activeSelected.detail.userRequirement?.needStartDate} s/d{" "}
-                          {activeSelected.detail.userRequirement?.needEndDate}
+                          Dibutuhkan: {activeSelected.detail.userRequirement?.neededDate || activeSelected.detail.userRequirement?.needStartDate || "-"}
                         </p>
                         <p className="mt-1 whitespace-pre-wrap text-ink-secondary">
                           {activeSelected.detail.userRequirement?.specification}

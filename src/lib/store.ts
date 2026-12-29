@@ -515,6 +515,7 @@ export interface PurchaseRequisitionRecord {
   departmentCostCenterId?: string | null;
   departmentName?: string | null;
   title: string;
+  deliveryLocation?: string;
   budgetType: "CAPEX" | "OPEX";
   estimatedAmount: number;
   procurementMethod:
@@ -535,6 +536,8 @@ export interface PurchaseRequisitionRecord {
     | "APPROVED"
     | "REJECTED";
   userRequirement: {
+    itemSource?: "CATALOG" | "NON_CATALOG";
+    itemName?: string;
     specification: string;
     volumeDescription: string;
     neededDate?: string;

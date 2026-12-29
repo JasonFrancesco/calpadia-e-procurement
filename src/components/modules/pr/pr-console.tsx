@@ -31,6 +31,7 @@ interface EligiblePlan {
   costCenterName: string;
   defaultOrgUnitId: string;
   defaultDivisionId?: string;
+  defaultDivisionLabel?: string;
   defaultDepartmentId?: string;
 }
 
@@ -114,6 +115,7 @@ interface PrRow {
   departmentCostCenterId?: string | null;
   departmentName?: string | null;
   title: string;
+  deliveryLocation?: string;
   estimatedAmount: number;
   procurementMethod: "OPEN" | "CLOSED" | null;
   currentVersion: number;
@@ -126,8 +128,11 @@ interface PrRow {
     | "APPROVED"
     | "REJECTED";
   userRequirement: {
+    itemSource?: "CATALOG" | "NON_CATALOG";
+    itemName?: string;
     specification: string;
     volumeDescription: string;
+    neededDate?: string;
     needStartDate: string;
     needEndDate: string;
     businessJustification: string;
@@ -198,17 +203,18 @@ export function PrConsole() {
     remainingBudget: number;
     budgetType: string;
     costCenterLabel: string;
+    divisionLabel: string;
   } | null>(null);
   const [existingAttachments, setExistingAttachments] = useState<PrAttachmentRow[]>([]);
   const [revisionBanner, setRevisionBanner] = useState<string | null>(null);
   const [wizardError, setWizardError] = useState<string | null>(null);
 
-  // Form fields UR & PR (Tabel 4 FSD)
+  // Form fields UR & PR
   const [orgUnitId, setOrgUnitId] = useState("");
-  const [divisionId, setDivisionId] = useState("");
-  const [divisionPickerOpen, setDivisionPickerOpen] = useState(false);
-  const [pickerSearch, setPickerSearch] = useState("");
   const [title, setTitle] = useState("");
+  const [deliveryLocation, setDeliveryLocation] = useState("");
+  const [itemSource, setItemSource] = useState<"CATALOG" | "NON_CATALOG">("NON_CATALOG");
+  const [itemName, setItemName] = useState("");
   const [specification, setSpecification] = useState("");
   const [volumeAmount, setVolumeAmount] = useState("");
   const [volumeUnit, setVolumeUnit] = useState("Unit");
@@ -235,8 +241,6 @@ export function PrConsole() {
     return { amount: trimmed, unit: "Unit" };
   };
   const [neededDate, setNeededDate] = useState("");
-  const [needStartDate, setNeedStartDate] = useState("");
-  const [needEndDate, setNeedEndDate] = useState("");
   const [businessJustification, setBusinessJustification] = useState("");
   const [prItems, setPrItems] = useState<PrItemRow[]>([]);
   const [catalogPickerOpen, setCatalogPickerOpen] = useState(false);
@@ -322,10 +326,6 @@ export function PrConsole() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (divisionPickerOpen) {
-          setDivisionPickerOpen(false);
-          return;
-        }
         if (catalogPickerOpen) {
           setCatalogPickerOpen(false);
           return;
@@ -336,11 +336,19 @@ export function PrConsole() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [catalogPickerOpen, divisionPickerOpen]);
+  }, [catalogPickerOpen]);
 
   const startNewPrFromPlan = (plan: EligiblePlan) => {
     setShowPlanPicker(false);
     setEditingPrId(null);
+    const resolvedDiv =
+      plan.defaultDivisionLabel ||
+      (() => {
+        const divNode = ccHierarchy.find((c) => c.id === plan.defaultDivisionId);
+        return divNode
+          ? `${divNode.code} — ${divNode.ownName}`
+          : `${plan.costCenterCode} — ${plan.costCenterName}`;
+      })();
     setActivePlan({
       id: plan.id,
       code: plan.planCode,
@@ -349,17 +357,18 @@ export function PrConsole() {
       remainingBudget: plan.remainingBudget ?? 0,
       budgetType: plan.budgetType,
       costCenterLabel: `${plan.costCenterCode} - ${plan.costCenterName}`,
+      divisionLabel: resolvedDiv,
     });
     setOrgUnitId(currentUserOrgUnit?.id || plan.defaultOrgUnitId || orgUnits[0]?.id || "");
-    setDivisionId(plan.defaultDivisionId ?? "");
     setTitle(plan.title);
+    setDeliveryLocation("");
+    setItemSource("NON_CATALOG");
+    setItemName("");
     setSpecification("");
     setVolumeAmount("");
     setVolumeUnit("Unit");
     const today = new Date().toISOString().slice(0, 10);
     setNeededDate(today);
-    setNeedStartDate("");
-    setNeedEndDate("");
     setBusinessJustification("");
     setPrItems([]);
     setManualEstimate(String(plan.estimatedAmount));
@@ -373,6 +382,14 @@ export function PrConsole() {
 
   const openEditPr = (pr: PrRow) => {
     setEditingPrId(pr.id);
+    const resolvedDiv =
+      pr.divisionName ||
+      (() => {
+        const divNode = ccHierarchy.find((c) => c.id === pr.divisionCostCenterId);
+        return divNode
+          ? `${divNode.code} — ${divNode.ownName}`
+          : `${pr.costCenterCode} — ${pr.costCenterName}`;
+      })();
     setActivePlan({
       id: pr.budgetPlanId,
       code: pr.budgetPlanCode,
@@ -381,20 +398,27 @@ export function PrConsole() {
       remainingBudget: pr.remainingBudget ?? 0,
       budgetType: pr.budgetType,
       costCenterLabel: `${pr.costCenterCode} - ${pr.costCenterName}`,
+      divisionLabel: resolvedDiv,
     });
     setOrgUnitId(pr.orgUnitId);
-    setDivisionId(pr.divisionCostCenterId ?? "");
     setTitle(pr.title);
+    setDeliveryLocation(pr.deliveryLocation ?? "");
+    const firstCatalogItem = pr.items.find((it) => it.source === "CATALOG");
+    const initialSource: "CATALOG" | "NON_CATALOG" =
+      pr.userRequirement.itemSource ?? (firstCatalogItem ? "CATALOG" : "NON_CATALOG");
+    setItemSource(initialSource);
+    setItemName(
+      pr.userRequirement.itemName ?? firstCatalogItem?.itemName ?? pr.items[0]?.itemName ?? "",
+    );
     setSpecification(pr.userRequirement.specification);
     const parsedVol = parseVolumeText(pr.userRequirement.volumeDescription);
-    setVolumeAmount(parsedVol.amount);
-    setVolumeUnit(parsedVol.unit);
-    setNeededDate(
-      (pr.userRequirement as { neededDate?: string }).neededDate ??
-        pr.userRequirement.needStartDate,
+    setVolumeAmount(
+      parsedVol.amount || (firstCatalogItem ? String(firstCatalogItem.quantity) : ""),
     );
-    setNeedStartDate(pr.userRequirement.needStartDate);
-    setNeedEndDate(pr.userRequirement.needEndDate);
+    setVolumeUnit(firstCatalogItem?.uom || parsedVol.unit);
+    setNeededDate(
+      pr.userRequirement.neededDate ?? pr.userRequirement.needStartDate ?? "",
+    );
     setBusinessJustification(pr.userRequirement.businessJustification);
     setPrItems(pr.items);
     setManualEstimate(String(pr.estimatedAmount));
@@ -410,50 +434,70 @@ export function PrConsole() {
     setWizardOpen(true);
   };
 
-  const addCatalogItemToPr = (cat: CatalogPickItem) => {
-    setPrItems((prev) => [
-      ...prev,
-      {
-        id: `tmp-${Date.now()}-${Math.random()}`,
-        source: "CATALOG",
-        catalogItemId: cat.id,
-        itemCode: cat.itemCode,
-        itemName: cat.name,
-        uom: cat.uom,
-        quantity: 1,
-        unitPrice: cat.currentUnitPrice,
-        subtotal: cat.currentUnitPrice,
-        specificationNote: cat.specification,
-      },
-    ]);
-    // Autofill Spesifikasi Teknis Kebutuhan dari data spesifikasi Repository Katalog
-    if (cat.specification.trim()) {
-      const line = `${cat.name}: ${cat.specification.trim()}`;
-      setSpecification((prev) => {
-        const trimmed = prev.trim();
-        if (!trimmed) return line;
-        if (trimmed.includes(cat.specification.trim())) return prev;
-        return `${trimmed}\n${line}`;
-      });
-    }
-    if (!volumeAmount.trim()) {
-      setVolumeAmount("1");
-      setVolumeUnit(cat.uom || "Unit");
+  const selectCatalogItemForUr = (cat: CatalogPickItem) => {
+    const qtyNum = Math.max(1, Number(volumeAmount) || 1);
+    const nextItem: PrItemRow = {
+      id: `tmp-${Date.now()}-${Math.random()}`,
+      source: "CATALOG",
+      catalogItemId: cat.id,
+      itemCode: cat.itemCode,
+      itemName: cat.name,
+      uom: cat.uom,
+      quantity: qtyNum,
+      unitPrice: cat.currentUnitPrice,
+      subtotal: Math.round(qtyNum * cat.currentUnitPrice),
+      specificationNote: cat.specification,
+    };
+    setItemSource("CATALOG");
+    setPrItems([nextItem]);
+    setItemName(cat.name);
+    setSpecification(cat.specification);
+    setVolumeAmount(String(qtyNum));
+    setVolumeUnit(cat.uom || "Unit");
+  };
+
+  const handleItemSourceChange = (nextSource: "CATALOG" | "NON_CATALOG") => {
+    setItemSource(nextSource);
+    if (nextSource === "NON_CATALOG") {
+      // Hapus kaitan item katalog agar Nama Barang/Jasa, Spesifikasi, & Satuan dapat diedit manual
+      const wasCatalog = prItems.some((it) => it.source === "CATALOG");
+      setPrItems([]);
+      if (wasCatalog) {
+        setItemName("");
+        setSpecification("");
+      }
+    } else {
+      // Jika beralih ke Katalog tanpa item terpilih, kosongkan nama/spesifikasi agar terisi otomatis saat memilih katalog
+      if (!prItems.some((it) => it.source === "CATALOG")) {
+        setItemName("");
+        setSpecification("");
+      }
     }
   };
 
-  const updatePrItem = (idx: number, patch: Partial<PrItemRow>) => {
-    setPrItems((prev) =>
-      prev.map((row, i) => {
-        if (i !== idx) return row;
-        const next = { ...row, ...patch };
-        next.subtotal = Math.round((Number(next.quantity) || 0) * (Number(next.unitPrice) || 0));
-        return next;
-      }),
-    );
+  const handleQuantityChange = (rawDigits: string) => {
+    const cleaned = rawDigits.replace(/\D/g, "");
+    setVolumeAmount(cleaned);
+    if (itemSource === "CATALOG" && prItems.length > 0) {
+      const qtyNum = cleaned ? Number(cleaned) : 0;
+      setPrItems((prev) =>
+        prev.map((row, i) =>
+          i === 0
+            ? {
+                ...row,
+                quantity: qtyNum,
+                subtotal: Math.round(qtyNum * (Number(row.unitPrice) || 0)),
+              }
+            : row,
+        ),
+      );
+    }
   };
 
-  const computedItemsTotal = prItems.reduce((acc, it) => acc + it.subtotal, 0);
+  const selectedCatalogRow =
+    itemSource === "CATALOG" ? (prItems.find((it) => it.source === "CATALOG") ?? null) : null;
+  const computedItemsTotal =
+    itemSource === "CATALOG" ? prItems.reduce((acc, it) => acc + it.subtotal, 0) : 0;
   const effectiveEstimate =
     computedItemsTotal > 0 ? computedItemsTotal : Math.round(Number(manualEstimate) || 0);
   const exceedsHold = activePlan ? effectiveEstimate > activePlan.holdAmount : false;
@@ -469,19 +513,42 @@ export function PrConsole() {
       if (editingPrId) fd.set("prId", editingPrId);
       fd.set("budgetPlanId", activePlan.id);
       fd.set("orgUnitId", orgUnitId);
-      fd.set("divisionCostCenterId", divisionId);
       fd.set("budgetType", activePlan.budgetType);
       fd.set("title", title);
+      fd.set("deliveryLocation", deliveryLocation);
+      fd.set("itemSource", itemSource);
+      fd.set("itemName", itemName);
       fd.set("specification", specification);
       const combinedVolume = volumeAmount.trim()
         ? `${volumeAmount.trim()} ${volumeUnit}`
         : "";
       fd.set("volumeDescription", combinedVolume);
       fd.set("neededDate", neededDate);
-      fd.set("needStartDate", needStartDate);
-      fd.set("needEndDate", needEndDate);
+      fd.set("needStartDate", neededDate);
+      fd.set("needEndDate", neededDate);
       fd.set("businessJustification", businessJustification);
-      fd.set("itemsJson", JSON.stringify(prItems));
+
+      const qtyNumeric = Math.max(0, Number(volumeAmount) || 0);
+      const itemsPayload: PrItemRow[] =
+        itemSource === "CATALOG"
+          ? prItems
+          : itemName.trim()
+            ? [
+                {
+                  id: prItems[0]?.id ?? `noncat-${Date.now()}`,
+                  source: "NON_CATALOG",
+                  catalogItemId: null,
+                  itemCode: "NON-CAT",
+                  itemName: itemName.trim(),
+                  uom: volumeUnit || "Unit",
+                  quantity: qtyNumeric,
+                  unitPrice: 0,
+                  subtotal: 0,
+                  specificationNote: specification.trim(),
+                },
+              ]
+            : [];
+      fd.set("itemsJson", JSON.stringify(itemsPayload));
       fd.set("estimatedAmount", String(effectiveEstimate));
       for (const sf of suppFiles) {
         fd.append("supportingFile", sf);
@@ -769,8 +836,14 @@ export function PrConsole() {
                   {selectedPr.title}
                 </h2>
                 <p className="mt-0.5 text-xs text-ink-secondary">
-                  Pemohon: {selectedPr.createdByName} | Unit: {selectedPr.orgUnitLabel} | Cost Center: {selectedPr.costCenterCode}
+                  Pemohon: {selectedPr.createdByName} | Divisi: {selectedPr.divisionName ?? selectedPr.orgUnitLabel} | Cost Center: {selectedPr.costCenterCode}
                 </p>
+                {selectedPr.deliveryLocation && (
+                  <p className="mt-0.5 text-xs text-ink-secondary">
+                    Lokasi Pengiriman / Pelaksanaan:{" "}
+                    <span className="font-medium text-ink">{selectedPr.deliveryLocation}</span>
+                  </p>
+                )}
               </div>
               <button
                 type="button"
@@ -799,18 +872,26 @@ export function PrConsole() {
 
             <div className="grid grid-cols-1 gap-4 text-xs sm:grid-cols-2">
               <div className="rounded-[4px] border border-border bg-subtle p-3">
-                <p className="font-semibold text-ink">Spesifikasi Teknis (UR)</p>
+                <p className="font-semibold text-ink">Barang / Jasa &amp; Spesifikasi (UR)</p>
+                {selectedPr.userRequirement.itemName && (
+                  <p className="mt-1 text-ink">
+                    <span className="font-medium">{selectedPr.userRequirement.itemName}</span>{" "}
+                    <span className="rounded-[4px] bg-panel px-1.5 py-0.5 text-[10px] font-semibold text-brand border border-border">
+                      {selectedPr.userRequirement.itemSource === "CATALOG" ? "Katalog" : "Non-Katalog"}
+                    </span>
+                  </p>
+                )}
                 <p className="mt-1 whitespace-pre-wrap text-ink-secondary">
                   {selectedPr.userRequirement.specification || "-"}
                 </p>
               </div>
               <div className="rounded-[4px] border border-border bg-subtle p-3">
-                <p className="font-semibold text-ink">Justifikasi Bisnis &amp; Jadwal</p>
+                <p className="font-semibold text-ink">Latar Belakang &amp; Jadwal</p>
                 <p className="mt-1 text-ink-secondary">
-                  Volume: {selectedPr.userRequirement.volumeDescription || "-"}
+                  Quantity: {selectedPr.userRequirement.volumeDescription || "-"}
                 </p>
                 <p className="font-mono text-[11px] text-ink-muted">
-                  Periode: {selectedPr.userRequirement.needStartDate || "-"} s/d {selectedPr.userRequirement.needEndDate || "-"}
+                  Tanggal Dibutuhkan: {selectedPr.userRequirement.neededDate || selectedPr.userRequirement.needStartDate || "-"}
                 </p>
                 <p className="mt-1 whitespace-pre-wrap text-ink-secondary">
                   {selectedPr.userRequirement.businessJustification || "-"}
@@ -1214,278 +1295,295 @@ export function PrConsole() {
                 onClick={() => setWizardStep(2)}
                 className="tab-btn"
               >
-                2. Form PR &amp; Lampiran
+                2. Form PR
               </button>
             </div>
 
             {wizardStep === 1 ? (
               <div className="mt-5 space-y-4">
-                <div>
-                  {(() => {
-                    const hasCatalogSelection = prItems.some((it) => it.source === "CATALOG");
-                    return (
-                      <>
-                        <label htmlFor="ur-spec" className="field-label">
-                          Spesifikasi <span className="text-danger">*</span>{" "}
-                          <span className="font-normal text-ink-muted">
-                            {hasCatalogSelection
-                              ? "(Otomatis dari Item Katalog, Read-Only)"
-                              : "(Isi manual jika tidak memilih item dari katalog)"}
-                          </span>
-                        </label>
-                        <textarea
-                          id="ur-spec"
-                          rows={3}
-                          readOnly={hasCatalogSelection}
-                          value={specification}
-                          onChange={(e) => {
-                            if (!hasCatalogSelection) setSpecification(e.target.value);
-                          }}
-                          placeholder={
-                            hasCatalogSelection
-                              ? "Terisi otomatis dari spesifikasi item katalog..."
-                              : "Uraikan spesifikasi kebutuhan barang/jasa..."
-                          }
-                          className={
-                            hasCatalogSelection
-                              ? "field-textarea border-border bg-subtle text-xs text-ink-secondary"
-                              : "field-textarea text-xs"
-                          }
-                        />
-                      </>
-                    );
-                  })()}
-                </div>
-
-                <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
-                  <div className="grid grid-cols-12 gap-2.5">
-                    <div className="col-span-5">
-                      <label htmlFor="ur-vol-num" className="field-label">
-                        Volume <span className="text-danger">*</span>
-                      </label>
-                      <input
-                        id="ur-vol-num"
-                        type="text"
-                        inputMode="numeric"
-                        value={volumeAmount}
-                        onChange={(e) => setVolumeAmount(e.target.value.replace(/\D/g, ""))}
-                        placeholder="Contoh: 10"
-                        className="field-control-sm font-mono"
-                      />
-                    </div>
-                    <div className="col-span-7">
-                      <label htmlFor="ur-vol-unit" className="field-label">
-                        Kuantitas / Satuan <span className="text-danger">*</span>
-                      </label>
-                      <select
-                        id="ur-vol-unit"
-                        value={volumeUnit}
-                        onChange={(e) => setVolumeUnit(e.target.value)}
-                        className="field-control-sm"
-                      >
-                        {!QUANTITY_UNIT_OPTIONS.includes(volumeUnit) && volumeUnit && (
-                          <option value={volumeUnit}>{volumeUnit}</option>
-                        )}
-                        {QUANTITY_UNIT_OPTIONS.map((opt) => (
-                          <option key={opt} value={opt}>
-                            {opt}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                  <div>
-                    <label htmlFor="ur-needed" className="field-label">
-                      Tanggal Dibutuhkan <span className="text-danger">*</span>
-                    </label>
-                    <input
-                      id="ur-needed"
-                      type="date"
-                      value={neededDate}
-                      onChange={(e) => setNeededDate(e.target.value)}
-                      className="field-control-sm"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="ur-start" className="field-label">
-                      Periode Pelaksanaan Mulai <span className="font-normal text-ink-muted">(Opsional, untuk jasa)</span>
-                    </label>
-                    <input
-                      id="ur-start"
-                      type="date"
-                      value={needStartDate}
-                      onChange={(e) => setNeedStartDate(e.target.value)}
-                      className="field-control-sm"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="ur-end" className="field-label">
-                      Periode Pelaksanaan Selesai <span className="font-normal text-ink-muted">(Opsional, untuk jasa)</span>
-                    </label>
-                    <input
-                      id="ur-end"
-                      type="date"
-                      value={needEndDate}
-                      onChange={(e) => setNeedEndDate(e.target.value)}
-                      className="field-control-sm"
-                    />
-                  </div>
-                </div>
-
+                {/* 1. Latar Belakang / Justifikasi Bisnis (Mandatory) */}
                 <div>
                   <label htmlFor="ur-just" className="field-label">
-                    Justifikasi Bisnis <span className="text-danger">*</span>{" "}
-                    <span className="font-normal text-ink-muted">(min 10 karakter saat Submit)</span>
+                    Latar Belakang / Justifikasi Bisnis <span className="text-danger">*</span>{" "}
+                    <span className="font-normal text-ink-muted">(min. 10 karakter saat Submit)</span>
                   </label>
                   <textarea
                     id="ur-just"
                     rows={3}
                     value={businessJustification}
                     onChange={(e) => setBusinessJustification(e.target.value)}
-                    placeholder="Jelaskan urgensi bisnis dan dampak operasional pengadaan ini..."
+                    placeholder="Jelaskan latar belakang, urgensi bisnis, dan dampak operasional pengadaan ini..."
                     className="field-textarea text-xs"
                   />
                 </div>
 
-                {/* Pilih Item dari Repository Katalog (Opsional, FSD Step 7) */}
-                <div className="space-y-3 rounded-[4px] border border-border bg-subtle p-3.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-xs font-semibold text-ink">
-                      Pilih Item dari Repository Katalog (Opsional)
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCatalogSearch("");
-                        setCatalogKindFilter("ALL");
-                        setCatalogCategoryFilter("ALL");
-                        setCatalogPickerOpen(true);
-                      }}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-brand bg-brand-subtle px-3 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg"
-                    >
-                      <Plus size={14} weight="bold" aria-hidden="true" />
-                      <span>Item Katalog</span>
-                    </button>
-                  </div>
+                {/* 2. Tanggal Dibutuhkan (Mandatory) */}
+                <div className="max-w-xs">
+                  <label htmlFor="ur-needed" className="field-label">
+                    Tanggal Dibutuhkan <span className="text-danger">*</span>
+                  </label>
+                  <input
+                    id="ur-needed"
+                    type="date"
+                    value={neededDate}
+                    onChange={(e) => setNeededDate(e.target.value)}
+                    className="field-control-sm"
+                  />
+                </div>
 
-                  {prItems.length > 0 && (
-                    <div className="overflow-x-auto">
-                      <table className="w-full border-collapse text-left text-xs">
-                        <thead>
-                          <tr className="border-b border-border text-ink-secondary">
-                            <th className="py-1.5 pr-2">Nama Item</th>
-                            <th className="w-24 py-1.5 pr-2">Satuan</th>
-                            <th className="w-20 py-1.5 pr-2">Qty</th>
-                            <th className="w-36 py-1.5 pr-2">Harga Satuan (Rp)</th>
-                            <th className="w-32 py-1.5 text-right">Subtotal</th>
-                            <th className="w-8 py-1.5" />
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-border">
-                          {prItems.map((row, idx) => {
-                            const isFromCatalog = row.source === "CATALOG";
-                            return (
-                              <tr key={row.id}>
-                                <td className="py-1.5 pr-2">
-                                  {isFromCatalog ? (
-                                    <div className="rounded-[4px] border border-border bg-panel/70 px-2.5 py-1.5 text-xs">
-                                      <span className="font-mono text-[11px] font-semibold text-brand">
-                                        {row.itemCode}
-                                      </span>{" "}
-                                      <span className="font-medium text-ink">{row.itemName}</span>
-                                    </div>
-                                  ) : (
-                                    <input
-                                      type="text"
-                                      aria-label={`Nama item baris ${idx + 1}`}
-                                      value={row.itemName}
-                                      onChange={(e) => updatePrItem(idx, { itemName: e.target.value })}
-                                      placeholder="Nama barang/jasa"
-                                      className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2 text-xs text-ink"
-                                    />
-                                  )}
-                                </td>
-                                <td className="py-1.5 pr-2">
-                                  {isFromCatalog ? (
-                                    <input
-                                      type="text"
-                                      readOnly
-                                      aria-label={`Satuan baris ${idx + 1}`}
-                                      value={row.uom}
-                                      className="h-8 w-full rounded-[4px] border border-border bg-panel/70 px-2 text-xs text-ink-secondary"
-                                    />
-                                  ) : (
-                                    <input
-                                      type="text"
-                                      aria-label={`Satuan baris ${idx + 1}`}
-                                      value={row.uom}
-                                      onChange={(e) => updatePrItem(idx, { uom: e.target.value })}
-                                      className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2 text-xs text-ink"
-                                    />
-                                  )}
-                                </td>
-                                <td className="py-1.5 pr-2">
-                                  <input
-                                    type="text"
-                                    inputMode="numeric"
-                                    aria-label={`Kuantitas baris ${idx + 1}`}
-                                    value={row.quantity ? String(row.quantity) : ""}
-                                    onChange={(e) => {
-                                      const d = e.target.value.replace(/\D/g, "");
-                                      updatePrItem(idx, { quantity: d ? Number(d) : 0 });
-                                    }}
-                                    className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2 font-mono text-xs text-ink"
-                                  />
-                                </td>
-                                <td className="py-1.5 pr-2">
-                                  {isFromCatalog ? (
-                                    <input
-                                      type="text"
-                                      readOnly
-                                      aria-label={`Harga satuan baris ${idx + 1}`}
-                                      value={formatIDR(row.unitPrice)}
-                                      className="h-8 w-full rounded-[4px] border border-border bg-panel/70 px-2 font-mono text-xs text-ink-secondary"
-                                    />
-                                  ) : (
-                                    <NominalInput
-                                      aria-label={`Harga satuan baris ${idx + 1}`}
-                                      value={row.unitPrice}
-                                      onValueChange={(v) =>
-                                        updatePrItem(idx, { unitPrice: Number(v || 0) })
-                                      }
-                                      className="h-8 w-full rounded-[4px] border border-border-strong bg-panel px-2 font-mono text-xs text-ink"
-                                    />
-                                  )}
-                                </td>
-                                <td className="py-1.5 text-right font-mono font-semibold tabular-nums-strict">
-                                  {formatIDR(row.subtotal)}
-                                </td>
-                                <td className="py-1.5 text-right">
-                                  <button
-                                    type="button"
-                                    aria-label={`Hapus baris ${idx + 1}`}
-                                    onClick={() => {
-                                      setPrItems((prev) => {
-                                        const next = prev.filter((_, i) => i !== idx);
-                                        const rebuiltSpec = next
-                                          .filter((r) => r.specificationNote.trim().length > 0)
-                                          .map((r) => `${r.itemName}: ${r.specificationNote.trim()}`)
-                                          .join("\n");
-                                        setSpecification(rebuiltSpec);
-                                        return next;
-                                      });
-                                    }}
-                                    className="rounded-[4px] p-1 text-danger hover:bg-danger-bg"
-                                  >
-                                    <Trash size={14} />
-                                  </button>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
+                {/* 3. Sumber Item (Katalog / Non-Katalog) - Radio Button */}
+                <fieldset className="space-y-2">
+                  <legend className="field-label">
+                    Sumber Item <span className="text-danger">*</span>
+                  </legend>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {(
+                      [
+                        {
+                          value: "CATALOG",
+                          label: "Katalog",
+                          desc: "Pilih item dari Repository Katalog (nama, spesifikasi & satuan otomatis).",
+                        },
+                        {
+                          value: "NON_CATALOG",
+                          label: "Non-Katalog",
+                          desc: "Input manual nama barang/jasa dan spesifikasi di luar katalog.",
+                        },
+                      ] as const
+                    ).map((opt) => {
+                      const active = itemSource === opt.value;
+                      return (
+                        <label
+                          key={opt.value}
+                          className={`flex cursor-pointer items-start gap-2.5 rounded-[6px] border px-3.5 py-2.5 text-xs transition-colors ${
+                            active
+                              ? "border-brand bg-brand-subtle/60 ring-1 ring-brand/30"
+                              : "border-border bg-subtle/40 hover:bg-subtle"
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name="ur-item-source"
+                            value={opt.value}
+                            checked={active}
+                            onChange={() => handleItemSourceChange(opt.value)}
+                            className="mt-0.5 accent-brand"
+                          />
+                          <div>
+                            <p className="font-semibold text-ink">{opt.label}</p>
+                            <p className="mt-0.5 text-[11px] text-ink-secondary">{opt.desc}</p>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+
+                {/* 4. Item Katalog (dari repo) - Mandatory, hanya muncul ketika Sumber Item = Katalog */}
+                {itemSource === "CATALOG" && (
+                  <div className="space-y-2 rounded-[6px] border border-brand/30 bg-brand-subtle/25 p-3.5">
+                    <label htmlFor="ur-catalog-item" className="field-label">
+                      Item Katalog (dari Repo) <span className="text-danger">*</span>
+                    </label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        id="ur-catalog-item"
+                        type="text"
+                        readOnly
+                        value={
+                          selectedCatalogRow
+                            ? `${selectedCatalogRow.itemCode} — ${selectedCatalogRow.itemName} (${formatIDR(selectedCatalogRow.unitPrice)} / ${selectedCatalogRow.uom})`
+                            : ""
+                        }
+                        placeholder="Klik tombol Pilih Item Katalog untuk memilih dari Repository Katalog..."
+                        className="field-control-sm flex-1 border-border bg-panel text-xs text-ink"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCatalogSearch("");
+                          setCatalogKindFilter("ALL");
+                          setCatalogCategoryFilter("ALL");
+                          setCatalogPickerOpen(true);
+                        }}
+                        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[6px] border border-brand bg-brand-subtle px-3 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg"
+                      >
+                        <MagnifyingGlass size={14} weight="bold" aria-hidden="true" />
+                        <span>{selectedCatalogRow ? "Ganti Item Katalog" : "Pilih Item Katalog"}</span>
+                      </button>
+                      {selectedCatalogRow && (
+                        <button
+                          type="button"
+                          aria-label="Hapus item katalog terpilih"
+                          onClick={() => {
+                            setPrItems([]);
+                            setItemName("");
+                            setSpecification("");
+                          }}
+                          className="inline-flex h-9 shrink-0 items-center gap-1 rounded-[6px] border border-danger/40 bg-danger-bg px-2.5 text-xs font-semibold text-danger hover:opacity-90"
+                        >
+                          <Trash size={14} aria-hidden="true" />
+                        </button>
+                      )}
                     </div>
+                    {selectedCatalogRow && (
+                      <p className="font-mono text-[11px] text-ink-secondary">
+                        Harga Satuan Katalog: <strong className="text-ink">{formatIDR(selectedCatalogRow.unitPrice)}</strong> / {selectedCatalogRow.uom} · Subtotal ({selectedCatalogRow.quantity} {selectedCatalogRow.uom}):{" "}
+                        <strong className="text-brand">{formatIDR(selectedCatalogRow.subtotal)}</strong>
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {/* 5. Nama Barang / Jasa (Otomatis terisi jika dari katalog) */}
+                <div>
+                  <label htmlFor="ur-item-name" className="field-label">
+                    Nama Barang / Jasa <span className="text-danger">*</span>{" "}
+                    <span className="font-normal text-ink-muted">
+                      {itemSource === "CATALOG"
+                        ? "(Otomatis dari Item Katalog)"
+                        : "(Isi nama barang atau jasa yang dibutuhkan)"}
+                    </span>
+                  </label>
+                  <input
+                    id="ur-item-name"
+                    type="text"
+                    readOnly={itemSource === "CATALOG"}
+                    value={itemName}
+                    onChange={(e) => {
+                      if (itemSource !== "CATALOG") setItemName(e.target.value);
+                    }}
+                    placeholder={
+                      itemSource === "CATALOG"
+                        ? "Terisi otomatis setelah memilih Item Katalog..."
+                        : "Contoh: Pengadaan Firewall Enterprise / Jasa Konsultasi Audit"
+                    }
+                    className={
+                      itemSource === "CATALOG"
+                        ? "field-control-sm cursor-not-allowed border-border bg-subtle text-ink-secondary"
+                        : "field-control-sm"
+                    }
+                  />
+                </div>
+
+                {/* 6. Spesifikasi (Otomatis terisi jika dari katalog) */}
+                <div>
+                  <label htmlFor="ur-spec" className="field-label">
+                    Spesifikasi <span className="text-danger">*</span>{" "}
+                    <span className="font-normal text-ink-muted">
+                      {itemSource === "CATALOG"
+                        ? "(Otomatis dari Item Katalog)"
+                        : "(Isi spesifikasi teknis barang/jasa)"}
+                    </span>
+                  </label>
+                  <textarea
+                    id="ur-spec"
+                    rows={3}
+                    readOnly={itemSource === "CATALOG"}
+                    value={specification}
+                    onChange={(e) => {
+                      if (itemSource !== "CATALOG") setSpecification(e.target.value);
+                    }}
+                    placeholder={
+                      itemSource === "CATALOG"
+                        ? "Terisi otomatis setelah memilih Item Katalog..."
+                        : "Uraikan spesifikasi teknis kebutuhan barang/jasa..."
+                    }
+                    className={
+                      itemSource === "CATALOG"
+                        ? "field-textarea cursor-not-allowed border-border bg-subtle text-xs text-ink-secondary"
+                        : "field-textarea text-xs"
+                    }
+                  />
+                </div>
+
+                {/* 7. Quantity (>0) (Mandatory) & 8. Satuan (dropdown) (Mandatory) */}
+                <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="ur-qty" className="field-label">
+                      Quantity <span className="text-danger">*</span>{" "}
+                      <span className="font-normal text-ink-muted">(&gt; 0)</span>
+                    </label>
+                    <input
+                      id="ur-qty"
+                      type="text"
+                      inputMode="numeric"
+                      value={volumeAmount}
+                      onChange={(e) => handleQuantityChange(e.target.value)}
+                      placeholder="Contoh: 10"
+                      className="field-control-sm font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="ur-uom" className="field-label">
+                      Satuan <span className="text-danger">*</span>{" "}
+                      {itemSource === "CATALOG" && (
+                        <span className="font-normal text-ink-muted">(Otomatis dari Katalog)</span>
+                      )}
+                    </label>
+                    <select
+                      id="ur-uom"
+                      value={volumeUnit}
+                      disabled={itemSource === "CATALOG"}
+                      onChange={(e) => setVolumeUnit(e.target.value)}
+                      className="field-control-sm disabled:cursor-not-allowed disabled:bg-subtle disabled:text-ink-secondary"
+                    >
+                      {!QUANTITY_UNIT_OPTIONS.includes(volumeUnit) && volumeUnit && (
+                        <option value={volumeUnit}>{volumeUnit}</option>
+                      )}
+                      {QUANTITY_UNIT_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* 9. Lampiran (Opsional) */}
+                <div className="space-y-2 border-t border-border pt-4">
+                  <label htmlFor="file-supp" className="field-label">
+                    Lampiran <span className="font-normal text-ink-muted">(Opsional — boleh lebih dari satu file, maks. {maxUploadMb} MB per file)</span>
+                  </label>
+                  <input
+                    id="file-supp"
+                    type="file"
+                    multiple
+                    accept=".pdf,.xlsx,.csv,.jpg,.jpeg,.png"
+                    onChange={(e) => {
+                      const picked = Array.from(e.target.files ?? []);
+                      if (picked.length > 0) {
+                        setSuppFiles((prev) => [...prev, ...picked]);
+                      }
+                      e.target.value = "";
+                    }}
+                    className="field-file-box"
+                  />
+                  {suppFiles.length > 0 && (
+                    <ul className="mt-2 space-y-1">
+                      {suppFiles.map((f, idx) => (
+                        <li
+                          key={`${f.name}-${idx}`}
+                          className="flex items-center justify-between rounded-[4px] border border-border bg-subtle/60 px-2.5 py-1 text-[11px] text-ink"
+                        >
+                          <span className="truncate">{f.name}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSuppFiles((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            className="ml-2 shrink-0 font-semibold text-danger hover:underline"
+                          >
+                            Hapus
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {existingAttachments.length > 0 && suppFiles.length === 0 && (
+                    <p className="mt-1 font-mono text-[11px] text-success">
+                      {existingAttachments.length} lampiran tersimpan (tetap dipakai jika tidak diganti).
+                    </p>
                   )}
                 </div>
 
@@ -1501,157 +1599,108 @@ export function PrConsole() {
               </div>
             ) : (
               <div className="mt-5 space-y-5">
-                {/* 4a. Informasi PR (Tabel 4 FSD) */}
-                {(() => {
-                  const selectedDiv = ccHierarchy.find((c) => c.id === divisionId);
-
-                  return (
-                    <div className="space-y-3">
-                      <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
-                        4a. Informasi PR
-                      </h3>
-                      <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-12">
-                        {/* Divisi (Wajib - Pop-up) */}
-                        <div className="sm:col-span-8">
-                          <label htmlFor="pr-divisi" className="field-label">
-                            Divisi <span className="text-danger">*</span>
-                          </label>
-                          <div className="flex gap-2">
-                            <input
-                              id="pr-divisi"
-                              type="text"
-                              readOnly
-                              value={
-                                selectedDiv
-                                  ? `${selectedDiv.code} — ${selectedDiv.ownName}`
-                                  : ""
-                              }
-                              placeholder="Pilih Divisi melalui pop-up..."
-                              className="field-control-sm flex-1 border-border bg-subtle text-ink"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setPickerSearch("");
-                                setDivisionPickerOpen(true);
-                              }}
-                              className="btn-secondary h-9 shrink-0 px-3 text-xs"
-                            >
-                              Pilih Divisi
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Tipe Anggaran (CapEx/OpEx) - Otomatis mengikuti Budget Hold, Read-only */}
-                        <div className="sm:col-span-4">
-                          <label htmlFor="pr-budget-type" className="field-label">
-                            Tipe Anggaran <span className="font-normal text-ink-muted">(Otomatis)</span>
-                          </label>
-                          <input
-                            id="pr-budget-type"
-                            type="text"
-                            readOnly
-                            value={activePlan.budgetType === "CAPEX" ? "CapEx" : "OpEx"}
-                            className="field-control-sm cursor-not-allowed border-border bg-subtle font-mono font-semibold text-ink"
-                          />
-                        </div>
-
-                        {/* Judul PR - Otomatis dari Rencana Belanja, bisa diperbaiki */}
-                        <div className="sm:col-span-12">
-                          <label htmlFor="pr-title" className="field-label">
-                            Judul PR <span className="text-danger">*</span>
-                          </label>
-                          <input
-                            id="pr-title"
-                            type="text"
-                            value={title}
-                            onChange={(e) => setTitle(e.target.value)}
-                            placeholder="Masukkan judul pengadaan / PR"
-                            className="field-control-sm"
-                          />
-                        </div>
-
-                        {/* Estimasi Nilai PR - > 0 dan tidak melebihi nominal Rencana Belanja */}
-                        <div className="sm:col-span-12">
-                          <label htmlFor="pr-manual-est" className="field-label">
-                            Estimasi Nilai PR (Rp) <span className="text-danger">*</span>{" "}
-                            <span className="font-normal text-ink-muted">
-                              (Harus lebih dari 0 dan tidak melebihi nominal Rencana Belanja {formatIDR(activePlan.holdAmount)})
-                            </span>
-                          </label>
-                          {computedItemsTotal > 0 ? (
-                            <input
-                              id="pr-manual-est"
-                              type="text"
-                              readOnly
-                              value={`${formatIDR(computedItemsTotal)} (dari ${prItems.length} item UR)`}
-                              className="field-control-sm border-border bg-subtle font-mono font-semibold text-brand"
-                            />
-                          ) : (
-                            <NominalInput
-                              id="pr-manual-est"
-                              value={manualEstimate}
-                              onValueChange={(v) => setManualEstimate(v)}
-                              className="field-control-sm font-mono"
-                            />
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })()}
-
-                {/* 4b. Lampiran (Opsional, multi-upload lebih dari satu file) */}
-                <div className="space-y-2 border-t border-border pt-4">
+                {/* 4a. Informasi PR */}
+                <div className="space-y-3">
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
-                    4b. Lampiran
+                    Informasi PR
                   </h3>
-                  <div>
-                    <label htmlFor="file-supp" className="field-label">
-                      Lampiran Pendukung (Opsional — boleh lebih dari satu file, maks. {maxUploadMb} MB per file)
-                    </label>
-                    <input
-                      id="file-supp"
-                      type="file"
-                      multiple
-                      accept=".pdf,.xlsx,.csv,.jpg,.jpeg,.png"
-                      onChange={(e) => {
-                        const picked = Array.from(e.target.files ?? []);
-                        if (picked.length > 0) {
-                          setSuppFiles((prev) => [...prev, ...picked]);
-                        }
-                        e.target.value = "";
-                      }}
-                      className="field-file-box"
-                    />
-                    {suppFiles.length > 0 && (
-                      <ul className="mt-2 space-y-1">
-                        {suppFiles.map((f, idx) => (
-                          <li
-                            key={`${f.name}-${idx}`}
-                            className="flex items-center justify-between rounded-[4px] border border-border bg-subtle/60 px-2.5 py-1 text-[11px] text-ink"
-                          >
-                            <span className="truncate">{f.name}</span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setSuppFiles((prev) => prev.filter((_, i) => i !== idx))
-                              }
-                              className="ml-2 shrink-0 font-semibold text-danger hover:underline"
-                            >
-                              Hapus
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    {existingAttachments.length > 0 && suppFiles.length === 0 && (
-                      <p className="mt-1 font-mono text-[11px] text-success">
-                        {existingAttachments.length} lampiran tersimpan (tetap dipakai jika tidak diganti).
-                      </p>
-                    )}
+                  <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-12">
+                    {/* Divisi (Otomatis dari Cost Center Budget Hold, Read-Only) */}
+                    <div className="sm:col-span-8">
+                      <label htmlFor="pr-divisi" className="field-label">
+                        Divisi <span className="font-normal text-ink-muted">(Otomatis)</span>
+                      </label>
+                      <input
+                        id="pr-divisi"
+                        type="text"
+                        readOnly
+                        value={activePlan.divisionLabel}
+                        className="field-control-sm cursor-not-allowed border-border bg-subtle font-medium text-ink"
+                      />
+                    </div>
+
+                    {/* Tipe Anggaran (CapEx/OpEx) - Otomatis mengikuti Budget Hold, Read-only */}
+                    <div className="sm:col-span-4">
+                      <label htmlFor="pr-budget-type" className="field-label">
+                        Tipe Anggaran <span className="font-normal text-ink-muted">(Otomatis)</span>
+                      </label>
+                      <input
+                        id="pr-budget-type"
+                        type="text"
+                        readOnly
+                        value={activePlan.budgetType === "CAPEX" ? "CapEx" : "OpEx"}
+                        className="field-control-sm cursor-not-allowed border-border bg-subtle font-mono font-semibold text-ink"
+                      />
+                    </div>
+
+                    {/* Judul PR - Otomatis dari Rencana Belanja, bisa diperbaiki */}
+                    <div className="sm:col-span-12">
+                      <label htmlFor="pr-title" className="field-label">
+                        Judul PR <span className="text-danger">*</span>
+                      </label>
+                      <input
+                        id="pr-title"
+                        type="text"
+                        value={title}
+                        onChange={(e) => setTitle(e.target.value)}
+                        placeholder="Masukkan judul pengadaan / PR"
+                        className="field-control-sm"
+                      />
+                    </div>
+
+                    {/* Lokasi Pengiriman / Pelaksanaan (Wajib diisi) */}
+                    <div className="sm:col-span-12">
+                      <label htmlFor="pr-location" className="field-label">
+                        Lokasi Pengiriman / Pelaksanaan <span className="text-danger">*</span>
+                      </label>
+                      <input
+                        id="pr-location"
+                        type="text"
+                        required
+                        value={deliveryLocation}
+                        onChange={(e) => setDeliveryLocation(e.target.value)}
+                        placeholder="Contoh: Gedung Head Office Lt. 5, Jakarta Selatan"
+                        className="field-control-sm"
+                      />
+                    </div>
+
+                    {/* Estimasi Nilai PR - > 0 dan tidak melebihi nominal Rencana Belanja */}
+                    <div className="sm:col-span-12">
+                      <label htmlFor="pr-manual-est" className="field-label">
+                        Estimasi Nilai PR (Rp) <span className="text-danger">*</span>{" "}
+                        <span className="font-normal text-ink-muted">
+                          (Harus lebih dari 0 dan tidak melebihi nominal Rencana Belanja {formatIDR(activePlan.holdAmount)})
+                        </span>
+                      </label>
+                      {computedItemsTotal > 0 ? (
+                        <input
+                          id="pr-manual-est"
+                          type="text"
+                          readOnly
+                          value={`${formatIDR(computedItemsTotal)} (otomatis dari Item Katalog · ${volumeAmount || 0} ${volumeUnit})`}
+                          className="field-control-sm cursor-not-allowed border-border bg-subtle font-mono font-semibold text-brand"
+                        />
+                      ) : (
+                        <NominalInput
+                          id="pr-manual-est"
+                          value={manualEstimate}
+                          onValueChange={(v) => setManualEstimate(v)}
+                          className="field-control-sm font-mono"
+                        />
+                      )}
+                    </div>
                   </div>
                 </div>
+
+                {(suppFiles.length > 0 || existingAttachments.length > 0) && (
+                  <div className="rounded-[6px] border border-border bg-subtle/50 px-3.5 py-2.5 text-xs text-ink-secondary">
+                    Lampiran UR terlampir:{" "}
+                    <strong className="font-mono text-ink">
+                      {suppFiles.length > 0 ? suppFiles.length : existingAttachments.length} file
+                    </strong>{" "}
+                    (kelola lampiran pada tab 1. User Requirement).
+                  </div>
+                )}
 
                 {/* Real-Time Budget Hold Comparison (pola Ramp) */}
                 <BudgetUtilizationMeter
@@ -1830,7 +1879,7 @@ export function PrConsole() {
                             <button
                               type="button"
                               onClick={() => {
-                                addCatalogItemToPr(cat);
+                                selectCatalogItemForUr(cat);
                                 setCatalogPickerOpen(false);
                               }}
                               className="inline-flex h-7 items-center rounded-[4px] bg-brand px-3 text-xs font-semibold text-brand-fg hover:bg-brand-hover"
@@ -1853,81 +1902,6 @@ export function PrConsole() {
                 >
                   Tutup
                 </button>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* POP-UP PILIH DIVISI (Tabel 4a FSD) */}
-      {divisionPickerOpen && (() => {
-        const q = pickerSearch.trim().toLowerCase();
-        const divisions = ccHierarchy.filter(
-          (c) =>
-            c.levelType === "UNIT" &&
-            (!q ||
-              c.code.toLowerCase().includes(q) ||
-              c.ownName.toLowerCase().includes(q)),
-        );
-        return (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Pilih Divisi"
-            className="calpadia-modal-backdrop fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4"
-          >
-            <div className="flex max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-[8px] border border-border bg-panel shadow-xl">
-              <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
-                <div>
-                  <h2 className="text-sm font-semibold text-ink">Pilih Divisi (Unit)</h2>
-                  <p className="text-[11px] text-ink-secondary">
-                    Pilih Divisi untuk pengajuan PR ini.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setDivisionPickerOpen(false)}
-                  aria-label="Tutup pop-up pilih divisi"
-                  className="rounded-[4px] p-1 text-ink-secondary hover:bg-subtle hover:text-ink"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-              <div className="border-b border-border px-5 py-2.5">
-                <input
-                  type="search"
-                  value={pickerSearch}
-                  onChange={(e) => setPickerSearch(e.target.value)}
-                  placeholder="Cari kode atau nama Divisi..."
-                  className="field-control-sm"
-                />
-              </div>
-              <div className="flex-1 overflow-y-auto divide-y divide-border">
-                {divisions.length === 0 ? (
-                  <p className="p-6 text-center text-xs text-ink-secondary">
-                    Tidak ada Divisi aktif yang cocok.
-                  </p>
-                ) : (
-                  divisions.map((div) => (
-                    <button
-                      key={div.id}
-                      type="button"
-                      onClick={() => {
-                        setDivisionId(div.id);
-                        setDivisionPickerOpen(false);
-                      }}
-                      className={`flex w-full items-center justify-between px-5 py-3 text-left text-xs transition-colors hover:bg-subtle ${
-                        divisionId === div.id ? "bg-brand-subtle/60" : ""
-                      }`}
-                    >
-                      <div>
-                        <span className="font-mono font-semibold text-brand">{div.code}</span>{" "}
-                        <span className="font-medium text-ink">{div.ownName}</span>
-                      </div>
-                      <span className="text-[11px] font-semibold text-brand">Pilih</span>
-                    </button>
-                  ))
-                )}
               </div>
             </div>
           </div>
