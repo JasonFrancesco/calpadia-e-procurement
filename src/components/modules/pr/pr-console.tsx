@@ -1801,18 +1801,7 @@ export function PrConsole() {
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
-                  <p className="text-xs text-ink-secondary">
-                    {!isUrComplete ? (
-                      <span className="text-warning font-medium">
-                        Lengkapi UR untuk lanjut ke Form PR: {urValidationError}
-                      </span>
-                    ) : (
-                      <span className="text-success font-medium">
-                        Semua field wajib UR sudah lengkap.
-                      </span>
-                    )}
-                  </p>
+                <div className="flex justify-end border-t border-border pt-3">
                   <button
                     type="button"
                     disabled={!isUrComplete}
