@@ -34,8 +34,10 @@ export async function GET() {
   const approvedPrs = data.purchaseRequisitions
     .filter((pr) => {
       if (pr.status !== "APPROVED") return false;
-      if (!isQsOnly) return true;
       const hps = hpsByPr.get(pr.id);
+      // PR Pengadaan Terbuka (OPEN) wajib melalui Seleksi Vendor di Modul Pengadaan dulu sebelum masuk Penyusunan HPS
+      if (pr.procurementMethod === "OPEN" && !hps) return false;
+      if (!isQsOnly) return true;
       return Boolean(hps && hps.assignedQsUserId === session.id);
     })
     .map((pr) => {

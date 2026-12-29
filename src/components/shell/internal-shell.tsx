@@ -34,6 +34,7 @@ const ROUTE_TITLES: Record<string, string> = {
   "/budgeting": "Repository Budgeting",
   "/catalog": "Repository Katalog",
   "/pr": "Purchase Requisition",
+  "/procurement": "Modul Pengadaan",
   "/hps": "Repository HPS",
   "/vendors": "Vendor Management",
   "/admin": "Administrasi Sistem",

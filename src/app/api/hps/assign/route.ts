@@ -53,6 +53,16 @@ export async function POST(request: Request) {
         body: { ok: false, error: "Hanya PR berstatus APPROVED yang dapat ditugaskan penyusunan HPS." },
       };
     }
+    if (pr.procurementMethod === "OPEN") {
+      return {
+        status: 403 as const,
+        body: {
+          ok: false,
+          error:
+            "PR dengan metode Pengadaan Terbuka wajib melalui Seleksi Vendor di Modul Pengadaan terlebih dahulu sebelum penyusunan HPS.",
+        },
+      };
+    }
 
     const existing = data.hpsDocuments.find((h) => h.prId === pr.id);
     if (existing) {

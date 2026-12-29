@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
   CheckCircle,
@@ -280,9 +281,7 @@ export function PrConsole() {
   const [eprocUrOk, setEprocUrOk] = useState(true);
   const [eprocKakOk, setEprocKakOk] = useState(true);
   const [eprocBudgetOk, setEprocBudgetOk] = useState(true);
-  const [eprocMethod, setEprocMethod] = useState<
-    "DIRECT_APPOINTMENT" | "RFQ" | "E_BIDDING" | "REVERSE_AUCTION"
-  >("RFQ");
+  const [eprocMethod, setEprocMethod] = useState<"OPEN" | "CLOSED">("OPEN");
   const [eprocNotes, setEprocNotes] = useState("");
   const [reviewing, setReviewing] = useState(false);
 
@@ -857,7 +856,7 @@ export function PrConsole() {
                         </span>
                         {pr.procurementMethod && (
                           <div className="mt-0.5 text-[11px] text-ink-muted">
-                            {pr.procurementMethod === "OPEN" ? "Terbuka" : "Tertutup"}
+                            {pr.procurementMethod === "OPEN" ? "Pengadaan Terbuka" : "Pengadaan Tertutup"}
                           </div>
                         )}
                       </td>
@@ -869,7 +868,13 @@ export function PrConsole() {
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <span className={`inline-flex rounded-[4px] px-2 py-0.5 text-xs font-semibold ${badge.cls}`}>
-                          {badge.label}
+                          {pr.status === "APPROVED"
+                            ? !canViewHps
+                              ? "Disetujui"
+                              : pr.procurementMethod === "OPEN"
+                                ? "Disetujui (Seleksi Vendor)"
+                                : "Disetujui (Siap HPS)"
+                            : badge.label}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
@@ -1149,18 +1154,28 @@ export function PrConsole() {
 
                 <fieldset className="space-y-2 text-xs">
                   <legend className="font-semibold text-ink">Metode Pengadaan (Wajib jika Sesuai)</legend>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div className="space-y-2">
                     {(
                       [
-                        { value: "DIRECT_APPOINTMENT", label: "Penunjukan Langsung" },
-                        { value: "RFQ", label: "RFQ" },
-                        { value: "E_BIDDING", label: "E-Bidding" },
-                        { value: "REVERSE_AUCTION", label: "Reverse Auction" },
+                        {
+                          value: "OPEN",
+                          label: "Pengadaan Terbuka",
+                          desc: "Seleksi vendor terlebih dahulu di Modul Pengadaan sebelum penyusunan HPS.",
+                        },
+                        {
+                          value: "CLOSED",
+                          label: "Pengadaan Tertutup",
+                          desc: "Langsung masuk ke tahap Penyusunan HPS setelah PR disetujui.",
+                        },
                       ] as const
                     ).map((opt) => (
                       <label
                         key={opt.value}
-                        className="flex items-center gap-2 rounded-[4px] border border-border px-3 py-2 text-ink"
+                        className={`flex cursor-pointer items-start gap-2.5 rounded-[6px] border px-3 py-2.5 text-ink transition-colors ${
+                          eprocMethod === opt.value
+                            ? "border-brand bg-brand-subtle/60"
+                            : "border-border bg-panel hover:bg-subtle/60"
+                        }`}
                       >
                         <input
                           type="radio"
@@ -1168,8 +1183,12 @@ export function PrConsole() {
                           value={opt.value}
                           checked={eprocMethod === opt.value}
                           onChange={() => setEprocMethod(opt.value)}
+                          className="mt-0.5 accent-brand"
                         />
-                        {opt.label}
+                        <div>
+                          <p className="font-semibold text-ink">{opt.label}</p>
+                          <p className="mt-0.5 text-[11px] text-ink-secondary">{opt.desc}</p>
+                        </div>
                       </label>
                     ))}
                   </div>
@@ -1214,7 +1233,15 @@ export function PrConsole() {
                 <dl className="ledger-rule divide-y divide-border">
                   <div className="flex justify-between py-2">
                     <dt className="text-ink-secondary">Status PR</dt>
-                    <dd className="font-semibold text-ink">{STATUS_LABEL[selectedPr.status].label}</dd>
+                    <dd className="font-semibold text-ink">
+                      {selectedPr.status === "APPROVED"
+                        ? !canViewHps
+                          ? "Disetujui"
+                          : selectedPr.procurementMethod === "OPEN"
+                            ? "Disetujui (Seleksi Vendor)"
+                            : "Disetujui (Siap HPS)"
+                        : STATUS_LABEL[selectedPr.status].label}
+                    </dd>
                   </div>
                   <div className="flex justify-between py-2">
                     <dt className="text-ink-secondary">Estimasi PR</dt>
@@ -1236,11 +1263,17 @@ export function PrConsole() {
                     <dt className="text-ink-secondary">Review Tim E-Proc</dt>
                     <dd className="text-ink">
                       {selectedPr.eprocReviewedByName
-                        ? `${selectedPr.eprocReviewedByName} (${selectedPr.procurementMethod ?? "-"})`
+                        ? `${selectedPr.eprocReviewedByName} (${
+                            selectedPr.procurementMethod === "OPEN"
+                              ? "Pengadaan Terbuka"
+                              : selectedPr.procurementMethod === "CLOSED"
+                                ? "Pengadaan Tertutup"
+                                : selectedPr.procurementMethod ?? "-"
+                          })`
                         : "Menunggu"}
                     </dd>
                   </div>
-                  {canViewHps && (
+                  {canViewHps && selectedPr.procurementMethod !== "OPEN" && (
                     <div className="flex justify-between py-2">
                       <dt className="text-ink-secondary">Status HPS</dt>
                       <dd className="font-mono text-ink">
@@ -1249,6 +1282,34 @@ export function PrConsole() {
                     </div>
                   )}
                 </dl>
+                {selectedPr.status === "APPROVED" && selectedPr.procurementMethod === "OPEN" && (
+                  <div className="rounded-[6px] border border-brand/30 bg-brand-subtle/40 p-3 space-y-2">
+                    <p className="text-[11px] text-ink-secondary">
+                      Metode <strong className="text-ink">Pengadaan Terbuka</strong>: lanjutkan ke proses Seleksi Vendor di Modul Pengadaan terlebih dahulu.
+                    </p>
+                    <Link
+                      href="/procurement"
+                      className="btn-primary h-9 w-full px-3 text-xs"
+                    >
+                      Lanjut ke Seleksi Vendor (Modul Pengadaan)
+                    </Link>
+                  </div>
+                )}
+                {selectedPr.status === "APPROVED" &&
+                  selectedPr.procurementMethod === "CLOSED" &&
+                  canViewHps && (
+                    <div className="rounded-[6px] border border-success/30 bg-success-bg/50 p-3 space-y-2">
+                      <p className="text-[11px] text-ink-secondary">
+                        Metode <strong className="text-ink">Pengadaan Tertutup</strong>: PR langsung siap masuk ke tahap Penyusunan HPS.
+                      </p>
+                      <Link
+                        href="/hps"
+                        className="btn-success h-9 w-full px-3 text-xs"
+                      >
+                        Lanjut ke Penyusunan HPS
+                      </Link>
+                    </div>
+                  )}
                 {selectedPr.revisionHistory.length > 0 && (
                   <div className="pt-2">
                     <p className="font-semibold text-ink">Riwayat Versi Submit</p>

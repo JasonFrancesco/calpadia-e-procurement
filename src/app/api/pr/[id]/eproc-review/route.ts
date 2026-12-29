@@ -8,9 +8,7 @@ import { appendAuditLog, mutateStore, queueEmailOutbox } from "@/lib/store";
 
 const reviewSchema = z.object({
   decision: z.enum(["APPROVE_EPROC", "REVISION"]),
-  procurementMethod: z
-    .enum(["DIRECT_APPOINTMENT", "RFQ", "E_BIDDING", "REVERSE_AUCTION", "OPEN", "CLOSED"])
-    .optional(),
+  procurementMethod: z.enum(["OPEN", "CLOSED"]).optional(),
   checklist: z.object({
     urComplete: z.boolean(),
     kakAttached: z.boolean(),
@@ -49,7 +47,7 @@ export async function POST(
   if (decision === "APPROVE_EPROC") {
     if (!procurementMethod) {
       return NextResponse.json(
-        { ok: false, error: "Metode pengadaan (Penunjukan Langsung / RFQ / E-Bidding / Reverse Auction) wajib dipilih jika dokumen sesuai." },
+        { ok: false, error: "Metode pengadaan (Pengadaan Terbuka / Pengadaan Tertutup) wajib dipilih jika dokumen sesuai." },
         { status: 400 },
       );
     }
@@ -123,6 +121,8 @@ export async function POST(
     }
 
     // APPROVE_EPROC -> tetapkan metode (OPEN/CLOSED) dan bentuk Dynamic Approval Matrix
+    const methodLabel =
+      procurementMethod === "OPEN" ? "Pengadaan Terbuka" : "Pengadaan Tertutup";
     pr.procurementMethod = procurementMethod!;
     pr.eprocReviewedBy = session.id;
     pr.eprocReviewedByName = session.fullName;
@@ -181,12 +181,17 @@ export async function POST(
           ? ` Selisih hold sebesar ${formatIDR(settled.releasedSurplus)} dikembalikan ke Sisa Anggaran.`
           : "";
 
+      const nextStageInfo =
+        procurementMethod === "OPEN"
+          ? "Tahap selanjutnya: Seleksi Vendor di Modul Pengadaan."
+          : "Langsung siap untuk tahap Penyusunan HPS.";
+
       if (requestor) {
         queueEmailOutbox(data, {
           to: requestor.email,
           subject: `[E-Procurement Calpadia] PR ${pr.prNumber} Disetujui Final`,
-          bodyText: `PR ${pr.prNumber} (${pr.title}, ${formatIDR(pr.estimatedAmount)}) telah lulus Review Tim E-Proc (${procurementMethod}) dan disetujui final (seluruh jenjang matrix sudah tercakup oleh Approval Internal).${surplusInfo} Siap untuk penugasan HPS.`,
-          actionUrl: "/hps",
+          bodyText: `PR ${pr.prNumber} (${pr.title}, ${formatIDR(pr.estimatedAmount)}) telah lulus Review Tim E-Proc (${methodLabel}) dan disetujui final (seluruh jenjang matrix sudah tercakup oleh Approval Internal).${surplusInfo}`,
+          actionUrl: "/pr",
         });
       }
 
@@ -206,14 +211,16 @@ export async function POST(
           realizedAmount: settled.finalPrAmount,
           releasedSurplus: settled.releasedSurplus,
         },
-        notes: `Tim E-Proc menyetujui PR ${pr.prNumber} (${procurementMethod}); ${skippedCount} jenjang matrix dilewati otomatis dan PR berstatus APPROVED (realisasi ${formatIDR(settled.finalPrAmount)}).`,
+        notes: `Tim E-Proc menyetujui PR ${pr.prNumber} (${methodLabel}); ${skippedCount} jenjang matrix dilewati otomatis dan PR berstatus APPROVED (realisasi ${formatIDR(settled.finalPrAmount)}). ${nextStageInfo}`,
       });
 
       return {
         status: 200 as const,
         body: {
           ok: true,
-          message: `Review selesai (${procurementMethod}). Seluruh jenjang matrix sudah disetujui di tahap Internal sehingga PR ${pr.prNumber} langsung berstatus Disetujui (realisasi ${formatIDR(settled.finalPrAmount)}).${surplusInfo}`,
+          procurementMethod,
+          redirectTo: procurementMethod === "OPEN" ? "/procurement" : null,
+          message: `Review selesai (${methodLabel}). Seluruh jenjang matrix sudah disetujui di tahap Internal sehingga PR ${pr.prNumber} langsung berstatus Disetujui (realisasi ${formatIDR(settled.finalPrAmount)}).${surplusInfo} ${nextStageInfo}`,
         },
       };
     }
@@ -238,8 +245,8 @@ export async function POST(
     for (const appr of approvers) {
       queueEmailOutbox(data, {
         to: appr.email,
-        subject: `[E-Procurement Calpadia] Approval Matrix PR ${pr.prNumber} (${procurementMethod})`,
-        bodyText: `PR ${pr.prNumber} (${pr.title}) senilai ${formatIDR(pr.estimatedAmount)} telah lulus Review Tim E-Proc dengan metode ${procurementMethod} dan membutuhkan Approval Matrix level ${firstPending.levelOrder} (${firstPending.requiredJobLevel}).`,
+        subject: `[E-Procurement Calpadia] Approval Matrix PR ${pr.prNumber} (${methodLabel})`,
+        bodyText: `PR ${pr.prNumber} (${pr.title}) senilai ${formatIDR(pr.estimatedAmount)} telah lulus Review Tim E-Proc dengan metode ${methodLabel} dan membutuhkan Approval Matrix level ${firstPending.levelOrder} (${firstPending.requiredJobLevel}).`,
         actionUrl: "/approvals",
       });
     }
@@ -259,14 +266,15 @@ export async function POST(
         skippedDuplicateLevels: skippedCount,
         pendingLevels: pendingSteps.length,
       },
-      notes: `Tim E-Proc meloloskan PR ${pr.prNumber} (Metode: ${procurementMethod}, ${skippedCount} jenjang dilewati otomatis, ${pendingSteps.length} jenjang menunggu).`,
+      notes: `Tim E-Proc meloloskan PR ${pr.prNumber} (Metode: ${methodLabel}, ${skippedCount} jenjang dilewati otomatis, ${pendingSteps.length} jenjang menunggu).`,
     });
 
     return {
       status: 200 as const,
       body: {
         ok: true,
-        message: `PR ${pr.prNumber} diloloskan (${procurementMethod}) ke Dynamic Approval Matrix (${skippedCount} jenjang dilewati otomatis, ${pendingSteps.length} jenjang menunggu).`,
+        procurementMethod,
+        message: `PR ${pr.prNumber} diloloskan (${methodLabel}) ke Dynamic Approval Matrix (${skippedCount} jenjang dilewati otomatis, ${pendingSteps.length} jenjang menunggu).`,
       },
     };
   });

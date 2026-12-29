@@ -1344,17 +1344,28 @@ export async function POST(
           ? ` Selisih hold sebesar ${formatIDR(settled.releasedSurplus)} otomatis dikembalikan ke Sisa Anggaran.`
           : "";
 
+      const isOpenProcurement = pr.procurementMethod === "OPEN";
       const notifyTargets = data.users.filter(
         (u) =>
           u.status === "ACTIVE" &&
           (u.id === pr.createdBy || u.roles.includes("EPROC_TEAM")),
       );
       for (const target of notifyTargets) {
+        const isTargetEproc = target.roles.includes("EPROC_TEAM") || target.roles.includes("SUPER_ADMIN");
+        const nextStepText = isOpenProcurement
+          ? " Tahap selanjutnya: Seleksi Vendor di Modul Pengadaan."
+          : isTargetEproc
+            ? " PR siap ditugaskan penyusunan HPS."
+            : "";
         queueEmailOutbox(data, {
           to: target.email,
           subject: `[E-Procurement Calpadia] PR ${pr.prNumber} Disetujui Final`,
-          bodyText: `PR ${pr.prNumber} (${pr.title}, ${formatIDR(pr.estimatedAmount)}) telah disetujui penuh hingga jenjang terakhir oleh ${session.fullName}. Status Budget Hold diperbarui ke PR Disetujui (${formatIDR(settled.finalPrAmount)}).${surplusInfo} PR siap ditugaskan penyusunan HPS.`,
-          actionUrl: "/hps",
+          bodyText: `PR ${pr.prNumber} (${pr.title}, ${formatIDR(pr.estimatedAmount)}) telah disetujui penuh hingga jenjang terakhir oleh ${session.fullName}. Status Budget Hold diperbarui ke PR Disetujui (${formatIDR(settled.finalPrAmount)}).${surplusInfo}${nextStepText}`,
+          actionUrl: isTargetEproc
+            ? isOpenProcurement
+              ? "/procurement"
+              : "/hps"
+            : "/pr",
         });
       }
 
