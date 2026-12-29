@@ -162,7 +162,7 @@ export async function GET(request: Request) {
       "Pagu",
       "Sisa Ad-hoc",
       "Total dari Bawahan",
-      "Total Anggaran",
+      "Total Pagu",
       "Sisa Tersedia",
       "Status",
     ];
@@ -197,35 +197,37 @@ export async function GET(request: Request) {
     const paguReallocs = (store.budgetReallocations ?? []).filter(
       (r) => (r.reallocationType ?? "PAGU") === "PAGU" && r.fiscalYear === fiscalYear,
     );
-    const wsRealloc = wb.addWorksheet("Riwayat_Realokasi_Pagu");
-    wsRealloc.columns = [
-      { header: "Kode", key: "code", width: 18 },
-      { header: "Tahun", key: "year", width: 10 },
-      { header: "Cost Center Sumber", key: "sources", width: 46 },
-      { header: "Cost Center Tujuan", key: "target", width: 38 },
-      { header: "Nominal Transfer", key: "amount", width: 20 },
-      { header: "Status", key: "status", width: 18 },
-      { header: "Catatan", key: "notes", width: 32 },
-    ];
-    wsRealloc.getRow(1).font = { bold: true };
-    wsRealloc.getColumn(5).numFmt = "#,##0";
-    for (const r of paguReallocs) {
-      wsRealloc.addRow({
-        code: r.reallocationCode,
-        year: r.fiscalYear,
-        sources: r.sources
-          .map((s) => `${s.sourceCostCenterCode} (-${s.amount.toLocaleString("id-ID")})`)
-          .join("; "),
-        target: `${r.targetCostCenterCode} — ${r.targetCostCenterName}`,
-        amount: r.totalAmount,
-        status:
-          r.status === "APPROVED"
-            ? "Disetujui"
-            : r.status === "REJECTED"
-              ? "Ditolak"
-              : "Menunggu Approval",
-        notes: r.notes ?? "",
-      });
+    if (paguReallocs.length > 0) {
+      const wsRealloc = wb.addWorksheet("Riwayat_Realokasi_Pagu");
+      wsRealloc.columns = [
+        { header: "Kode", key: "code", width: 18 },
+        { header: "Tahun", key: "year", width: 10 },
+        { header: "Cost Center Sumber", key: "sources", width: 46 },
+        { header: "Cost Center Tujuan", key: "target", width: 38 },
+        { header: "Nominal Transfer", key: "amount", width: 20 },
+        { header: "Status", key: "status", width: 18 },
+        { header: "Catatan", key: "notes", width: 32 },
+      ];
+      wsRealloc.getRow(1).font = { bold: true };
+      wsRealloc.getColumn(5).numFmt = "#,##0";
+      for (const r of paguReallocs) {
+        wsRealloc.addRow({
+          code: r.reallocationCode,
+          year: r.fiscalYear,
+          sources: r.sources
+            .map((s) => `${s.sourceCostCenterCode} (-${s.amount.toLocaleString("id-ID")})`)
+            .join("; "),
+          target: `${r.targetCostCenterCode} — ${r.targetCostCenterName}`,
+          amount: r.totalAmount,
+          status:
+            r.status === "APPROVED"
+              ? "Disetujui"
+              : r.status === "REJECTED"
+                ? "Ditolak"
+                : "Menunggu Approval",
+          notes: r.notes ?? "",
+        });
+      }
     }
 
     const buf = Buffer.from(await wb.xlsx.writeBuffer());

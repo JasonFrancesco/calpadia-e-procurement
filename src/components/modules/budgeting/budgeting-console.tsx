@@ -1522,6 +1522,16 @@ export function BudgetingConsole() {
                 <span>{allMasterExpanded ? "Tutup Semua" : "Buka Semua"}</span>
               </button>
             )}
+            {canViewFinanceTabs && data.costCenters.length > 0 && (
+              <a
+                href={`/api/budgeting/export?type=cost-centers&year=${rollupYear}&format=xlsx`}
+                title="Ekspor struktur Master Cost Center dalam format Excel (.xlsx)"
+                className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-success/60 bg-success-bg px-3 text-xs font-semibold text-success transition-colors hover:bg-success hover:text-white"
+              >
+                <DownloadSimple size={14} weight="bold" aria-hidden="true" />
+                <span>Ekspor Struktur (.xlsx)</span>
+              </a>
+            )}
             {isFinanceTeam && (
               <>
                 <button
