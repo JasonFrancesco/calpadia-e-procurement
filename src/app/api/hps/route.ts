@@ -26,6 +26,7 @@ export async function GET() {
   const planMap = new Map(data.budgetPlans.map((p) => [p.id, p]));
   const hpsByPr = new Map(data.hpsDocuments.map((h) => [h.prId, h]));
   const prMap = new Map(data.purchaseRequisitions.map((p) => [p.id, p]));
+  const catalogById = new Map(data.catalogItems.map((i) => [i.id, i]));
 
   const isQsOnly =
     session.roles.includes("HPS_QS") &&
@@ -72,15 +73,45 @@ export async function GET() {
     const cc = pr ? ccMap.get(pr.costCenterId) : null;
     const org = pr ? orgMap.get(pr.orgUnitId) : null;
     const plan = pr ? planMap.get(pr.budgetPlanId) : null;
+    const prItems = (pr?.items ?? []).map((item) => {
+      const cat = item.catalogItemId ? catalogById.get(item.catalogItemId) : null;
+      return {
+        id: item.id,
+        source: item.source,
+        catalogItemId: item.catalogItemId,
+        itemCode: item.itemCode,
+        itemName: item.itemName,
+        uom: item.uom,
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+        subtotal: item.subtotal,
+        specificationNote: item.specificationNote,
+        isCatalogActive: item.source === "CATALOG" ? Boolean(cat && cat.isActive) : null,
+      };
+    });
     return {
       ...h,
       prNumber: pr?.prNumber ?? "-",
       prTitle: pr?.title ?? "-",
+      prCreatedByName: pr?.createdByName ?? "-",
+      prDivisionName: pr?.divisionName ?? (cc ? `${cc.code} - ${cc.name}` : "-"),
+      prDeliveryLocation: pr?.deliveryLocation ?? "",
       prEstimatedAmount: pr?.estimatedAmount ?? 0,
       prBudgetHoldAmount: plan?.estimatedAmount ?? pr?.estimatedAmount ?? 0,
       prBudgetType: pr?.budgetType ?? "OPEX",
       prProcurementMethod: pr?.procurementMethod ?? null,
       prSpecification: pr?.userRequirement.specification ?? "",
+      prUserRequirement: {
+        itemSource: pr?.userRequirement.itemSource ?? null,
+        itemName: pr?.userRequirement.itemName ?? "",
+        specification: pr?.userRequirement.specification ?? "",
+        volumeDescription: pr?.userRequirement.volumeDescription ?? "",
+        neededDate: pr?.userRequirement.neededDate ?? pr?.userRequirement.needStartDate ?? "",
+        needStartDate: pr?.userRequirement.needStartDate ?? "",
+        needEndDate: pr?.userRequirement.needEndDate ?? "",
+        businessJustification: pr?.userRequirement.businessJustification ?? "",
+      },
+      prItems,
       prAttachments: pr?.attachments ?? [],
       costCenterLabel: cc ? `${cc.code} - ${cc.name}` : "-",
       orgUnitLabel: org ? `${org.code} - ${org.name}` : "-",
@@ -118,7 +149,6 @@ export async function GET() {
       };
     });
 
-  const catalogById = new Map(data.catalogItems.map((i) => [i.id, i]));
   const hpsTemplates = data.hpsTemplates.map((tpl) => {
     const enrichedItems = tpl.items.map((it) => {
       const cat = catalogById.get(it.catalogItemId);

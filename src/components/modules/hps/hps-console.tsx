@@ -2,10 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  CaretDown,
+  CaretRight,
   CheckCircle,
   FileText,
   LockSimple,
   MagnifyingGlass,
+  Paperclip,
   Plus,
   Stamp,
   Trash,
@@ -56,16 +59,44 @@ interface HpsItemRow {
   flaggedInactive: boolean;
 }
 
+interface PrReferenceItemRow {
+  id: string;
+  source: "CATALOG" | "NON_CATALOG";
+  catalogItemId: string | null;
+  itemCode: string;
+  itemName: string;
+  uom: string;
+  quantity: number;
+  unitPrice: number;
+  subtotal: number;
+  specificationNote: string;
+  isCatalogActive: boolean | null;
+}
+
 interface HpsDocumentRow {
   id: string;
   prId: string;
   prNumber: string;
   prTitle: string;
+  prCreatedByName: string;
+  prDivisionName: string;
+  prDeliveryLocation: string;
   prEstimatedAmount: number;
   prBudgetHoldAmount: number;
   prBudgetType: string;
   prProcurementMethod: string | null;
   prSpecification: string;
+  prUserRequirement: {
+    itemSource: "CATALOG" | "NON_CATALOG" | null;
+    itemName: string;
+    specification: string;
+    volumeDescription: string;
+    neededDate: string;
+    needStartDate: string;
+    needEndDate: string;
+    businessJustification: string;
+  };
+  prItems: PrReferenceItemRow[];
   prAttachments: { id: string; docType: string; originalName: string }[];
   costCenterLabel: string;
   orgUnitLabel: string;
@@ -146,6 +177,21 @@ const HPS_STATUS_BADGE: Record<string, { label: string; cls: string }> = {
   APPROVED_LOCKED: { label: "Disetujui - Terkunci", cls: "bg-success-bg text-success" },
 };
 
+const PROCUREMENT_METHOD_LABEL: Record<string, string> = {
+  OPEN: "Pengadaan Terbuka",
+  CLOSED: "Pengadaan Tertutup",
+  DIRECT_APPOINTMENT: "Penunjukan Langsung",
+  RFQ: "RFQ",
+  E_BIDDING: "E-Bidding",
+  REVERSE_AUCTION: "Reverse Auction",
+};
+
+const ATTACHMENT_DOC_TYPE_LABEL: Record<string, string> = {
+  KAK_DRAFT: "KAK / Spesifikasi",
+  JUSTIFICATION: "Justifikasi",
+  SUPPORTING: "Lampiran Pendukung",
+};
+
 export function HpsConsole() {
   const [tab, setTab] = useState<"pengadaan" | "templates">("pengadaan");
   const [approvedPrs, setApprovedPrs] = useState<ApprovedPrRow[]>([]);
@@ -193,6 +239,7 @@ export function HpsConsole() {
   // Workspace HPS (SCR-24)
   const workspaceRef = useRef<HTMLElement>(null);
   const [activeHpsId, setActiveHpsId] = useState<string | null>(null);
+  const [showUrPrRef, setShowUrPrRef] = useState(true);
   const [startMode, setStartMode] = useState<"blank" | "template" | null>(null);
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [draftItems, setDraftItems] = useState<HpsItemRow[]>([]);
@@ -269,7 +316,7 @@ export function HpsConsole() {
     setDraftItems(doc.items);
     setSourceTemplateId(doc.sourceTemplateId);
     setSelectedTemplateId(doc.sourceTemplateId ?? templates[0]?.id ?? "");
-    // FSD Steps 11-12: bila baru ditugaskan / draft masih kosong, tampilkan pilihan cara memulai dulu
+    // FSD Steps 11-12: bila baru ditugaskan / draft masih kosong, tampilkan referensi UR & PR terbuka penuh + pilihan cara memulai
     if (
       canEditHps &&
       !doc.isPermanentlyLocked &&
@@ -277,8 +324,10 @@ export function HpsConsole() {
       doc.items.length === 0
     ) {
       setStartMode(null);
+      setShowUrPrRef(true);
     } else {
       setStartMode(doc.sourceTemplateId ? "template" : "blank");
+      setShowUrPrRef(true);
     }
     setHpsRowErrors([]);
     setNotice(null);
@@ -339,6 +388,7 @@ export function HpsConsole() {
     setDraftItems(json.items ?? []);
     setSourceTemplateId(templateId);
     setStartMode("template");
+    setShowUrPrRef(false);
     setNotice({
       type: (json.inactiveCount ?? 0) > 0 ? "warn" : "ok",
       text:
@@ -837,6 +887,270 @@ export function HpsConsole() {
             </div>
           )}
 
+          {/* Panel Referensi Dokumen UR & PR (Read-Only) */}
+          {(() => {
+            const isChoosingStart =
+              canEditHps &&
+              !activeHps.isPermanentlyLocked &&
+              activeHps.status !== "WAIT_APPROVAL" &&
+              startMode === null;
+            const refExpanded = isChoosingStart ? true : showUrPrRef;
+            const prItems = activeHps.prItems ?? [];
+            const prItemTotal = prItems.reduce((sum, it) => sum + (it.subtotal ?? 0), 0);
+            const neededDateDisplay =
+              activeHps.prUserRequirement?.neededDate ||
+              activeHps.prUserRequirement?.needStartDate ||
+              "-";
+            const methodLabel = activeHps.prProcurementMethod
+              ? (PROCUREMENT_METHOD_LABEL[activeHps.prProcurementMethod] ??
+                  activeHps.prProcurementMethod)
+              : "-";
+
+            return (
+              <div className="overflow-hidden rounded-[8px] border border-border bg-panel">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-subtle/70 px-4 py-3">
+                  <div className="flex items-center gap-2">
+                    {!isChoosingStart && (
+                      <button
+                        type="button"
+                        onClick={() => setShowUrPrRef((v) => !v)}
+                        aria-expanded={refExpanded}
+                        aria-label="Toggle Referensi Dokumen UR & PR"
+                        className="rounded-[4px] p-0.5 text-ink-secondary hover:bg-subtle hover:text-ink"
+                      >
+                        {refExpanded ? (
+                          <CaretDown size={15} weight="bold" />
+                        ) : (
+                          <CaretRight size={15} weight="bold" />
+                        )}
+                      </button>
+                    )}
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-xs font-semibold uppercase tracking-wide text-ink">
+                          Referensi Dokumen UR &amp; PR (Read-Only)
+                        </h3>
+                        <span className="rounded-[4px] bg-brand-subtle px-2 py-0.5 font-mono text-[10px] font-semibold text-brand">
+                          {prItems.length > 0 ? `${prItems.length} item kebutuhan` : "1 item kebutuhan"}
+                        </span>
+                      </div>
+                      {!refExpanded && (
+                        <p className="mt-0.5 text-[11px] text-ink-secondary">
+                          Pemohon: {activeHps.prCreatedByName} | Dibutuhkan: {neededDateDisplay}
+                          {activeHps.prDeliveryLocation
+                            ? ` | Lokasi: ${activeHps.prDeliveryLocation}`
+                            : ""}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {!isChoosingStart && (
+                    <button
+                      type="button"
+                      onClick={() => setShowUrPrRef((v) => !v)}
+                      className="text-xs font-semibold text-brand hover:underline"
+                    >
+                      {refExpanded ? "Sembunyikan Detail UR & PR" : "Tampilkan Detail UR & PR"}
+                    </button>
+                  )}
+                </div>
+
+                {refExpanded && (
+                  <div className="space-y-4 p-4 text-xs">
+                    {/* A. Informasi PR & Pengiriman */}
+                    <div className="grid grid-cols-1 gap-3 rounded-[6px] border border-border bg-subtle/40 p-3 sm:grid-cols-2 lg:grid-cols-4">
+                      <div>
+                        <p className="text-[11px] font-semibold text-ink-muted">Pemohon (Requestor)</p>
+                        <p className="mt-0.5 font-medium text-ink">{activeHps.prCreatedByName || "-"}</p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] font-semibold text-ink-muted">Metode Pengadaan</p>
+                        <p className="mt-0.5 font-medium text-ink">{methodLabel}</p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] font-semibold text-ink-muted">Tanggal Dibutuhkan</p>
+                        <p className="mt-0.5 font-mono font-medium text-ink">{neededDateDisplay}</p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] font-semibold text-ink-muted">
+                          Lokasi Pengiriman / Pelaksanaan
+                        </p>
+                        <p className="mt-0.5 font-medium text-ink">
+                          {activeHps.prDeliveryLocation || "-"}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* B. User Requirement (UR) & Lampiran */}
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                      <div className="rounded-[6px] border border-border bg-subtle/30 p-3 md:col-span-2">
+                        <p className="text-[11px] font-semibold text-ink-muted">
+                          Latar Belakang / Justifikasi Bisnis (UR)
+                        </p>
+                        <p className="mt-1 whitespace-pre-wrap leading-relaxed text-ink">
+                          {activeHps.prUserRequirement?.businessJustification || "-"}
+                        </p>
+                      </div>
+
+                      <div className="rounded-[6px] border border-border bg-subtle/30 p-3">
+                        <p className="text-[11px] font-semibold text-ink-muted">
+                          Lampiran Pendukung UR &amp; PR ({activeHps.prAttachments.length})
+                        </p>
+                        {activeHps.prAttachments.length === 0 ? (
+                          <p className="mt-1.5 text-[11px] text-ink-secondary">
+                            Tidak ada lampiran pendukung.
+                          </p>
+                        ) : (
+                          <ul className="mt-1.5 space-y-1.5">
+                            {activeHps.prAttachments.map((att) => (
+                              <li key={att.id} className="flex items-start gap-1.5">
+                                <Paperclip
+                                  size={13}
+                                  className="mt-0.5 shrink-0 text-brand"
+                                  aria-hidden="true"
+                                />
+                                <div className="min-w-0">
+                                  <a
+                                    href={`/api/files/${att.id}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="block truncate font-medium text-brand hover:underline"
+                                    title={att.originalName}
+                                  >
+                                    {att.originalName}
+                                  </a>
+                                  <span className="text-[10px] text-ink-muted">
+                                    {ATTACHMENT_DOC_TYPE_LABEL[att.docType] ?? att.docType}
+                                  </span>
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* C. Daftar Item Kebutuhan (UR & PR) */}
+                    <div>
+                      <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-ink-secondary">
+                        Daftar Item Kebutuhan dari UR &amp; PR
+                      </p>
+                      <div className="overflow-x-auto rounded-[6px] border border-border">
+                        <table className="w-full min-w-[680px] border-collapse text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                              <th className="w-9 px-3 py-2 text-center">#</th>
+                              <th className="w-28 px-3 py-2">Sumber</th>
+                              <th className="px-3 py-2">Nama Barang / Jasa &amp; Spesifikasi</th>
+                              <th className="w-28 px-3 py-2 text-right">Qty &amp; Satuan</th>
+                              <th className="w-36 px-3 py-2 text-right">Est. Harga Satuan (PR)</th>
+                              <th className="w-36 px-3 py-2 text-right">Subtotal (PR)</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border">
+                            {prItems.length > 0 ? (
+                              prItems.map((item, idx) => (
+                                <tr key={item.id} className="hover:bg-subtle/40">
+                                  <td className="px-3 py-2 text-center font-mono text-ink-muted">
+                                    {idx + 1}
+                                  </td>
+                                  <td className="px-3 py-2 whitespace-nowrap">
+                                    <span
+                                      className={
+                                        item.source === "CATALOG"
+                                          ? "inline-flex rounded-[4px] bg-brand-subtle px-2 py-0.5 text-[10px] font-semibold text-brand"
+                                          : "inline-flex rounded-[4px] bg-subtle px-2 py-0.5 text-[10px] font-semibold text-ink-secondary"
+                                      }
+                                    >
+                                      {item.source === "CATALOG" ? "Katalog" : "Non-Katalog"}
+                                    </span>
+                                  </td>
+                                  <td className="px-3 py-2">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="font-semibold text-ink">{item.itemName}</span>
+                                      {item.source === "CATALOG" && item.itemCode && (
+                                        <span className="font-mono text-[10px] font-semibold text-brand">
+                                          ({item.itemCode})
+                                        </span>
+                                      )}
+                                      {item.source === "CATALOG" && item.isCatalogActive === true && (
+                                        <span className="rounded-[4px] bg-success-bg px-1.5 py-0.5 text-[10px] font-semibold text-success">
+                                          Katalog Aktif
+                                        </span>
+                                      )}
+                                      {item.source === "CATALOG" && item.isCatalogActive === false && (
+                                        <span className="rounded-[4px] bg-danger-bg px-1.5 py-0.5 text-[10px] font-semibold text-danger">
+                                          Katalog Nonaktif
+                                        </span>
+                                      )}
+                                    </div>
+                                    {item.specificationNote && (
+                                      <p className="mt-0.5 whitespace-pre-wrap text-[11px] text-ink-secondary">
+                                        {item.specificationNote}
+                                      </p>
+                                    )}
+                                  </td>
+                                  <td className="px-3 py-2 text-right font-mono tabular-nums-strict whitespace-nowrap text-ink">
+                                    {item.quantity} {item.uom}
+                                  </td>
+                                  <td className="px-3 py-2 text-right font-mono tabular-nums-strict whitespace-nowrap text-ink-secondary">
+                                    {item.unitPrice > 0 ? formatIDR(item.unitPrice) : "-"}
+                                  </td>
+                                  <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict whitespace-nowrap text-ink">
+                                    {item.subtotal > 0 ? formatIDR(item.subtotal) : "-"}
+                                  </td>
+                                </tr>
+                              ))
+                            ) : (
+                              <tr>
+                                <td className="px-3 py-2 text-center font-mono text-ink-muted">1</td>
+                                <td className="px-3 py-2 whitespace-nowrap">
+                                  <span className="inline-flex rounded-[4px] bg-subtle px-2 py-0.5 text-[10px] font-semibold text-ink-secondary">
+                                    {activeHps.prUserRequirement?.itemSource === "CATALOG"
+                                      ? "Katalog"
+                                      : "Non-Katalog"}
+                                  </span>
+                                </td>
+                                <td className="px-3 py-2">
+                                  <p className="font-semibold text-ink">
+                                    {activeHps.prUserRequirement?.itemName || activeHps.prTitle}
+                                  </p>
+                                  <p className="mt-0.5 whitespace-pre-wrap text-[11px] text-ink-secondary">
+                                    {activeHps.prUserRequirement?.specification ||
+                                      activeHps.prSpecification ||
+                                      "-"}
+                                  </p>
+                                </td>
+                                <td className="px-3 py-2 text-right font-mono whitespace-nowrap text-ink">
+                                  {activeHps.prUserRequirement?.volumeDescription || "-"}
+                                </td>
+                                <td className="px-3 py-2 text-right font-mono text-ink-secondary">-</td>
+                                <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict whitespace-nowrap text-ink">
+                                  {formatIDR(activeHps.prEstimatedAmount)}
+                                </td>
+                              </tr>
+                            )}
+                          </tbody>
+                          <tfoot>
+                            <tr className="border-t border-border bg-subtle/60 font-semibold">
+                              <td colSpan={5} className="px-3 py-2 text-right text-ink-secondary">
+                                Total Estimasi Nilai PR
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono tabular-nums-strict text-brand whitespace-nowrap">
+                                {formatIDR(prItemTotal > 0 ? prItemTotal : activeHps.prEstimatedAmount)}
+                              </td>
+                            </tr>
+                          </tfoot>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           {/* FSD Steps 11-13: Pilihan Cara Memulai (HPS Kosong vs Template HPS) */}
           {canEditHps &&
           !activeHps.isPermanentlyLocked &&
@@ -867,6 +1181,7 @@ export function HpsConsole() {
                       setSourceTemplateId(null);
                       setHpsRowErrors([]);
                       setStartMode("blank");
+                      setShowUrPrRef(false);
                     }}
                     className="btn-primary mt-4 h-9 w-full px-3 text-xs"
                   >
