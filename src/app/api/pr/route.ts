@@ -223,27 +223,30 @@ export async function POST(request: Request) {
   const manualEstimateRaw = Number(formData.get("estimatedAmount") ?? 0);
 
   let parsedItems: PrItemRecord[] = [];
+  let rawItemCount = 0;
   try {
     const rawArr = JSON.parse(itemsJson) as RawPrItemInput[];
     if (Array.isArray(rawArr)) {
-      parsedItems = rawArr
-        .filter((r) => (r.itemName ?? "").trim().length > 0)
-        .map((r) => {
-          const qty = Math.max(0, Number(r.quantity) || 0);
-          const price = Math.max(0, Number(r.unitPrice) || 0);
-          return {
-            id: crypto.randomUUID(),
-            source: r.source === "CATALOG" ? "CATALOG" : "NON_CATALOG",
-            catalogItemId: r.catalogItemId ? String(r.catalogItemId) : null,
-            itemCode: String(r.itemCode ?? "").trim() || "NON-CAT",
-            itemName: String(r.itemName ?? "").trim(),
-            uom: String(r.uom ?? "Unit").trim() || "Unit",
-            quantity: qty,
-            unitPrice: price,
-            subtotal: Math.round(qty * price),
-            specificationNote: String(r.specificationNote ?? "").trim(),
-          };
-        });
+      rawItemCount = rawArr.length;
+      parsedItems = rawArr.map((r) => {
+        const qty = Math.max(0, Number(r.quantity) || 0);
+        const isCat = r.source === "CATALOG";
+        const price = isCat ? Math.max(0, Number(r.unitPrice) || 0) : 0;
+        return {
+          id: crypto.randomUUID(),
+          source: isCat ? "CATALOG" : "NON_CATALOG",
+          catalogItemId: isCat && r.catalogItemId ? String(r.catalogItemId) : null,
+          itemCode: isCat
+            ? String(r.itemCode ?? "").trim() || "CAT"
+            : "NON-CAT",
+          itemName: String(r.itemName ?? "").trim(),
+          uom: String(r.uom ?? "Unit").trim() || "Unit",
+          quantity: qty,
+          unitPrice: price,
+          subtotal: isCat ? Math.round(qty * price) : 0,
+          specificationNote: String(r.specificationNote ?? "").trim(),
+        };
+      });
     }
   } catch {
     return NextResponse.json(
@@ -252,8 +255,14 @@ export async function POST(request: Request) {
     );
   }
 
-  const itemsSum = parsedItems.reduce((acc, it) => acc + it.subtotal, 0);
-  const estimatedAmount = itemsSum > 0 ? itemsSum : Math.round(Number(manualEstimateRaw) || 0);
+  const catalogItemsSum = parsedItems
+    .filter((it) => it.source === "CATALOG")
+    .reduce((acc, it) => acc + it.subtotal, 0);
+  const allCatalog = parsedItems.length > 0 && parsedItems.every((it) => it.source === "CATALOG");
+  const estimatedAmount =
+    allCatalog && catalogItemsSum > 0
+      ? catalogItemsSum
+      : Math.round(Number(manualEstimateRaw) || 0);
 
   // Simpan file lampiran (jika ada yang diunggah) dengan batas parameter max 5 MB
   const snapshotStore = await readStore();
@@ -406,13 +415,55 @@ export async function POST(request: Request) {
       ? `${divisionCc.code} — ${divisionCc.ownName}`
       : (planCc?.unitName ?? null);
 
+    const nonEmptyItems = parsedItems.filter(
+      (it) =>
+        it.itemName.length > 0 ||
+        it.specificationNote.length > 0 ||
+        Boolean(it.catalogItemId) ||
+        it.quantity > 0,
+    );
+    const itemsToValidate = parsedItems.length > 0 ? parsedItems : nonEmptyItems;
+
     const effectiveItemSource: "CATALOG" | "NON_CATALOG" =
-      rawItemSource === "CATALOG" ||
-      (rawItemSource !== "NON_CATALOG" && parsedItems.some((it) => it.source === "CATALOG"))
-        ? "CATALOG"
-        : "NON_CATALOG";
+      itemsToValidate.length > 0
+        ? itemsToValidate.every((it) => it.source === "CATALOG")
+          ? "CATALOG"
+          : itemsToValidate.some((it) => it.source === "CATALOG")
+            ? "CATALOG"
+            : "NON_CATALOG"
+        : rawItemSource === "CATALOG"
+          ? "CATALOG"
+          : "NON_CATALOG";
+
     const effectiveItemName =
-      itemName || parsedItems[0]?.itemName || "";
+      itemsToValidate.length === 1
+        ? itemsToValidate[0].itemName || itemName
+        : itemsToValidate.length > 1
+          ? `${itemsToValidate[0].itemName || "Item #1"} (+${itemsToValidate.length - 1} item lainnya)`
+          : itemName;
+
+    const effectiveSpecification =
+      itemsToValidate.length === 1
+        ? itemsToValidate[0].specificationNote || specification
+        : itemsToValidate.length > 1
+          ? itemsToValidate
+              .map(
+                (it, idx) =>
+                  `${idx + 1}. ${it.itemName || `Item #${idx + 1}`}: ${it.specificationNote || "-"}`,
+              )
+              .join("\n")
+          : specification;
+
+    const effectiveVolumeDescription =
+      itemsToValidate.length === 1
+        ? itemsToValidate[0].quantity > 0
+          ? `${itemsToValidate[0].quantity} ${itemsToValidate[0].uom}`
+          : volumeDescription
+        : itemsToValidate.length > 1
+          ? `${itemsToValidate.length} item (${itemsToValidate
+              .map((it) => `${it.quantity} ${it.uom}`)
+              .join(", ")})`
+          : volumeDescription;
 
     // Gabungkan lampiran eksisting (replace tipe yang sama jika upload baru)
     const mergedAttachments: PrAttachmentRecord[] = [
@@ -446,41 +497,60 @@ export async function POST(request: Request) {
           body: { ok: false, error: "Periode Pelaksanaan Selesai tidak boleh sebelum Periode Mulai." },
         };
       }
-      if (
-        effectiveItemSource === "CATALOG" &&
-        !parsedItems.some((it) => it.source === "CATALOG" && Boolean(it.catalogItemId))
-      ) {
+      if (rawItemCount === 0 && itemsToValidate.length === 0) {
         return {
           status: 400 as const,
-          body: { ok: false, error: "Item Katalog wajib dipilih dari Repository Katalog." },
+          body: { ok: false, error: "Minimal 1 item barang/jasa wajib diisi pada User Requirement." },
         };
       }
-      if (effectiveItemName.length < 2) {
-        return {
-          status: 400 as const,
-          body: { ok: false, error: "Nama Barang / Jasa wajib diisi (minimal 2 karakter)." },
-        };
-      }
-      if (specification.length < 3) {
-        return {
-          status: 400 as const,
-          body: { ok: false, error: "Spesifikasi wajib diisi minimal 3 karakter." },
-        };
-      }
-      const volMatch = volumeDescription.match(/^(\d+(?:\.\d+)?)\s*(.*)$/);
-      const parsedQty = volMatch ? Number(volMatch[1]) : 0;
-      const parsedUnit = volMatch ? volMatch[2].trim() : "";
-      if (!Number.isFinite(parsedQty) || parsedQty <= 0) {
-        return {
-          status: 400 as const,
-          body: { ok: false, error: "Quantity wajib diisi dan harus lebih dari 0." },
-        };
-      }
-      if (!parsedUnit) {
-        return {
-          status: 400 as const,
-          body: { ok: false, error: "Satuan wajib dipilih." },
-        };
+      for (let idx = 0; idx < itemsToValidate.length; idx++) {
+        const it = itemsToValidate[idx];
+        const prefix = itemsToValidate.length > 1 ? `Item #${idx + 1}: ` : "";
+        if (it.source === "CATALOG" && !it.catalogItemId) {
+          return {
+            status: 400 as const,
+            body: {
+              ok: false,
+              error: `${prefix}Item Katalog wajib dipilih dari Repository Katalog.`,
+            },
+          };
+        }
+        if (it.itemName.length < 2) {
+          return {
+            status: 400 as const,
+            body: {
+              ok: false,
+              error: `${prefix}Nama Barang / Jasa wajib diisi (minimal 2 karakter).`,
+            },
+          };
+        }
+        if (it.specificationNote.length < 3) {
+          return {
+            status: 400 as const,
+            body: {
+              ok: false,
+              error: `${prefix}Spesifikasi wajib diisi minimal 3 karakter.`,
+            },
+          };
+        }
+        if (!Number.isFinite(it.quantity) || it.quantity <= 0) {
+          return {
+            status: 400 as const,
+            body: {
+              ok: false,
+              error: `${prefix}Quantity wajib diisi dan harus lebih dari 0.`,
+            },
+          };
+        }
+        if (!it.uom) {
+          return {
+            status: 400 as const,
+            body: {
+              ok: false,
+              error: `${prefix}Satuan wajib dipilih.`,
+            },
+          };
+        }
       }
       if (deliveryLocation.length < 3) {
         return {
@@ -495,6 +565,15 @@ export async function POST(request: Request) {
         return {
           status: 400 as const,
           body: { ok: false, error: "Total estimasi biaya PR harus lebih besar dari Rp 0." },
+        };
+      }
+      if (catalogItemsSum > 0 && estimatedAmount < catalogItemsSum) {
+        return {
+          status: 400 as const,
+          body: {
+            ok: false,
+            error: `Estimasi Nilai PR (${formatIDR(estimatedAmount)}) tidak boleh lebih kecil dari total subtotal Item Katalog (${formatIDR(catalogItemsSum)}).`,
+          },
         };
       }
       if (budgetCheck.exceedsHold) {
@@ -548,14 +627,14 @@ export async function POST(request: Request) {
       existingPr.userRequirement = {
         itemSource: effectiveItemSource,
         itemName: effectiveItemName,
-        specification,
-        volumeDescription,
+        specification: effectiveSpecification,
+        volumeDescription: effectiveVolumeDescription,
         neededDate: neededDate || needStartDate,
         needStartDate: needStartDate || neededDate,
         needEndDate: needEndDate || needStartDate || neededDate,
         businessJustification,
       };
-      existingPr.items = parsedItems;
+      existingPr.items = itemsToValidate;
       existingPr.attachments = mergedAttachments;
       existingPr.updatedAt = now;
 
@@ -568,7 +647,7 @@ export async function POST(request: Request) {
           versionNo: nextVersion,
           title: effectiveTitle,
           estimatedAmount,
-          specification,
+          specification: effectiveSpecification,
           submittedAt: now,
           notes: isResubmit
             ? `Re-submit PR versi v${nextVersion} setelah revisi.`
@@ -596,14 +675,14 @@ export async function POST(request: Request) {
         userRequirement: {
           itemSource: effectiveItemSource,
           itemName: effectiveItemName,
-          specification,
-          volumeDescription,
+          specification: effectiveSpecification,
+          volumeDescription: effectiveVolumeDescription,
           neededDate: neededDate || needStartDate,
           needStartDate: needStartDate || neededDate,
           needEndDate: needEndDate || needStartDate || neededDate,
           businessJustification,
         },
-        items: parsedItems,
+        items: itemsToValidate,
         attachments: mergedAttachments,
         internalApprovedBy: null,
         internalApprovedByName: null,
@@ -624,7 +703,7 @@ export async function POST(request: Request) {
                   versionNo: 1,
                   title: effectiveTitle,
                   estimatedAmount,
-                  specification,
+                  specification: effectiveSpecification,
                   submittedAt: now,
                   notes: "Submit perdana PR versi v1.",
                 },

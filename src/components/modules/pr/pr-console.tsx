@@ -78,6 +78,32 @@ interface PrItemRow {
   specificationNote: string;
 }
 
+interface UrItemDraft {
+  key: string;
+  source: "CATALOG" | "NON_CATALOG";
+  catalogItemId: string | null;
+  itemCode: string;
+  itemName: string;
+  specification: string;
+  quantityText: string;
+  uom: string;
+  unitPrice: number;
+}
+
+function makeUrDraftItem(source: "CATALOG" | "NON_CATALOG" = "NON_CATALOG"): UrItemDraft {
+  return {
+    key: `ur-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    source,
+    catalogItemId: null,
+    itemCode: source === "CATALOG" ? "" : "NON-CAT",
+    itemName: "",
+    specification: "",
+    quantityText: "",
+    uom: "Unit",
+    unitPrice: 0,
+  };
+}
+
 interface PrAttachmentRow {
   id: string;
   docType: "KAK_DRAFT" | "JUSTIFICATION" | "SUPPORTING";
@@ -213,11 +239,6 @@ export function PrConsole() {
   const [orgUnitId, setOrgUnitId] = useState("");
   const [title, setTitle] = useState("");
   const [deliveryLocation, setDeliveryLocation] = useState("");
-  const [itemSource, setItemSource] = useState<"CATALOG" | "NON_CATALOG">("NON_CATALOG");
-  const [itemName, setItemName] = useState("");
-  const [specification, setSpecification] = useState("");
-  const [volumeAmount, setVolumeAmount] = useState("");
-  const [volumeUnit, setVolumeUnit] = useState("Unit");
   const QUANTITY_UNIT_OPTIONS = [
     "Unit",
     "Pcs",
@@ -242,8 +263,8 @@ export function PrConsole() {
   };
   const [neededDate, setNeededDate] = useState("");
   const [businessJustification, setBusinessJustification] = useState("");
-  const [prItems, setPrItems] = useState<PrItemRow[]>([]);
-  const [catalogPickerOpen, setCatalogPickerOpen] = useState(false);
+  const [urItems, setUrItems] = useState<UrItemDraft[]>(() => [makeUrDraftItem("NON_CATALOG")]);
+  const [catalogPickerTargetIdx, setCatalogPickerTargetIdx] = useState<number | null>(null);
   const [catalogSearch, setCatalogSearch] = useState("");
   const [catalogKindFilter, setCatalogKindFilter] = useState("ALL");
   const [catalogCategoryFilter, setCatalogCategoryFilter] = useState("ALL");
@@ -326,8 +347,8 @@ export function PrConsole() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (catalogPickerOpen) {
-          setCatalogPickerOpen(false);
+        if (catalogPickerTargetIdx !== null) {
+          setCatalogPickerTargetIdx(null);
           return;
         }
         setShowPlanPicker(false);
@@ -336,7 +357,7 @@ export function PrConsole() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [catalogPickerOpen]);
+  }, [catalogPickerTargetIdx]);
 
   const startNewPrFromPlan = (plan: EligiblePlan) => {
     setShowPlanPicker(false);
@@ -362,15 +383,11 @@ export function PrConsole() {
     setOrgUnitId(currentUserOrgUnit?.id || plan.defaultOrgUnitId || orgUnits[0]?.id || "");
     setTitle(plan.title);
     setDeliveryLocation("");
-    setItemSource("NON_CATALOG");
-    setItemName("");
-    setSpecification("");
-    setVolumeAmount("");
-    setVolumeUnit("Unit");
     const today = new Date().toISOString().slice(0, 10);
     setNeededDate(today);
     setBusinessJustification("");
-    setPrItems([]);
+    setUrItems([makeUrDraftItem("NON_CATALOG")]);
+    setCatalogPickerTargetIdx(null);
     setManualEstimate(String(plan.estimatedAmount));
     setExistingAttachments([]);
     setSuppFiles([]);
@@ -403,24 +420,41 @@ export function PrConsole() {
     setOrgUnitId(pr.orgUnitId);
     setTitle(pr.title);
     setDeliveryLocation(pr.deliveryLocation ?? "");
-    const firstCatalogItem = pr.items.find((it) => it.source === "CATALOG");
-    const initialSource: "CATALOG" | "NON_CATALOG" =
-      pr.userRequirement.itemSource ?? (firstCatalogItem ? "CATALOG" : "NON_CATALOG");
-    setItemSource(initialSource);
-    setItemName(
-      pr.userRequirement.itemName ?? firstCatalogItem?.itemName ?? pr.items[0]?.itemName ?? "",
-    );
-    setSpecification(pr.userRequirement.specification);
-    const parsedVol = parseVolumeText(pr.userRequirement.volumeDescription);
-    setVolumeAmount(
-      parsedVol.amount || (firstCatalogItem ? String(firstCatalogItem.quantity) : ""),
-    );
-    setVolumeUnit(firstCatalogItem?.uom || parsedVol.unit);
     setNeededDate(
       pr.userRequirement.neededDate ?? pr.userRequirement.needStartDate ?? "",
     );
     setBusinessJustification(pr.userRequirement.businessJustification);
-    setPrItems(pr.items);
+    if (pr.items.length > 0) {
+      setUrItems(
+        pr.items.map((it) => ({
+          key: it.id || `ur-${Math.random().toString(36).slice(2, 8)}`,
+          source: it.source,
+          catalogItemId: it.catalogItemId,
+          itemCode: it.itemCode,
+          itemName: it.itemName,
+          specification: it.specificationNote || pr.userRequirement.specification || "",
+          quantityText: it.quantity > 0 ? String(it.quantity) : "",
+          uom: it.uom || "Unit",
+          unitPrice: it.source === "CATALOG" ? it.unitPrice : 0,
+        })),
+      );
+    } else {
+      const parsedVol = parseVolumeText(pr.userRequirement.volumeDescription);
+      setUrItems([
+        {
+          key: `ur-init-${Date.now()}`,
+          source: pr.userRequirement.itemSource ?? "NON_CATALOG",
+          catalogItemId: null,
+          itemCode: "NON-CAT",
+          itemName: pr.userRequirement.itemName ?? "",
+          specification: pr.userRequirement.specification ?? "",
+          quantityText: parsedVol.amount,
+          uom: parsedVol.unit,
+          unitPrice: 0,
+        },
+      ]);
+    }
+    setCatalogPickerTargetIdx(null);
     setManualEstimate(String(pr.estimatedAmount));
     setExistingAttachments(pr.attachments);
     setSuppFiles([]);
@@ -434,72 +468,73 @@ export function PrConsole() {
     setWizardOpen(true);
   };
 
-  const selectCatalogItemForUr = (cat: CatalogPickItem) => {
-    const qtyNum = Math.max(1, Number(volumeAmount) || 1);
-    const nextItem: PrItemRow = {
-      id: `tmp-${Date.now()}-${Math.random()}`,
-      source: "CATALOG",
-      catalogItemId: cat.id,
-      itemCode: cat.itemCode,
-      itemName: cat.name,
-      uom: cat.uom,
-      quantity: qtyNum,
-      unitPrice: cat.currentUnitPrice,
-      subtotal: Math.round(qtyNum * cat.currentUnitPrice),
-      specificationNote: cat.specification,
-    };
-    setItemSource("CATALOG");
-    setPrItems([nextItem]);
-    setItemName(cat.name);
-    setSpecification(cat.specification);
-    setVolumeAmount(String(qtyNum));
-    setVolumeUnit(cat.uom || "Unit");
+  const updateUrItem = (idx: number, patch: Partial<UrItemDraft>) => {
+    setUrItems((prev) =>
+      prev.map((row, i) => (i === idx ? { ...row, ...patch } : row)),
+    );
   };
 
-  const handleItemSourceChange = (nextSource: "CATALOG" | "NON_CATALOG") => {
-    setItemSource(nextSource);
-    if (nextSource === "NON_CATALOG") {
-      // Hapus kaitan item katalog agar Nama Barang/Jasa, Spesifikasi, & Satuan dapat diedit manual
-      const wasCatalog = prItems.some((it) => it.source === "CATALOG");
-      setPrItems([]);
-      if (wasCatalog) {
-        setItemName("");
-        setSpecification("");
-      }
-    } else {
-      // Jika beralih ke Katalog tanpa item terpilih, kosongkan nama/spesifikasi agar terisi otomatis saat memilih katalog
-      if (!prItems.some((it) => it.source === "CATALOG")) {
-        setItemName("");
-        setSpecification("");
-      }
-    }
+  const handleUrItemSourceChange = (idx: number, nextSource: "CATALOG" | "NON_CATALOG") => {
+    setUrItems((prev) =>
+      prev.map((row, i) => {
+        if (i !== idx || row.source === nextSource) return row;
+        if (nextSource === "NON_CATALOG") {
+          const wasCatalog = row.source === "CATALOG" && Boolean(row.catalogItemId);
+          return {
+            ...row,
+            source: "NON_CATALOG",
+            catalogItemId: null,
+            itemCode: "NON-CAT",
+            unitPrice: 0,
+            itemName: wasCatalog ? "" : row.itemName,
+            specification: wasCatalog ? "" : row.specification,
+          };
+        }
+        return {
+          ...row,
+          source: "CATALOG",
+          catalogItemId: null,
+          itemCode: "",
+          itemName: "",
+          specification: "",
+          unitPrice: 0,
+        };
+      }),
+    );
   };
 
-  const handleQuantityChange = (rawDigits: string) => {
-    const cleaned = rawDigits.replace(/\D/g, "");
-    setVolumeAmount(cleaned);
-    if (itemSource === "CATALOG" && prItems.length > 0) {
-      const qtyNum = cleaned ? Number(cleaned) : 0;
-      setPrItems((prev) =>
-        prev.map((row, i) =>
-          i === 0
-            ? {
-                ...row,
-                quantity: qtyNum,
-                subtotal: Math.round(qtyNum * (Number(row.unitPrice) || 0)),
-              }
-            : row,
-        ),
-      );
-    }
+  const selectCatalogItemForUrRow = (idx: number, cat: CatalogPickItem) => {
+    setUrItems((prev) =>
+      prev.map((row, i) => {
+        if (i !== idx) return row;
+        const qtyNum = Math.max(1, Number(row.quantityText) || 1);
+        return {
+          ...row,
+          source: "CATALOG",
+          catalogItemId: cat.id,
+          itemCode: cat.itemCode,
+          itemName: cat.name,
+          specification: cat.specification,
+          quantityText: String(qtyNum),
+          uom: cat.uom || "Unit",
+          unitPrice: cat.currentUnitPrice,
+        };
+      }),
+    );
   };
 
-  const selectedCatalogRow =
-    itemSource === "CATALOG" ? (prItems.find((it) => it.source === "CATALOG") ?? null) : null;
-  const computedItemsTotal =
-    itemSource === "CATALOG" ? prItems.reduce((acc, it) => acc + it.subtotal, 0) : 0;
+  const catalogItemsTotal = urItems.reduce((sum, it) => {
+    if (it.source !== "CATALOG" || !it.catalogItemId) return sum;
+    const qty = Math.max(0, Number(it.quantityText) || 0);
+    return sum + Math.round(qty * it.unitPrice);
+  }, 0);
+  const allItemsAreCatalog =
+    urItems.length > 0 && urItems.every((it) => it.source === "CATALOG");
+  const hasAnyNonCatalog = urItems.some((it) => it.source === "NON_CATALOG");
   const effectiveEstimate =
-    computedItemsTotal > 0 ? computedItemsTotal : Math.round(Number(manualEstimate) || 0);
+    allItemsAreCatalog && catalogItemsTotal > 0
+      ? catalogItemsTotal
+      : Math.round(Number(manualEstimate) || 0);
   const exceedsHold = activePlan ? effectiveEstimate > activePlan.holdAmount : false;
 
   const handleSavePr = async (action: "draft" | "submit") => {
@@ -516,38 +551,37 @@ export function PrConsole() {
       fd.set("budgetType", activePlan.budgetType);
       fd.set("title", title);
       fd.set("deliveryLocation", deliveryLocation);
-      fd.set("itemSource", itemSource);
-      fd.set("itemName", itemName);
-      fd.set("specification", specification);
-      const combinedVolume = volumeAmount.trim()
-        ? `${volumeAmount.trim()} ${volumeUnit}`
-        : "";
-      fd.set("volumeDescription", combinedVolume);
       fd.set("neededDate", neededDate);
       fd.set("needStartDate", neededDate);
       fd.set("needEndDate", neededDate);
       fd.set("businessJustification", businessJustification);
 
-      const qtyNumeric = Math.max(0, Number(volumeAmount) || 0);
-      const itemsPayload: PrItemRow[] =
-        itemSource === "CATALOG"
-          ? prItems
-          : itemName.trim()
-            ? [
-                {
-                  id: prItems[0]?.id ?? `noncat-${Date.now()}`,
-                  source: "NON_CATALOG",
-                  catalogItemId: null,
-                  itemCode: "NON-CAT",
-                  itemName: itemName.trim(),
-                  uom: volumeUnit || "Unit",
-                  quantity: qtyNumeric,
-                  unitPrice: 0,
-                  subtotal: 0,
-                  specificationNote: specification.trim(),
-                },
-              ]
-            : [];
+      const itemsPayload: PrItemRow[] = urItems.map((it) => {
+        const qty = Math.max(0, Number(it.quantityText) || 0);
+        const isCat = it.source === "CATALOG";
+        const price = isCat ? it.unitPrice : 0;
+        return {
+          id: it.key,
+          source: it.source,
+          catalogItemId: isCat ? it.catalogItemId : null,
+          itemCode: isCat ? it.itemCode || "CAT" : "NON-CAT",
+          itemName: it.itemName.trim(),
+          uom: it.uom || "Unit",
+          quantity: qty,
+          unitPrice: price,
+          subtotal: isCat ? Math.round(qty * price) : 0,
+          specificationNote: it.specification.trim(),
+        };
+      });
+
+      const firstItem = itemsPayload[0];
+      fd.set("itemSource", allItemsAreCatalog ? "CATALOG" : "NON_CATALOG");
+      fd.set("itemName", firstItem?.itemName ?? "");
+      fd.set("specification", firstItem?.specificationNote ?? "");
+      fd.set(
+        "volumeDescription",
+        firstItem && firstItem.quantity > 0 ? `${firstItem.quantity} ${firstItem.uom}` : "",
+      );
       fd.set("itemsJson", JSON.stringify(itemsPayload));
       fd.set("estimatedAmount", String(effectiveEstimate));
       for (const sf of suppFiles) {
@@ -916,17 +950,32 @@ export function PrConsole() {
                       {selectedPr.items.map((it) => (
                         <tr key={it.id}>
                           <td className="px-3 py-2">
-                            <span className="font-mono text-[11px] text-brand">{it.itemCode}</span>{" "}
-                            <span className="font-medium text-ink">{it.itemName}</span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={
+                                  it.source === "CATALOG"
+                                    ? "rounded-[4px] bg-brand-subtle px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand"
+                                    : "rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-semibold text-ink-secondary"
+                                }
+                              >
+                                {it.source === "CATALOG" ? it.itemCode : "Non-Katalog"}
+                              </span>
+                              <span className="font-medium text-ink">{it.itemName}</span>
+                            </div>
+                            {it.specificationNote && (
+                              <p className="mt-0.5 text-[11px] text-ink-muted line-clamp-2">
+                                {it.specificationNote}
+                              </p>
+                            )}
                           </td>
-                          <td className="px-3 py-2 text-right font-mono tabular-nums-strict">
+                          <td className="px-3 py-2 text-right font-mono tabular-nums-strict whitespace-nowrap">
                             {it.quantity} {it.uom}
                           </td>
-                          <td className="px-3 py-2 text-right font-mono tabular-nums-strict">
-                            {formatIDR(it.unitPrice)}
+                          <td className="px-3 py-2 text-right font-mono tabular-nums-strict whitespace-nowrap">
+                            {it.source === "CATALOG" ? formatIDR(it.unitPrice) : "—"}
                           </td>
-                          <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict">
-                            {formatIDR(it.subtotal)}
+                          <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict whitespace-nowrap">
+                            {it.source === "CATALOG" ? formatIDR(it.subtotal) : "—"}
                           </td>
                         </tr>
                       ))}
@@ -1331,212 +1380,300 @@ export function PrConsole() {
                   />
                 </div>
 
-                {/* 3. Sumber Item (Katalog / Non-Katalog) - Radio Button */}
-                <fieldset className="space-y-2">
-                  <legend className="field-label">
-                    Sumber Item <span className="text-danger">*</span>
-                  </legend>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    {(
-                      [
-                        {
-                          value: "CATALOG",
-                          label: "Katalog",
-                          desc: "Pilih item dari Repository Katalog (nama, spesifikasi & satuan otomatis).",
-                        },
-                        {
-                          value: "NON_CATALOG",
-                          label: "Non-Katalog",
-                          desc: "Input manual nama barang/jasa dan spesifikasi di luar katalog.",
-                        },
-                      ] as const
-                    ).map((opt) => {
-                      const active = itemSource === opt.value;
-                      return (
-                        <label
-                          key={opt.value}
-                          className={`flex cursor-pointer items-start gap-2.5 rounded-[6px] border px-3.5 py-2.5 text-xs transition-colors ${
-                            active
-                              ? "border-brand bg-brand-subtle/60 ring-1 ring-brand/30"
-                              : "border-border bg-subtle/40 hover:bg-subtle"
-                          }`}
-                        >
-                          <input
-                            type="radio"
-                            name="ur-item-source"
-                            value={opt.value}
-                            checked={active}
-                            onChange={() => handleItemSourceChange(opt.value)}
-                            className="mt-0.5 accent-brand"
-                          />
-                          <div>
-                            <p className="font-semibold text-ink">{opt.label}</p>
-                            <p className="mt-0.5 text-[11px] text-ink-secondary">{opt.desc}</p>
-                          </div>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </fieldset>
-
-                {/* 4. Item Katalog (dari repo) - Mandatory, hanya muncul ketika Sumber Item = Katalog */}
-                {itemSource === "CATALOG" && (
-                  <div className="space-y-2 rounded-[6px] border border-brand/30 bg-brand-subtle/25 p-3.5">
-                    <label htmlFor="ur-catalog-item" className="field-label">
-                      Item Katalog (dari Repo) <span className="text-danger">*</span>
-                    </label>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <input
-                        id="ur-catalog-item"
-                        type="text"
-                        readOnly
-                        value={
-                          selectedCatalogRow
-                            ? `${selectedCatalogRow.itemCode} — ${selectedCatalogRow.itemName} (${formatIDR(selectedCatalogRow.unitPrice)} / ${selectedCatalogRow.uom})`
-                            : ""
-                        }
-                        placeholder="Klik tombol Pilih Item Katalog untuk memilih dari Repository Katalog..."
-                        className="field-control-sm flex-1 border-border bg-panel text-xs text-ink"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCatalogSearch("");
-                          setCatalogKindFilter("ALL");
-                          setCatalogCategoryFilter("ALL");
-                          setCatalogPickerOpen(true);
-                        }}
-                        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[6px] border border-brand bg-brand-subtle px-3 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg"
-                      >
-                        <MagnifyingGlass size={14} weight="bold" aria-hidden="true" />
-                        <span>{selectedCatalogRow ? "Ganti Item Katalog" : "Pilih Item Katalog"}</span>
-                      </button>
-                      {selectedCatalogRow && (
-                        <button
-                          type="button"
-                          aria-label="Hapus item katalog terpilih"
-                          onClick={() => {
-                            setPrItems([]);
-                            setItemName("");
-                            setSpecification("");
-                          }}
-                          className="inline-flex h-9 shrink-0 items-center gap-1 rounded-[6px] border border-danger/40 bg-danger-bg px-2.5 text-xs font-semibold text-danger hover:opacity-90"
-                        >
-                          <Trash size={14} aria-hidden="true" />
-                        </button>
-                      )}
+                {/* 3-8. Daftar Item Kebutuhan (Mendukung Multiple Item: Katalog / Non-Katalog) */}
+                <div className="space-y-3 border-t border-border pt-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-xs font-semibold uppercase tracking-wide text-ink">
+                        Daftar Item Kebutuhan ({urItems.length} Item)
+                      </h3>
+                      <p className="mt-0.5 text-[11px] text-ink-secondary">
+                        Tambahkan satu atau beberapa item barang/jasa (dapat memilih Katalog maupun Non-Katalog).
+                      </p>
                     </div>
-                    {selectedCatalogRow && (
-                      <p className="font-mono text-[11px] text-ink-secondary">
-                        Harga Satuan Katalog: <strong className="text-ink">{formatIDR(selectedCatalogRow.unitPrice)}</strong> / {selectedCatalogRow.uom} · Subtotal ({selectedCatalogRow.quantity} {selectedCatalogRow.uom}):{" "}
-                        <strong className="text-brand">{formatIDR(selectedCatalogRow.subtotal)}</strong>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setUrItems((prev) => [...prev, makeUrDraftItem("NON_CATALOG")])
+                      }
+                      className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-brand bg-brand-subtle px-3 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg"
+                    >
+                      <Plus size={14} weight="bold" aria-hidden="true" />
+                      <span>Tambah Item</span>
+                    </button>
+                  </div>
+
+                  {urItems.map((item, idx) => {
+                    const isCatalog = item.source === "CATALOG";
+                    const qtyNum = Math.max(0, Number(item.quantityText) || 0);
+                    const rowSubtotal = isCatalog ? Math.round(qtyNum * item.unitPrice) : 0;
+
+                    return (
+                      <div
+                        key={item.key}
+                        className="space-y-3.5 rounded-[8px] border border-border bg-subtle/25 p-4"
+                      >
+                        <div className="flex items-center justify-between border-b border-border/70 pb-2">
+                          <span className="text-xs font-semibold text-brand">
+                            Item #{idx + 1}
+                          </span>
+                          {urItems.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setUrItems((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="inline-flex items-center gap-1 rounded-[4px] px-2 py-1 text-xs font-semibold text-danger hover:bg-danger-bg"
+                            >
+                              <Trash size={13} aria-hidden="true" />
+                              <span>Hapus Item</span>
+                            </button>
+                          )}
+                        </div>
+
+                        {/* 3. Sumber Item (Katalog / Non-Katalog) - Radio Button */}
+                        <fieldset className="space-y-2">
+                          <legend className="field-label">
+                            Sumber Item <span className="text-danger">*</span>
+                          </legend>
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            {(
+                              [
+                                {
+                                  value: "CATALOG",
+                                  label: "Katalog",
+                                  desc: "Pilih item dari Repository Katalog (nama, spesifikasi & satuan otomatis).",
+                                },
+                                {
+                                  value: "NON_CATALOG",
+                                  label: "Non-Katalog",
+                                  desc: "Input manual nama barang/jasa dan spesifikasi di luar katalog.",
+                                },
+                              ] as const
+                            ).map((opt) => {
+                              const active = item.source === opt.value;
+                              return (
+                                <label
+                                  key={opt.value}
+                                  className={`flex cursor-pointer items-start gap-2.5 rounded-[6px] border px-3.5 py-2.5 text-xs transition-colors ${
+                                    active
+                                      ? "border-brand bg-brand-subtle/60 ring-1 ring-brand/30"
+                                      : "border-border bg-panel hover:bg-subtle"
+                                  }`}
+                                >
+                                  <input
+                                    type="radio"
+                                    name={`ur-item-source-${item.key}`}
+                                    value={opt.value}
+                                    checked={active}
+                                    onChange={() => handleUrItemSourceChange(idx, opt.value)}
+                                    className="mt-0.5 accent-brand"
+                                  />
+                                  <div>
+                                    <p className="font-semibold text-ink">{opt.label}</p>
+                                    <p className="mt-0.5 text-[11px] text-ink-secondary">{opt.desc}</p>
+                                  </div>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </fieldset>
+
+                        {/* 4. Item Katalog (dari repo) - Mandatory, hanya muncul ketika Sumber Item = Katalog */}
+                        {isCatalog && (
+                          <div className="space-y-2 rounded-[6px] border border-brand/30 bg-brand-subtle/25 p-3.5">
+                            <label htmlFor={`ur-catalog-item-${idx}`} className="field-label">
+                              Item Katalog (dari Repo) <span className="text-danger">*</span>
+                            </label>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <input
+                                id={`ur-catalog-item-${idx}`}
+                                type="text"
+                                readOnly
+                                value={
+                                  item.catalogItemId
+                                    ? `${item.itemCode} — ${item.itemName} (${formatIDR(item.unitPrice)} / ${item.uom})`
+                                    : ""
+                                }
+                                placeholder="Klik tombol Pilih Item Katalog untuk memilih dari Repository Katalog..."
+                                className="field-control-sm flex-1 border-border bg-panel text-xs text-ink"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCatalogSearch("");
+                                  setCatalogKindFilter("ALL");
+                                  setCatalogCategoryFilter("ALL");
+                                  setCatalogPickerTargetIdx(idx);
+                                }}
+                                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[6px] border border-brand bg-brand-subtle px-3 text-xs font-semibold text-brand hover:bg-brand hover:text-brand-fg"
+                              >
+                                <MagnifyingGlass size={14} weight="bold" aria-hidden="true" />
+                                <span>
+                                  {item.catalogItemId ? "Ganti Item Katalog" : "Pilih Item Katalog"}
+                                </span>
+                              </button>
+                              {item.catalogItemId && (
+                                <button
+                                  type="button"
+                                  aria-label={`Kosongkan item katalog baris ${idx + 1}`}
+                                  onClick={() =>
+                                    updateUrItem(idx, {
+                                      catalogItemId: null,
+                                      itemCode: "",
+                                      itemName: "",
+                                      specification: "",
+                                      unitPrice: 0,
+                                    })
+                                  }
+                                  className="inline-flex h-9 shrink-0 items-center gap-1 rounded-[6px] border border-danger/40 bg-danger-bg px-2.5 text-xs font-semibold text-danger hover:opacity-90"
+                                >
+                                  <Trash size={14} aria-hidden="true" />
+                                </button>
+                              )}
+                            </div>
+                            {item.catalogItemId && (
+                              <p className="font-mono text-[11px] text-ink-secondary">
+                                Harga Satuan Katalog:{" "}
+                                <strong className="text-ink">{formatIDR(item.unitPrice)}</strong> /{" "}
+                                {item.uom} · Subtotal ({qtyNum} {item.uom}):{" "}
+                                <strong className="text-brand">{formatIDR(rowSubtotal)}</strong>
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        {/* 5. Nama Barang / Jasa (Otomatis terisi jika dari katalog) */}
+                        <div>
+                          <label htmlFor={`ur-item-name-${idx}`} className="field-label">
+                            Nama Barang / Jasa <span className="text-danger">*</span>{" "}
+                            <span className="font-normal text-ink-muted">
+                              {isCatalog
+                                ? "(Otomatis dari Item Katalog)"
+                                : "(Isi nama barang atau jasa yang dibutuhkan)"}
+                            </span>
+                          </label>
+                          <input
+                            id={`ur-item-name-${idx}`}
+                            type="text"
+                            readOnly={isCatalog}
+                            value={item.itemName}
+                            onChange={(e) => {
+                              if (!isCatalog) updateUrItem(idx, { itemName: e.target.value });
+                            }}
+                            placeholder={
+                              isCatalog
+                                ? "Terisi otomatis setelah memilih Item Katalog..."
+                                : "Contoh: Pengadaan Firewall Enterprise / Jasa Konsultasi Audit"
+                            }
+                            className={
+                              isCatalog
+                                ? "field-control-sm cursor-not-allowed border-border bg-subtle text-ink-secondary"
+                                : "field-control-sm bg-panel"
+                            }
+                          />
+                        </div>
+
+                        {/* 6. Spesifikasi (Otomatis terisi jika dari katalog) */}
+                        <div>
+                          <label htmlFor={`ur-spec-${idx}`} className="field-label">
+                            Spesifikasi <span className="text-danger">*</span>{" "}
+                            <span className="font-normal text-ink-muted">
+                              {isCatalog
+                                ? "(Otomatis dari Item Katalog)"
+                                : "(Isi spesifikasi teknis barang/jasa)"}
+                            </span>
+                          </label>
+                          <textarea
+                            id={`ur-spec-${idx}`}
+                            rows={2}
+                            readOnly={isCatalog}
+                            value={item.specification}
+                            onChange={(e) => {
+                              if (!isCatalog) updateUrItem(idx, { specification: e.target.value });
+                            }}
+                            placeholder={
+                              isCatalog
+                                ? "Terisi otomatis setelah memilih Item Katalog..."
+                                : "Uraikan spesifikasi teknis kebutuhan barang/jasa..."
+                            }
+                            className={
+                              isCatalog
+                                ? "field-textarea cursor-not-allowed border-border bg-subtle text-xs text-ink-secondary"
+                                : "field-textarea bg-panel text-xs"
+                            }
+                          />
+                        </div>
+
+                        {/* 7. Quantity (>0) (Mandatory) & 8. Satuan (dropdown) (Mandatory) */}
+                        <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+                          <div>
+                            <label htmlFor={`ur-qty-${idx}`} className="field-label">
+                              Quantity <span className="text-danger">*</span>{" "}
+                              <span className="font-normal text-ink-muted">(&gt; 0)</span>
+                            </label>
+                            <input
+                              id={`ur-qty-${idx}`}
+                              type="text"
+                              inputMode="numeric"
+                              value={item.quantityText}
+                              onChange={(e) =>
+                                updateUrItem(idx, {
+                                  quantityText: e.target.value.replace(/\D/g, ""),
+                                })
+                              }
+                              placeholder="Contoh: 10"
+                              className="field-control-sm bg-panel font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label htmlFor={`ur-uom-${idx}`} className="field-label">
+                              Satuan <span className="text-danger">*</span>{" "}
+                              {isCatalog && (
+                                <span className="font-normal text-ink-muted">
+                                  (Otomatis dari Katalog)
+                                </span>
+                              )}
+                            </label>
+                            <select
+                              id={`ur-uom-${idx}`}
+                              value={item.uom}
+                              disabled={isCatalog}
+                              onChange={(e) => updateUrItem(idx, { uom: e.target.value })}
+                              className="field-control-sm bg-panel disabled:cursor-not-allowed disabled:bg-subtle disabled:text-ink-secondary"
+                            >
+                              {!QUANTITY_UNIT_OPTIONS.includes(item.uom) && item.uom && (
+                                <option value={item.uom}>{item.uom}</option>
+                              )}
+                              {QUANTITY_UNIT_OPTIONS.map((opt) => (
+                                <option key={opt} value={opt}>
+                                  {opt}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setUrItems((prev) => [...prev, makeUrDraftItem("NON_CATALOG")])
+                      }
+                      className="btn-secondary h-8 px-3 text-xs"
+                    >
+                      <Plus size={14} weight="bold" aria-hidden="true" />
+                      <span>Tambah Item Lainnya</span>
+                    </button>
+                    {catalogItemsTotal > 0 && (
+                      <p className="font-mono text-xs text-ink-secondary">
+                        Total Item Katalog:{" "}
+                        <strong className="text-brand">{formatIDR(catalogItemsTotal)}</strong>
                       </p>
                     )}
-                  </div>
-                )}
-
-                {/* 5. Nama Barang / Jasa (Otomatis terisi jika dari katalog) */}
-                <div>
-                  <label htmlFor="ur-item-name" className="field-label">
-                    Nama Barang / Jasa <span className="text-danger">*</span>{" "}
-                    <span className="font-normal text-ink-muted">
-                      {itemSource === "CATALOG"
-                        ? "(Otomatis dari Item Katalog)"
-                        : "(Isi nama barang atau jasa yang dibutuhkan)"}
-                    </span>
-                  </label>
-                  <input
-                    id="ur-item-name"
-                    type="text"
-                    readOnly={itemSource === "CATALOG"}
-                    value={itemName}
-                    onChange={(e) => {
-                      if (itemSource !== "CATALOG") setItemName(e.target.value);
-                    }}
-                    placeholder={
-                      itemSource === "CATALOG"
-                        ? "Terisi otomatis setelah memilih Item Katalog..."
-                        : "Contoh: Pengadaan Firewall Enterprise / Jasa Konsultasi Audit"
-                    }
-                    className={
-                      itemSource === "CATALOG"
-                        ? "field-control-sm cursor-not-allowed border-border bg-subtle text-ink-secondary"
-                        : "field-control-sm"
-                    }
-                  />
-                </div>
-
-                {/* 6. Spesifikasi (Otomatis terisi jika dari katalog) */}
-                <div>
-                  <label htmlFor="ur-spec" className="field-label">
-                    Spesifikasi <span className="text-danger">*</span>{" "}
-                    <span className="font-normal text-ink-muted">
-                      {itemSource === "CATALOG"
-                        ? "(Otomatis dari Item Katalog)"
-                        : "(Isi spesifikasi teknis barang/jasa)"}
-                    </span>
-                  </label>
-                  <textarea
-                    id="ur-spec"
-                    rows={3}
-                    readOnly={itemSource === "CATALOG"}
-                    value={specification}
-                    onChange={(e) => {
-                      if (itemSource !== "CATALOG") setSpecification(e.target.value);
-                    }}
-                    placeholder={
-                      itemSource === "CATALOG"
-                        ? "Terisi otomatis setelah memilih Item Katalog..."
-                        : "Uraikan spesifikasi teknis kebutuhan barang/jasa..."
-                    }
-                    className={
-                      itemSource === "CATALOG"
-                        ? "field-textarea cursor-not-allowed border-border bg-subtle text-xs text-ink-secondary"
-                        : "field-textarea text-xs"
-                    }
-                  />
-                </div>
-
-                {/* 7. Quantity (>0) (Mandatory) & 8. Satuan (dropdown) (Mandatory) */}
-                <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor="ur-qty" className="field-label">
-                      Quantity <span className="text-danger">*</span>{" "}
-                      <span className="font-normal text-ink-muted">(&gt; 0)</span>
-                    </label>
-                    <input
-                      id="ur-qty"
-                      type="text"
-                      inputMode="numeric"
-                      value={volumeAmount}
-                      onChange={(e) => handleQuantityChange(e.target.value)}
-                      placeholder="Contoh: 10"
-                      className="field-control-sm font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="ur-uom" className="field-label">
-                      Satuan <span className="text-danger">*</span>{" "}
-                      {itemSource === "CATALOG" && (
-                        <span className="font-normal text-ink-muted">(Otomatis dari Katalog)</span>
-                      )}
-                    </label>
-                    <select
-                      id="ur-uom"
-                      value={volumeUnit}
-                      disabled={itemSource === "CATALOG"}
-                      onChange={(e) => setVolumeUnit(e.target.value)}
-                      className="field-control-sm disabled:cursor-not-allowed disabled:bg-subtle disabled:text-ink-secondary"
-                    >
-                      {!QUANTITY_UNIT_OPTIONS.includes(volumeUnit) && volumeUnit && (
-                        <option value={volumeUnit}>{volumeUnit}</option>
-                      )}
-                      {QUANTITY_UNIT_OPTIONS.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt}
-                        </option>
-                      ))}
-                    </select>
                   </div>
                 </div>
 
@@ -1672,23 +1809,85 @@ export function PrConsole() {
                           (Harus lebih dari 0 dan tidak melebihi nominal Rencana Belanja {formatIDR(activePlan.holdAmount)})
                         </span>
                       </label>
-                      {computedItemsTotal > 0 ? (
+                      {allItemsAreCatalog && catalogItemsTotal > 0 ? (
                         <input
                           id="pr-manual-est"
                           type="text"
                           readOnly
-                          value={`${formatIDR(computedItemsTotal)} (otomatis dari Item Katalog · ${volumeAmount || 0} ${volumeUnit})`}
+                          value={`${formatIDR(catalogItemsTotal)} (otomatis dari ${urItems.length} item Katalog)`}
                           className="field-control-sm cursor-not-allowed border-border bg-subtle font-mono font-semibold text-brand"
                         />
                       ) : (
-                        <NominalInput
-                          id="pr-manual-est"
-                          value={manualEstimate}
-                          onValueChange={(v) => setManualEstimate(v)}
-                          className="field-control-sm font-mono"
-                        />
+                        <>
+                          <NominalInput
+                            id="pr-manual-est"
+                            value={manualEstimate}
+                            onValueChange={(v) => setManualEstimate(v)}
+                            className="field-control-sm font-mono"
+                          />
+                          {hasAnyNonCatalog && catalogItemsTotal > 0 && (
+                            <p className="mt-1 text-[11px] text-ink-secondary">
+                              Termasuk subtotal Item Katalog sebesar{" "}
+                              <span className="font-mono font-semibold text-brand">
+                                {formatIDR(catalogItemsTotal)}
+                              </span>
+                              . Masukkan total estimasi gabungan seluruh item (minimal {formatIDR(catalogItemsTotal)}).
+                            </p>
+                          )}
+                        </>
                       )}
                     </div>
+                  </div>
+                </div>
+
+                {/* Ringkasan Item UR */}
+                <div className="space-y-2 border-t border-border pt-4">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                    Ringkasan Item UR ({urItems.length} Item)
+                  </h3>
+                  <div className="overflow-x-auto rounded-[6px] border border-border">
+                    <table className="w-full border-collapse text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                          <th className="px-3 py-2">#</th>
+                          <th className="px-3 py-2">Sumber &amp; Barang / Jasa</th>
+                          <th className="px-3 py-2 text-right">Qty</th>
+                          <th className="px-3 py-2 text-right">Subtotal Katalog</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {urItems.map((it, idx) => {
+                          const qty = Math.max(0, Number(it.quantityText) || 0);
+                          const sub =
+                            it.source === "CATALOG" ? Math.round(qty * it.unitPrice) : 0;
+                          return (
+                            <tr key={it.key}>
+                              <td className="px-3 py-2 font-mono text-ink-muted">{idx + 1}</td>
+                              <td className="px-3 py-2">
+                                <span
+                                  className={
+                                    it.source === "CATALOG"
+                                      ? "mr-1.5 rounded-[4px] bg-brand-subtle px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand"
+                                      : "mr-1.5 rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-semibold text-ink-secondary"
+                                  }
+                                >
+                                  {it.source === "CATALOG" ? it.itemCode || "Katalog" : "Non-Katalog"}
+                                </span>
+                                <span className="font-medium text-ink">
+                                  {it.itemName.trim() || "(Belum diisi)"}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono tabular-nums-strict whitespace-nowrap">
+                                {qty > 0 ? `${qty} ${it.uom}` : "—"}
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict whitespace-nowrap">
+                                {it.source === "CATALOG" && it.catalogItemId ? formatIDR(sub) : "—"}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
                 </div>
 
@@ -1751,7 +1950,7 @@ export function PrConsole() {
       )}
 
       {/* POP-UP PILIH ITEM KATALOG (Search & Filter) */}
-      {catalogPickerOpen && (() => {
+      {catalogPickerTargetIdx !== null && (() => {
         const catOptions = Array.from(
           new Set(catalogItems.map((c) => c.category).filter((v): v is string => Boolean(v))),
         ).sort();
@@ -1787,7 +1986,7 @@ export function PrConsole() {
                 <button
                   type="button"
                   aria-label="Tutup pop-up pilih item katalog"
-                  onClick={() => setCatalogPickerOpen(false)}
+                  onClick={() => setCatalogPickerTargetIdx(null)}
                   className="rounded-[4px] p-1 text-ink-secondary hover:bg-subtle hover:text-ink"
                 >
                   <X size={18} />
@@ -1879,8 +2078,8 @@ export function PrConsole() {
                             <button
                               type="button"
                               onClick={() => {
-                                selectCatalogItemForUr(cat);
-                                setCatalogPickerOpen(false);
+                                selectCatalogItemForUrRow(catalogPickerTargetIdx, cat);
+                                setCatalogPickerTargetIdx(null);
                               }}
                               className="inline-flex h-7 items-center rounded-[4px] bg-brand px-3 text-xs font-semibold text-brand-fg hover:bg-brand-hover"
                             >
@@ -1897,7 +2096,7 @@ export function PrConsole() {
               <div className="flex justify-end border-t border-border px-5 py-3">
                 <button
                   type="button"
-                  onClick={() => setCatalogPickerOpen(false)}
+                  onClick={() => setCatalogPickerTargetIdx(null)}
                   className="h-8 rounded-[6px] border border-border-strong bg-panel px-4 text-xs font-medium text-ink hover:bg-subtle"
                 >
                   Tutup

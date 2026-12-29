@@ -35,6 +35,18 @@ interface BudgetImportItemRow {
   adhocAmount?: number;
 }
 
+interface PrItemSnap {
+  id: string;
+  source: "CATALOG" | "NON_CATALOG";
+  itemCode: string;
+  itemName: string;
+  uom: string;
+  quantity: number;
+  unitPrice: number;
+  subtotal: number;
+  specificationNote: string;
+}
+
 interface PrAttachmentSnap {
   id: string;
   docType: string;
@@ -199,6 +211,7 @@ interface ApprovalItem {
       needEndDate: string;
       businessJustification: string;
     };
+    prItems?: PrItemSnap[];
     attachments?: PrAttachmentSnap[];
     approvalSteps?: PrStepSnap[];
     hpsNumber?: string | null;
@@ -1065,6 +1078,60 @@ export function ApprovalConsole() {
                         </p>
                       </div>
                     </div>
+
+                    {activeSelected.detail.prItems && activeSelected.detail.prItems.length > 0 && (
+                      <div>
+                        <p className="mb-1.5 font-semibold text-ink">
+                          Rincian Item Kebutuhan ({activeSelected.detail.prItems.length} item)
+                        </p>
+                        <div className="overflow-x-auto rounded-[6px] border border-border">
+                          <table className="w-full border-collapse text-left text-xs">
+                            <thead>
+                              <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                                <th className="px-3 py-2">Sumber &amp; Barang / Jasa</th>
+                                <th className="px-3 py-2 text-right">Qty</th>
+                                <th className="px-3 py-2 text-right">Harga Satuan</th>
+                                <th className="px-3 py-2 text-right">Subtotal</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-border">
+                              {activeSelected.detail.prItems.map((it) => (
+                                <tr key={it.id}>
+                                  <td className="px-3 py-2">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span
+                                        className={
+                                          it.source === "CATALOG"
+                                            ? "rounded-[4px] bg-brand-subtle px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand"
+                                            : "rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-semibold text-ink-secondary"
+                                        }
+                                      >
+                                        {it.source === "CATALOG" ? it.itemCode : "Non-Katalog"}
+                                      </span>
+                                      <span className="font-medium text-ink">{it.itemName}</span>
+                                    </div>
+                                    {it.specificationNote && (
+                                      <p className="mt-0.5 text-[11px] text-ink-muted line-clamp-2">
+                                        {it.specificationNote}
+                                      </p>
+                                    )}
+                                  </td>
+                                  <td className="px-3 py-2 text-right font-mono tabular-nums-strict whitespace-nowrap">
+                                    {it.quantity} {it.uom}
+                                  </td>
+                                  <td className="px-3 py-2 text-right font-mono tabular-nums-strict whitespace-nowrap">
+                                    {it.source === "CATALOG" ? formatIDR(it.unitPrice) : "—"}
+                                  </td>
+                                  <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict whitespace-nowrap">
+                                    {it.source === "CATALOG" ? formatIDR(it.subtotal) : "—"}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
 
                     {activeSelected.detail.eprocReviewNotes && (
                       <p className="rounded-[6px] border border-border bg-subtle p-3 text-ink">
