@@ -164,6 +164,8 @@ export async function GET() {
     organizationUnits: data.organizationUnits.filter((o) => o.isActive),
     costCenterHierarchy: activeCostCenters,
     currentUserOrgUnit,
+    currentUserFullName: session.fullName,
+    currentUserUsername: session.username,
     activeCatalogItems,
     maxUploadMb,
     userRoles: session.roles,

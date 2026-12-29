@@ -211,6 +211,7 @@ export function PrConsole() {
     name: string;
     label: string;
   } | null>(null);
+  const [currentUserFullName, setCurrentUserFullName] = useState("");
   const [catalogItems, setCatalogItems] = useState<CatalogPickItem[]>([]);
   const [maxUploadMb, setMaxUploadMb] = useState(5);
   const [userRoles, setUserRoles] = useState<string[]>([]);
@@ -329,6 +330,7 @@ export function PrConsole() {
         organizationUnits?: OrgUnitOption[];
         costCenterHierarchy?: CostCenterNodeOption[];
         currentUserOrgUnit?: { id: string; code: string; name: string; label: string } | null;
+        currentUserFullName?: string;
         activeCatalogItems?: CatalogPickItem[];
         maxUploadMb?: number;
         userRoles?: string[];
@@ -342,6 +344,7 @@ export function PrConsole() {
       setOrgUnits(json.organizationUnits ?? []);
       setCcHierarchy(json.costCenterHierarchy ?? []);
       setCurrentUserOrgUnit(json.currentUserOrgUnit ?? null);
+      setCurrentUserFullName(json.currentUserFullName ?? "");
       setCatalogItems(json.activeCatalogItems ?? []);
       setMaxUploadMb(json.maxUploadMb ?? 5);
       setUserRoles(json.userRoles ?? []);
@@ -1507,11 +1510,19 @@ export function PrConsole() {
                   {formatIDR(activePlan.holdAmount)}
                 </p>
               </div>
-              <div>
-                <p className="text-[11px] font-semibold text-ink-muted">Sisa Anggaran Cost Center</p>
-                <p className="mt-0.5 font-mono font-semibold text-success tabular-nums-strict">
-                  {formatIDR(activePlan.remainingBudget)}
-                </p>
+              <div className="space-y-2">
+                <div>
+                  <p className="text-[11px] font-semibold text-ink-muted">Nama Requestor</p>
+                  <p className="mt-0.5 font-medium text-ink">
+                    {currentUserFullName || "-"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] font-semibold text-ink-muted">Sisa Anggaran Cost Center</p>
+                  <p className="mt-0.5 font-mono font-semibold text-success tabular-nums-strict">
+                    {formatIDR(activePlan.remainingBudget)}
+                  </p>
+                </div>
               </div>
             </div>
 
@@ -2251,6 +2262,10 @@ export function PrConsole() {
                   Ringkasan Purchase Requisition (PR)
                 </p>
                 <dl className="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2">
+                  <div className="sm:col-span-2">
+                    <dt className="text-[11px] text-ink-muted">Nama Requestor</dt>
+                    <dd className="font-medium text-ink">{currentUserFullName || "-"}</dd>
+                  </div>
                   <div>
                     <dt className="text-[11px] text-ink-muted">Divisi / Cost Center</dt>
                     <dd className="font-medium text-ink">{activePlan.divisionLabel}</dd>
