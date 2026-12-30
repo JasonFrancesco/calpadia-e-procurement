@@ -362,6 +362,10 @@ export interface BudgetPlanRecord {
   title: string;
   estimatedAmount: number;
   initialHoldAmount?: number;
+  /** Plafon Nominal Ad-hoc yang diajukan Requestor pada form Ajukan Penggunaan Budget (baru di-hold saat Submit PR). */
+  plannedAdhocAmount?: number;
+  /** False saat baru disimpan di form Ajukan Budget (belum mengurangi saldo); berubah true saat PR di-submit. */
+  holdActivated?: boolean;
   regularHoldAmount?: number;
   adhocAllocationId?: string | null;
   adhocHoldAmount?: number;
@@ -405,7 +409,7 @@ export interface BudgetReallocationRecord {
   targetCostCenterCode: string;
   targetCostCenterName: string;
   targetAllocationId?: string | null;
-  targetBudgetType: "CAPEX" | "OPEX";
+  targetBudgetType: "CAPEX" | "OPEX" | "ADHOC";
   targetBudgetName: string;
   targetQuarter: "Q1" | "Q2" | "Q3" | "Q4";
   totalAmount: number;

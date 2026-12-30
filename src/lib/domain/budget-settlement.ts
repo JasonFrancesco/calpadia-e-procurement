@@ -140,6 +140,21 @@ export function settleBudgetHoldOnPrApproved(params: {
     };
   }
 
+  // Jika plan masih mode deferred-hold (belum aktif hold-nya), aktifkan hold dulu sesuai nominal PR
+  if (plan.holdActivated === false) {
+    const activated = applyOrUpdateBudgetHoldOnPrSubmit({
+      data,
+      plan,
+      prEstimatedAmount: pr.estimatedAmount,
+      prNumber: pr.prNumber ?? plan.planCode,
+      actorUsername,
+      now,
+    });
+    if (!activated.ok) {
+      return activated;
+    }
+  }
+
   const breakdown = resolvePlanHeldBreakdown(data, plan);
   const { regularAlloc, heldRegular, adhocBuckets, heldAdhocTotal } = breakdown;
 
@@ -277,8 +292,214 @@ export function settleBudgetHoldOnPrApproved(params: {
 }
 
 /**
+ * Mengaktifkan atau memperbarui Budget Hold secara real-time saat Requestor melakukan Submit / Re-submit PR.
+ * - Jika plan sebelumnya sudah memiliki hold aktif (resubmit setelah revisi atau data legacy),
+ *   hold lama dilepas terlebih dahulu lalu diganti tepat sebesar `prEstimatedAmount`.
+ * - Prioritas pemotongan: Mata Anggaran reguler terlebih dahulu, lalu kekurangannya dari Ad-hoc
+ *   (maksimal sebesar `plannedAdhocAmount` bila ditentukan pada form Ajukan Penggunaan Budget).
+ * - Mengembalikan error hard-block bila melebihi plafon modal BPL atau Sisa Anggaran real-time saat ini.
+ */
+export function applyOrUpdateBudgetHoldOnPrSubmit(params: {
+  data: EprocStoreData;
+  plan: BudgetPlanRecord;
+  prEstimatedAmount: number;
+  prNumber: string;
+  actorUsername: string;
+  now: string;
+}):
+  | {
+      ok: true;
+      heldRegular: number;
+      heldAdhoc: number;
+      adhocBreakdown: { allocationId: string; amount: number }[];
+    }
+  | {
+      ok: false;
+      status: 400 | 409;
+      error: string;
+      insufficientBudget?: boolean;
+    } {
+  const { data, plan, prEstimatedAmount, prNumber, actorUsername, now } = params;
+
+  if (plan.status === "CANCELLED" || plan.status === "RELEASED") {
+    return {
+      ok: false,
+      status: 409,
+      error:
+        "Rencana Belanja terkait PR ini sudah dibatalkan atau dilepaskan. Ajukan budget baru terlebih dahulu.",
+    };
+  }
+
+  const targetAmount = Math.max(0, Math.round(prEstimatedAmount));
+  const planModal = plan.initialHoldAmount ?? plan.estimatedAmount;
+  if (targetAmount > planModal) {
+    return {
+      ok: false,
+      status: 400,
+      error: `HARD BLOCK ANGGARAN: Total estimasi PR (${formatIDR(targetAmount)}) melebihi modal Rencana Belanja (${formatIDR(planModal)}).`,
+    };
+  }
+
+  const hadActiveHold = plan.holdActivated !== false;
+  const prevBreakdown = hadActiveHold ? resolvePlanHeldBreakdown(data, plan) : null;
+  const prevHeldRegular = prevBreakdown ? prevBreakdown.heldRegular : 0;
+  const prevHeldAdhocById = new Map<string, number>();
+  if (prevBreakdown) {
+    for (const b of prevBreakdown.adhocBuckets) {
+      prevHeldAdhocById.set(
+        b.alloc.id,
+        (prevHeldAdhocById.get(b.alloc.id) ?? 0) + b.amount,
+      );
+    }
+  }
+
+  const primaryAlloc =
+    data.budgetAllocations.find((a) => a.id === plan.budgetAllocationId) ?? null;
+  const regularAlloc =
+    primaryAlloc && !isAdhocAllocation(primaryAlloc) ? primaryAlloc : null;
+  const planCc = data.costCenters.find((c) => c.id === plan.costCenterId);
+
+  const orderedAdhocAllocs = planCc
+    ? getScopedAdhocAllocationsByPriority({
+        costCenters: data.costCenters,
+        budgetAllocations: data.budgetAllocations,
+        targetCc: planCc,
+        fiscalYear: plan.plannedYear,
+      }).allOrdered
+    : [];
+
+  // Hitung ketersediaan real-time (dengan memperhitungkan hold lama milik plan ini yang akan dilepas)
+  const effectiveRegularAvail = regularAlloc
+    ? Math.max(0, computeRemainingBudget(regularAlloc) + prevHeldRegular)
+    : 0;
+  const effectiveAdhocAvailById = new Map<string, number>();
+  let totalEffectiveAdhocAvail = 0;
+  for (const a of orderedAdhocAllocs) {
+    const avail = Math.max(
+      0,
+      computeRemainingBudget(a) + (prevHeldAdhocById.get(a.id) ?? 0),
+    );
+    effectiveAdhocAvailById.set(a.id, avail);
+    totalEffectiveAdhocAvail += avail;
+  }
+
+  const adhocCap =
+    typeof plan.plannedAdhocAmount === "number"
+      ? Math.max(0, plan.plannedAdhocAmount)
+      : plan.holdActivated === false
+        ? 0
+        : totalEffectiveAdhocAvail;
+  const usableAdhoc = Math.min(adhocCap, totalEffectiveAdhocAvail);
+  const maxRealTimeAllowed = effectiveRegularAvail + usableAdhoc;
+
+  if (targetAmount > maxRealTimeAllowed) {
+    const adhocNote =
+      adhocCap > 0
+        ? ` (Sisa Mata Anggaran ${formatIDR(effectiveRegularAvail)} + Nominal Ad-hoc tersedia ${formatIDR(usableAdhoc)})`
+        : ` (Sisa Mata Anggaran ${formatIDR(effectiveRegularAvail)})`;
+    return {
+      ok: false,
+      status: 400,
+      insufficientBudget: true,
+      error: `HARD BLOCK ANGGARAN: Total estimasi PR (${formatIDR(targetAmount)}) melebihi Sisa Anggaran real-time yang tersedia saat ini sebesar ${formatIDR(maxRealTimeAllowed)}${adhocNote}.`,
+    };
+  }
+
+  // 1) Lepas hold lama milik plan ini terlebih dahulu (jika ada) agar tidak terjadi double-hold
+  if (prevBreakdown) {
+    if (prevBreakdown.regularAlloc && prevBreakdown.heldRegular > 0) {
+      const releaseAmt = Math.min(
+        prevBreakdown.regularAlloc.heldAmount,
+        prevBreakdown.heldRegular,
+      );
+      prevBreakdown.regularAlloc.heldAmount = Math.max(
+        0,
+        prevBreakdown.regularAlloc.heldAmount - releaseAmt,
+      );
+      prevBreakdown.regularAlloc.updatedAt = now;
+    }
+    for (const b of prevBreakdown.adhocBuckets) {
+      if (b.amount <= 0) continue;
+      const releaseAmt = Math.min(b.alloc.heldAmount, b.amount);
+      b.alloc.heldAmount = Math.max(0, b.alloc.heldAmount - releaseAmt);
+      b.alloc.updatedAt = now;
+    }
+  }
+
+  // 2) Kunci hold baru tepat sebesar targetAmount (prioritas Mata Anggaran reguler dulu, sisanya Ad-hoc)
+  const needRegular = Math.min(effectiveRegularAvail, targetAmount);
+  const needAdhoc = Math.max(0, targetAmount - needRegular);
+
+  if (regularAlloc && needRegular > 0) {
+    regularAlloc.heldAmount += needRegular;
+    regularAlloc.updatedAt = now;
+    data.budgetLedgerHistories.unshift({
+      id: crypto.randomUUID(),
+      budgetAllocationId: regularAlloc.id,
+      budgetPlanId: plan.id,
+      costCenterCode: planCc?.code ?? "-",
+      budgetType: regularAlloc.budgetType,
+      movementType: "HOLD",
+      amountDelta: -needRegular,
+      balanceAfter: computeRemainingBudget(regularAlloc),
+      notes: `Budget Hold Submit PR ${prNumber} pada UID ${getBudgetUid(regularAlloc)} (${regularAlloc.budgetName}): ${formatIDR(needRegular)}`,
+      actorUsername,
+      createdAt: now,
+    });
+  }
+
+  const newAdhocBreakdown: { allocationId: string; amount: number }[] = [];
+  let remAdhoc = needAdhoc;
+  for (const cand of orderedAdhocAllocs) {
+    if (remAdhoc <= 0) break;
+    const avail = Math.max(0, computeRemainingBudget(cand));
+    if (avail <= 0) continue;
+    const take = Math.min(avail, remAdhoc);
+    cand.heldAmount += take;
+    cand.updatedAt = now;
+    newAdhocBreakdown.push({ allocationId: cand.id, amount: take });
+    const ownerCc = data.costCenters.find((c) => c.id === cand.costCenterId);
+    data.budgetLedgerHistories.unshift({
+      id: crypto.randomUUID(),
+      budgetAllocationId: cand.id,
+      budgetPlanId: plan.id,
+      costCenterCode: ownerCc?.code ?? planCc?.code ?? "-",
+      budgetType: "ADHOC",
+      movementType: "HOLD",
+      amountDelta: -take,
+      balanceAfter: computeRemainingBudget(cand),
+      notes: `Budget Hold Ad-hoc Submit PR ${prNumber} pada UID ${getBudgetUid(cand)} (${ownerCc?.code ?? "-"}): ${formatIDR(take)}`,
+      actorUsername,
+      createdAt: now,
+    });
+    remAdhoc -= take;
+  }
+
+  if (typeof plan.initialHoldAmount !== "number") {
+    plan.initialHoldAmount = plan.estimatedAmount;
+  }
+  plan.holdActivated = true;
+  plan.regularHoldAmount = needRegular;
+  plan.adhocHoldAmount = needAdhoc;
+  plan.adhocHoldBreakdown = newAdhocBreakdown;
+  plan.adhocAllocationId = newAdhocBreakdown[0]?.allocationId ?? null;
+  plan.usesAdhoc = needAdhoc > 0;
+  plan.adhocApprovalStage = needAdhoc > 0 ? "PR" : null;
+  plan.status = "USED_IN_PR";
+  plan.updatedAt = now;
+
+  return {
+    ok: true,
+    heldRegular: needRegular,
+    heldAdhoc: needAdhoc,
+    adhocBreakdown: newAdhocBreakdown,
+  };
+}
+
+/**
  * Melepaskan seluruh Budget Hold (Reguler + seluruh kantong Ad-hoc 1 lingkup)
  * saat pengajuan dibatalkan (CANCEL) atau PR ditolak permanen (REJECT).
+ * Dana kembali ke masing-masing pos (Reguler -> Reguler, Ad-hoc -> Ad-hoc asalnya).
  */
 export function releaseBudgetHold(params: {
   data: EprocStoreData;
@@ -290,6 +511,21 @@ export function releaseBudgetHold(params: {
   now: string;
 }): { releasedTotal: number; balanceAfter: number } {
   const { data, plan, movementType, nextStatus, reasonNote, actorUsername, now } = params;
+
+  // Jika plan belum pernah mengaktifkan hold (belum pernah Submit PR), cukup ubah status tanpa mengurangi heldAmount
+  if (plan.holdActivated === false) {
+    const primaryAlloc = data.budgetAllocations.find((a) => a.id === plan.budgetAllocationId);
+    plan.status = nextStatus;
+    plan.regularHoldAmount = 0;
+    plan.adhocHoldAmount = 0;
+    plan.adhocHoldBreakdown = [];
+    plan.updatedAt = now;
+    return {
+      releasedTotal: 0,
+      balanceAfter: primaryAlloc ? computeRemainingBudget(primaryAlloc) : 0,
+    };
+  }
+
   const { regularAlloc, heldRegular, adhocBuckets } = resolvePlanHeldBreakdown(data, plan);
   const planCc = data.costCenters.find((c) => c.id === plan.costCenterId);
 
@@ -312,7 +548,7 @@ export function releaseBudgetHold(params: {
       movementType,
       amountDelta: heldRegular,
       balanceAfter,
-      notes: reasonNote,
+      notes: `${reasonNote} — dikembalikan ke UID ${getBudgetUid(regularAlloc)} (${regularAlloc.budgetName})`,
       actorUsername,
       createdAt: now,
     });
@@ -337,13 +573,17 @@ export function releaseBudgetHold(params: {
       movementType,
       amountDelta: bucket.amount,
       balanceAfter: adhocBalanceAfter,
-      notes: `${reasonNote} (Ad-hoc)`,
+      notes: `${reasonNote} — dikembalikan ke Ad-hoc UID ${getBudgetUid(bucket.alloc)} (${ownerCc?.code ?? "-"})`,
       actorUsername,
       createdAt: now,
     });
   }
 
   plan.status = nextStatus;
+  plan.holdActivated = false;
+  plan.regularHoldAmount = 0;
+  plan.adhocHoldAmount = 0;
+  plan.adhocHoldBreakdown = [];
   plan.updatedAt = now;
 
   return { releasedTotal, balanceAfter };

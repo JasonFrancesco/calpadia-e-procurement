@@ -18,6 +18,7 @@ import {
   validateBudgetItemsAgainstPagu,
 } from "@/lib/domain/budgeting-rules";
 import {
+  applyOrUpdateBudgetHoldOnPrSubmit,
   releaseBudgetHold,
   settleBudgetHoldOnPrApproved,
 } from "@/lib/domain/budget-settlement";
@@ -1022,5 +1023,108 @@ describe("Repository Budgeting Updated Rules (RepoBudget.drawio.png)", () => {
     expect(canEditCostCenter({ costCenters: ccs, costCenterBatches: childPendingBatch }, ccs[1])).toBe(
       false,
     );
+  });
+
+  it("Deferred Hold: saldo baru berkurang saat Submit PR (reguler dulu lalu Ad-hoc), dan cancel/reject mengembalikan dana ke pos masing-masing", () => {
+    const now = "2026-12-30T03:00:00.000Z";
+    const ccs = makeHierarchy();
+    const regularAlloc: BudgetAllocationRecord = {
+      id: "alloc-reg-1",
+      uid: "MA-2026-0001",
+      costCenterId: "cc-unit",
+      fiscalYear: 2026,
+      budgetName: "Server Core",
+      budgetType: "CAPEX",
+      implementationQuarter: "Q1",
+      annualAmount: 1_000_000,
+      allocatedAmount: 1_000_000,
+      realizedAmount: 0,
+      heldAmount: 0,
+      updatedAt: now,
+    };
+    const adhocAlloc: BudgetAllocationRecord = {
+      id: "alloc-adhoc-1",
+      uid: "MA-2026-0002",
+      costCenterId: "cc-unit",
+      fiscalYear: 2026,
+      budgetName: "Ad-hoc",
+      budgetType: "ADHOC",
+      implementationQuarter: null,
+      annualAmount: 500_000,
+      allocatedAmount: 500_000,
+      realizedAmount: 0,
+      heldAmount: 0,
+      updatedAt: now,
+    };
+    // Plan disimpan dengan Sisa Anggaran Rp 1.000.000 + Nominal Ad-hoc Rp 300.000 (holdActivated: false)
+    const plan: BudgetPlanRecord = {
+      id: "plan-def-1",
+      planCode: "BPL-2026-0100",
+      budgetAllocationId: regularAlloc.id,
+      budgetName: regularAlloc.budgetName,
+      costCenterId: "cc-unit",
+      budgetType: "CAPEX",
+      title: "Pengadaan Server",
+      estimatedAmount: 1_300_000,
+      initialHoldAmount: 1_300_000,
+      plannedAdhocAmount: 300_000,
+      holdActivated: false,
+      regularHoldAmount: 0,
+      adhocAllocationId: adhocAlloc.id,
+      adhocHoldAmount: 0,
+      adhocHoldBreakdown: [],
+      usesAdhoc: true,
+      adhocApprovalStage: "PR",
+      plannedQuarter: "Q1",
+      plannedYear: 2026,
+      status: "HOLD_BUDGET_SUBMITTED",
+      cancelReason: null,
+      createdBy: "u-req",
+      createdByName: "Requestor",
+      createdAt: now,
+      updatedAt: now,
+    };
+    const store = {
+      costCenters: ccs,
+      budgetAllocations: [regularAlloc, adhocAlloc],
+      budgetPlans: [plan],
+      budgetLedgerHistories: [],
+    } as unknown as EprocStoreData;
+
+    // 1. Sebelum PR di-submit, saldo belum berkurang sama sekali
+    expect(regularAlloc.heldAmount).toBe(0);
+    expect(adhocAlloc.heldAmount).toBe(0);
+
+    // 2. Requestor Submit PR sebesar Rp 1.200.000 -> mengambil Rp 1.000.000 reguler + Rp 200.000 Ad-hoc
+    const submitRes = applyOrUpdateBudgetHoldOnPrSubmit({
+      data: store,
+      plan,
+      prEstimatedAmount: 1_200_000,
+      prNumber: "PR-2026-0100",
+      actorUsername: "requestor.it",
+      now,
+    });
+    expect(submitRes.ok).toBe(true);
+    expect(regularAlloc.heldAmount).toBe(1_000_000);
+    expect(adhocAlloc.heldAmount).toBe(200_000);
+    expect(plan.regularHoldAmount).toBe(1_000_000);
+    expect(plan.adhocHoldAmount).toBe(200_000);
+    expect(plan.holdActivated).toBe(true);
+
+    // 3. Jika PR dibatalkan / ditolak -> reguler kembali ke reguler (Rp 1.000.000), Ad-hoc kembali ke Ad-hoc (Rp 200.000)
+    const rel = releaseBudgetHold({
+      data: store,
+      plan,
+      movementType: "RELEASE_REJECT",
+      nextStatus: "RELEASED",
+      reasonNote: "PR ditolak",
+      actorUsername: "approver.mgr",
+      now,
+    });
+    expect(rel.releasedTotal).toBe(1_200_000);
+    expect(regularAlloc.heldAmount).toBe(0);
+    expect(adhocAlloc.heldAmount).toBe(0);
+    expect(plan.regularHoldAmount).toBe(0);
+    expect(plan.adhocHoldAmount).toBe(0);
   });
 });

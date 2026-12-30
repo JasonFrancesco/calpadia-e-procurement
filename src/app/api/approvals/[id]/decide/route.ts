@@ -971,10 +971,17 @@ export async function POST(
           targetCcRec.updatedAt = now;
 
           const targetNorm = realloc.targetBudgetName.trim().toLowerCase();
+          const isAdhocTarget = realloc.targetBudgetType === "ADHOC";
           let targetAlloc = realloc.targetAllocationId
             ? data.budgetAllocations.find((a) => a.id === realloc.targetAllocationId)
-            : isBudgetRealloc
+            : isAdhocTarget || !isBudgetRealloc
               ? data.budgetAllocations.find(
+                  (a) =>
+                    a.costCenterId === realloc.targetCostCenterId &&
+                    a.fiscalYear === realloc.fiscalYear &&
+                    isAdhocAllocation(a),
+                )
+              : data.budgetAllocations.find(
                   (a) =>
                     a.costCenterId === realloc.targetCostCenterId &&
                     a.fiscalYear === realloc.fiscalYear &&
@@ -982,15 +989,9 @@ export async function POST(
                     a.budgetType === realloc.targetBudgetType &&
                     a.budgetName.trim().toLowerCase() === targetNorm &&
                     (a.implementationQuarter ?? "Q1") === realloc.targetQuarter,
-                )
-              : data.budgetAllocations.find(
-                  (a) =>
-                    a.costCenterId === realloc.targetCostCenterId &&
-                    a.fiscalYear === realloc.fiscalYear &&
-                    isAdhocAllocation(a),
                 );
           if (!targetAlloc) {
-            const createAsRegular = Boolean(realloc.targetAllocationId) || isBudgetRealloc;
+            const createAsRegular = !isAdhocTarget && (Boolean(realloc.targetAllocationId) || isBudgetRealloc);
             const newTargetUid = generateNextBudgetUid(data.budgetAllocations, realloc.fiscalYear);
             targetAlloc = {
               id: crypto.randomUUID(),

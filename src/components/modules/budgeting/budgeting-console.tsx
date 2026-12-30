@@ -396,7 +396,7 @@ export function BudgetingConsole() {
   const [selectedType, setSelectedType] = useState<"CAPEX" | "OPEX">("OPEX");
   const [selectedAllocId, setSelectedAllocId] = useState<string>("");
   const [planTitle, setPlanTitle] = useState("");
-  const [planEstimate, setPlanEstimate] = useState("");
+  const [planAdhocAmount, setPlanAdhocAmount] = useState("");
   const [planStartDate, setPlanStartDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [planEndDate, setPlanEndDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [submittingPlan, setSubmittingPlan] = useState(false);
@@ -758,22 +758,23 @@ export function BudgetingConsole() {
       : matchingAllocs.reduce((s, a) => s + a.heldAmount, 0);
   const remainingAmt = Math.max(0, allocatedAmt - realizedAmt - heldAmt);
 
-  const estNumber = Number(planEstimate || 0);
-  const planEval = evaluateBudgetUsageWithAdhoc({
-    estimatedAmount: estNumber,
-    mode: isAdhocOnlySelection ? "ADHOC_ONLY" : "REGULAR",
-    regularRemaining: selectedRegularAlloc
-      ? Math.max(0, selectedRegularAlloc.allocatedAmount - selectedRegularAlloc.realizedAmount - selectedRegularAlloc.heldAmount)
-      : 0,
-    adhocRemaining: activeAdhocRemaining,
-  });
+  const adhocRequestNum = Math.max(0, Math.round(Number(planAdhocAmount || 0)));
+  const adhocExceedsAvail = adhocRequestNum > activeAdhocRemaining;
+  const totalPlanModal = remainingAmt + adhocRequestNum;
   const isHardBlocked =
-    !effectiveAllocId || !selectedCcId || (estNumber > 0 && planEval.hardBlocked);
+    !effectiveAllocId || !selectedCcId || adhocExceedsAvail || totalPlanModal <= 0;
 
   // Handlers
   const handleSubmitPlan = async (e: FormEvent) => {
     e.preventDefault();
     setNotice(null);
+    if (adhocExceedsAvail) {
+      setNotice({
+        type: "err",
+        text: `HARD BLOCK: Nominal Ad-hoc (${formatIDR(adhocRequestNum)}) melebihi Sisa Ad-hoc tersedia (${formatIDR(activeAdhocRemaining)}).`,
+      });
+      return;
+    }
     setSubmittingPlan(true);
     try {
       const res = await fetch("/api/budgeting/plans", {
@@ -784,7 +785,8 @@ export function BudgetingConsole() {
           budgetType: selectedType,
           budgetAllocationId: effectiveAllocId || undefined,
           title: planTitle,
-          estimatedAmount: Number(planEstimate),
+          estimatedAmount: totalPlanModal,
+          requestedAdhocAmount: adhocRequestNum,
           plannedStartDate: planStartDate,
           plannedEndDate: planEndDate,
           plannedYear: selectedYear,
@@ -796,11 +798,11 @@ export function BudgetingConsole() {
         return;
       }
       setPlanTitle("");
-      setPlanEstimate("");
-      setNotice({ type: "ok", text: json.message ?? "Budget Hold berhasil diterapkan." });
+      setPlanAdhocAmount("");
+      setNotice({ type: "ok", text: json.message ?? "Rencana penggunaan budget berhasil disimpan." });
       await loadOverview();
     } catch {
-      setNotice({ type: "err", text: "Gangguan jaringan saat mengirim pengajuan budget." });
+      setNotice({ type: "err", text: "Gangguan jaringan saat menyimpan pengajuan budget." });
     } finally {
       setSubmittingPlan(false);
     }
@@ -1129,13 +1131,26 @@ export function BudgetingConsole() {
             !isAdhocAllocation(a),
         )
       : [];
-    const defaultTargetAllocId = targetRegular[0]?.id ?? "";
+    const targetAdhoc = defaultTarget
+      ? data.budgetAllocations.find(
+          (a) =>
+            a.costCenterId === defaultTarget.id &&
+            a.fiscalYear === yr &&
+            isAdhocAllocation(a),
+        )
+      : null;
+    const defaultTargetAllocId =
+      targetRegular[0]?.id ?? targetAdhoc?.id ?? (defaultTarget ? "__TARGET_ADHOC__" : "");
+    const defaultIsAdhocTarget =
+      defaultTargetAllocId === "__TARGET_ADHOC__" ||
+      Boolean(targetAdhoc && defaultTargetAllocId === targetAdhoc.id);
     const eligibleSrcAllocs = defaultTarget
       ? getEligibleReallocSourcesForTarget({
           yr,
           targetCc: defaultTarget,
-          excludeAllocId: defaultTargetAllocId,
-        })
+          excludeAllocId:
+            defaultTargetAllocId === "__TARGET_ADHOC__" ? targetAdhoc?.id : defaultTargetAllocId,
+        }).filter((item) => !(defaultIsAdhocTarget && item.isOwnCc && item.isAdhoc))
       : [];
 
     setBudgetReallocYear(yr);
@@ -1184,7 +1199,13 @@ export function BudgetingConsole() {
       payloadSources.push({ sourceAllocationId: s.sourceAllocationId, amount: amt });
     }
 
-    const targetAlloc = data.budgetAllocations.find((a) => a.id === budgetReallocTargetAllocId);
+    const targetAlloc =
+      budgetReallocTargetAllocId === "__TARGET_ADHOC__"
+        ? null
+        : data.budgetAllocations.find((a) => a.id === budgetReallocTargetAllocId);
+    const isTargetAdhoc =
+      budgetReallocTargetAllocId === "__TARGET_ADHOC__" ||
+      Boolean(targetAlloc && isAdhocAllocation(targetAlloc));
 
     setBudgetReallocSubmitting(true);
     try {
@@ -1196,10 +1217,14 @@ export function BudgetingConsole() {
           fiscalYear: budgetReallocYear,
           sources: payloadSources,
           targetCostCenterId: budgetReallocTargetCcId,
-          targetAllocationId: budgetReallocTargetAllocId,
-          targetBudgetType: targetAlloc?.budgetType === "OPEX" ? "OPEX" : "CAPEX",
-          targetBudgetName: targetAlloc?.budgetName ?? "",
-          targetQuarter: targetAlloc?.implementationQuarter ?? "Q1",
+          targetAllocationId: targetAlloc?.id ?? undefined,
+          targetBudgetType: isTargetAdhoc
+            ? "ADHOC"
+            : targetAlloc?.budgetType === "OPEX"
+              ? "OPEX"
+              : "CAPEX",
+          targetBudgetName: isTargetAdhoc ? "Ad-hoc" : (targetAlloc?.budgetName ?? ""),
+          targetQuarter: isTargetAdhoc ? "Q1" : (targetAlloc?.implementationQuarter ?? "Q1"),
           notes: budgetReallocNotes.trim(),
         }),
       });
@@ -2161,7 +2186,7 @@ export function BudgetingConsole() {
                         limitAmount={allocatedAmt}
                         baseUsedAmount={realizedAmt}
                         heldAmount={heldAmt}
-                        incomingAmount={estNumber > 0 ? estNumber : 0}
+                        incomingAmount={0}
                         baseLabel="Realisasi"
                         heldLabel="Budget Hold Aktif"
                         incomingLabel="Simulasi Pengajuan Baru"
@@ -2300,19 +2325,39 @@ export function BudgetingConsole() {
 
                   <div>
                     <label htmlFor="bp-est" className="field-label">
-                      Estimasi Nominal (Rp) <span className="text-danger">*</span>
+                      Sisa Anggaran (Rp) <span className="font-normal text-ink-muted">(Otomatis · Read-Only)</span>
+                    </label>
+                    <input
+                      id="bp-est"
+                      type="text"
+                      readOnly
+                      value={formatIDR(remainingAmt)}
+                      className="field-control cursor-not-allowed border-border bg-subtle font-mono font-semibold text-brand"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="bp-adhoc" className="field-label">
+                      Nominal Ad-hoc (Rp){" "}
+                      <span className="font-normal text-ink-muted">
+                        (Opsional — maks. {formatIDR(activeAdhocRemaining)})
+                      </span>
                     </label>
                     <NominalInput
-                      id="bp-est"
-                      required
-                      value={planEstimate}
-                      onValueChange={(v) => setPlanEstimate(v)}
-                      placeholder="Contoh: 150.000.000"
-                      className="field-control font-mono placeholder:font-sans placeholder:text-ink-muted"
+                      id="bp-adhoc"
+                      value={planAdhocAmount}
+                      disabled={activeAdhocRemaining <= 0}
+                      onValueChange={(v) => setPlanAdhocAmount(v)}
+                      placeholder={
+                        activeAdhocRemaining > 0
+                          ? "Isi bila ingin mengambil dana Ad-hoc (opsional)"
+                          : "Sisa Ad-hoc Rp 0"
+                      }
+                      className="field-control font-mono placeholder:font-sans placeholder:text-ink-muted disabled:cursor-not-allowed disabled:bg-subtle disabled:text-ink-muted"
                     />
-                    {estNumber > 0 && (
-                      <p className="field-hint font-mono text-brand">
-                        Terbaca: {formatIDR(estNumber)}
+                    {adhocRequestNum > 0 && (
+                      <p className="field-hint font-mono text-warning">
+                        Mengambil Ad-hoc: {formatIDR(adhocRequestNum)} (dipotong real-time saat Submit PR)
                       </p>
                     )}
                   </div>
@@ -2350,34 +2395,31 @@ export function BudgetingConsole() {
                     className={`transition-colors duration-200 ${
                       isHardBlocked
                         ? "rounded-[4px] border border-danger/50 bg-danger-bg p-3 text-xs text-danger"
-                        : estNumber > 0 && planEval.usesAdhoc
+                        : adhocRequestNum > 0
                           ? "rounded-[4px] border border-warning/50 bg-warning-bg p-3 text-xs text-warning"
                           : "rounded-[4px] border border-success/40 bg-success-bg p-3 text-xs text-success"
                     }`}
                   >
                     <div className="flex justify-between font-semibold">
-                      <span>
-                        {isAdhocOnlySelection ? "Sisa Ad-hoc:" : "Sisa Mata Anggaran:"}
-                      </span>
+                      <span>Sisa Mata Anggaran:</span>
                       <span className="font-mono">{formatIDR(remainingAmt)}</span>
                     </div>
-                    {!isAdhocOnlySelection && activeAdhocAllocs.length > 0 && (
-                      <div className="mt-1 flex justify-between text-[11px] opacity-90">
-                        <span>Sisa Ad-hoc:</span>
-                        <span className="font-mono font-semibold">{formatIDR(activeAdhocRemaining)}</span>
-                      </div>
-                    )}
-                    {estNumber > 0 && planEval.hardBlocked && effectiveAllocId && (
+                    <div className="mt-1 flex justify-between text-[11px] opacity-90">
+                      <span>Sisa Ad-hoc:</span>
+                      <span className="font-mono font-semibold">{formatIDR(activeAdhocRemaining)}</span>
+                    </div>
+                    <div className="mt-1.5 flex justify-between border-t border-current/15 pt-1.5 font-semibold">
+                      <span>Total Plafon Rencana (Modal PR):</span>
+                      <span className="font-mono">{formatIDR(totalPlanModal)}</span>
+                    </div>
+                    {adhocExceedsAvail && (
                       <p className="mt-1.5 font-semibold">
-                        HARD BLOCK: Estimasi nominal melebihi batas anggaran tersedia sebesar{" "}
-                        {formatIDR(planEval.shortfall)}. Pengajuan tidak dapat disimpan.
+                        HARD BLOCK: Nominal Ad-hoc ({formatIDR(adhocRequestNum)}) melebihi Sisa Ad-hoc tersedia ({formatIDR(activeAdhocRemaining)}).
                       </p>
                     )}
-                    {estNumber > 0 && !planEval.hardBlocked && planEval.usesAdhoc && (
-                      <p className="mt-1.5 font-semibold">
-                        {isAdhocOnlySelection
-                          ? `Menggunakan Anggaran Ad-hoc sebesar ${formatIDR(planEval.adhocHoldAmount)}. Approval penggunaan Ad-hoc akan diproses di tahap PR.`
-                          : `Melebihi mata anggaran: mengambil ${formatIDR(planEval.regularHoldAmount)} dari mata anggaran + ${formatIDR(planEval.adhocHoldAmount)} dari Sisa Ad-hoc. Approval Ad-hoc diproses di tahap PR.`}
+                    {!adhocExceedsAvail && effectiveAllocId && totalPlanModal > 0 && (
+                      <p className="mt-1.5 text-[11px] opacity-90">
+                        Saldo real-time mata anggaran {adhocRequestNum > 0 ? "& Ad-hoc " : ""}baru akan berkurang saat PR di-submit.
                       </p>
                     )}
                     {!effectiveAllocId && (
@@ -2389,14 +2431,10 @@ export function BudgetingConsole() {
 
                   <button
                     type="submit"
-                    disabled={submittingPlan || !effectiveAllocId || (estNumber > 0 && planEval.hardBlocked)}
+                    disabled={submittingPlan || isHardBlocked}
                     className="h-10 w-full rounded-[6px] bg-brand px-4 text-sm font-semibold text-brand-fg hover:bg-brand-hover disabled:opacity-50"
                   >
-                    {submittingPlan
-                      ? "Memproses Budget Hold..."
-                      : estNumber > 0 && !planEval.hardBlocked && planEval.usesAdhoc
-                        ? "Submit Pengajuan (Dengan Ad-hoc · Approval PR)"
-                        : "Submit Pengajuan Budget"}
+                    {submittingPlan ? "Menyimpan..." : "Simpan"}
                   </button>
                 </form>
               </section>
@@ -5721,26 +5759,44 @@ export function BudgetingConsole() {
                 !isAdhocAllocation(a),
             )
           : [];
+        const targetAdhocAlloc = selectedTargetCc
+          ? (data.budgetAllocations.find(
+              (a) =>
+                a.costCenterId === selectedTargetCc.id &&
+                a.fiscalYear === budgetReallocYear &&
+                isAdhocAllocation(a),
+            ) ?? null)
+          : null;
+        const targetAdhocOptionValue = targetAdhocAlloc?.id ?? "__TARGET_ADHOC__";
+        const targetAdhocRemaining = targetAdhocAlloc
+          ? Math.max(
+              0,
+              targetAdhocAlloc.allocatedAmount -
+                targetAdhocAlloc.realizedAmount -
+                targetAdhocAlloc.heldAmount,
+            )
+          : 0;
+        const isSelectedTargetAdhoc =
+          budgetReallocTargetAllocId === "__TARGET_ADHOC__" ||
+          Boolean(targetAdhocAlloc && budgetReallocTargetAllocId === targetAdhocAlloc.id);
 
-        const excludeTargetAllocId = budgetReallocTargetAllocId;
+        const excludeTargetAllocId =
+          budgetReallocTargetAllocId === "__TARGET_ADHOC__"
+            ? targetAdhocAlloc?.id
+            : budgetReallocTargetAllocId;
 
         const eligibleSourceAllocs = getEligibleReallocSourcesForTarget({
           yr: budgetReallocYear,
           targetCc: selectedTargetCc,
           excludeAllocId: excludeTargetAllocId,
-        });
-        const ownAdhocRemainingForRealloc = eligibleSourceAllocs
-          .filter((item) => item.isOwnCc && item.isAdhoc)
-          .reduce((sum, item) => sum + item.remaining, 0);
+        }).filter((item) => !(isSelectedTargetAdhoc && item.isOwnCc && item.isAdhoc));
+        const ownAdhocRemainingForRealloc = isSelectedTargetAdhoc
+          ? 0
+          : eligibleSourceAllocs
+              .filter((item) => item.isOwnCc && item.isAdhoc)
+              .reduce((sum, item) => sum + item.remaining, 0);
 
-        const ccsWithRegular = usableCostCenters.filter((c) =>
-          data.budgetAllocations.some(
-            (a) => a.costCenterId === c.id && a.fiscalYear === budgetReallocYear && !isAdhocAllocation(a),
-          ),
-        );
-        const targetCcOptions: SearchableCcOption[] = (
-          ccsWithRegular.length > 0 ? ccsWithRegular : usableCostCenters
-        ).map((cc) => ({
+        const targetCcOptions: SearchableCcOption[] = usableCostCenters.map((cc) => ({
           id: cc.id,
           code: cc.code,
           name: cc.name,
@@ -5758,14 +5814,25 @@ export function BudgetingConsole() {
                   !isAdhocAllocation(a),
               )
             : [];
-          const nextAllocId = nextTargetAllocs[0]?.id ?? "";
+          const nextTargetAdhoc = nextCc
+            ? data.budgetAllocations.find(
+                (a) =>
+                  a.costCenterId === nextCc.id &&
+                  a.fiscalYear === budgetReallocYear &&
+                  isAdhocAllocation(a),
+              )
+            : null;
+          const nextAllocId = nextTargetAllocs[0]?.id ?? nextTargetAdhoc?.id ?? "__TARGET_ADHOC__";
           setBudgetReallocTargetAllocId(nextAllocId);
 
+          const nextIsAdhocTarget =
+            nextAllocId === "__TARGET_ADHOC__" ||
+            Boolean(nextTargetAdhoc && nextAllocId === nextTargetAdhoc.id);
           const nextSources = getEligibleReallocSourcesForTarget({
             yr: budgetReallocYear,
             targetCc: nextCc,
-            excludeAllocId: nextAllocId,
-          });
+            excludeAllocId: nextAllocId === "__TARGET_ADHOC__" ? nextTargetAdhoc?.id : nextAllocId,
+          }).filter((item) => !(nextIsAdhocTarget && item.isOwnCc && item.isAdhoc));
           setBudgetReallocSources([
             {
               key: makeKey(),
@@ -5885,12 +5952,22 @@ export function BudgetingConsole() {
                         onChange={(e) => {
                           const nextAllocId = e.target.value;
                           setBudgetReallocTargetAllocId(nextAllocId);
-                          const fallbackSrc =
-                            eligibleSourceAllocs.find((item) => item.alloc.id !== nextAllocId)
-                              ?.alloc.id ?? "";
+                          const nextIsAdhocTarget =
+                            nextAllocId === "__TARGET_ADHOC__" ||
+                            Boolean(targetAdhocAlloc && nextAllocId === targetAdhocAlloc.id);
+                          const nextPool = getEligibleReallocSourcesForTarget({
+                            yr: budgetReallocYear,
+                            targetCc: selectedTargetCc,
+                            excludeAllocId:
+                              nextAllocId === "__TARGET_ADHOC__" ? targetAdhocAlloc?.id : nextAllocId,
+                          }).filter((item) => !(nextIsAdhocTarget && item.isOwnCc && item.isAdhoc));
+                          const fallbackSrc = nextPool[0]?.alloc.id ?? "";
                           setBudgetReallocSources((prev) =>
                             prev.map((row) =>
-                              row.sourceAllocationId === nextAllocId
+                              row.sourceAllocationId === nextAllocId ||
+                              (nextIsAdhocTarget &&
+                                targetAdhocAlloc &&
+                                row.sourceAllocationId === targetAdhocAlloc.id)
                                 ? { ...row, sourceAllocationId: fallbackSrc }
                                 : row,
                             ),
@@ -5899,15 +5976,18 @@ export function BudgetingConsole() {
                         className="field-control-sm"
                         required
                       >
-                        {targetRegularAllocs.length === 0 && (
-                          <option value="">Belum ada mata anggaran CapEx/OpEx di CC ini</option>
-                        )}
                         {targetRegularAllocs.map((a) => (
                           <option key={a.id} value={a.id}>
                             [{a.budgetType} · {a.implementationQuarter ?? "Q1"}] {a.budgetName} (Sisa{" "}
                             {formatIDR(Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount))})
                           </option>
                         ))}
+                        {selectedTargetCc && (
+                          <option value={targetAdhocOptionValue}>
+                            [AD-HOC] Ad-hoc (Sisa {formatIDR(targetAdhocRemaining)}
+                            {targetAdhocAlloc ? "" : " · Baru"})
+                          </option>
+                        )}
                       </select>
                     </div>
 

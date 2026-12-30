@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
+import { applyOrUpdateBudgetHoldOnPrSubmit } from "@/lib/domain/budget-settlement";
 import { evaluatePrBudgetAgainstHold } from "@/lib/domain/pr-hps-rules";
 import { formatIDR } from "@/lib/format";
 import { getCurrentSession, hasAnyRole } from "@/lib/session";
@@ -118,7 +119,9 @@ export async function GET() {
       budgetPlanCode: plan?.planCode ?? "-",
       budgetPlanTitle: plan?.title ?? "-",
       budgetName: plan?.budgetName || alloc?.budgetName || plan?.title || "-",
+      budgetModalAmount: plan?.initialHoldAmount ?? plan?.estimatedAmount ?? 0,
       budgetHoldAmount: plan?.estimatedAmount ?? 0,
+      plannedAdhocAmount: plan?.plannedAdhocAmount ?? 0,
       remainingBudget,
       budgetPlanStatus: plan?.status ?? "-",
       costCenterCode: cc?.code ?? "-",
@@ -472,9 +475,10 @@ export async function POST(request: Request) {
       ...uploadedAttachments,
     ];
 
+    const planModalCeiling = plan.initialHoldAmount ?? plan.estimatedAmount;
     const budgetCheck = evaluatePrBudgetAgainstHold(
       estimatedAmount,
-      plan.estimatedAmount,
+      planModalCeiling,
     );
 
     if (action === "submit") {
@@ -591,7 +595,7 @@ export async function POST(request: Request) {
           status: 400 as const,
           body: {
             ok: false,
-            error: `HARD BLOCK ANGGARAN: Total estimasi PR (${formatIDR(estimatedAmount)}) melebihi Budget Hold Rencana Belanja (${formatIDR(plan.estimatedAmount)}). Kurangi nilai estimasi atau ajukan penyesuaian anggaran.`,
+            error: `HARD BLOCK ANGGARAN: Total estimasi PR (${formatIDR(estimatedAmount)}) melebihi modal Sisa Anggaran Rencana Belanja (${formatIDR(planModalCeiling)}). Kurangi nilai estimasi atau ajukan penyesuaian anggaran.`,
           },
         };
       }
@@ -606,6 +610,29 @@ export async function POST(request: Request) {
         data.purchaseRequisitions.filter((p) => p.prNumber !== null).length + 1,
       ).padStart(4, "0");
       prNumber = `PR-${year}-${seq}`;
+    }
+
+    // Aktifkan / perbarui Budget Hold real-time tepat saat Submit PR (reguler dulu, sisanya Ad-hoc)
+    let submitHoldSummary: { heldRegular: number; heldAdhoc: number } | null = null;
+    if (action === "submit") {
+      const holdRes = applyOrUpdateBudgetHoldOnPrSubmit({
+        data,
+        plan,
+        prEstimatedAmount: estimatedAmount,
+        prNumber: prNumber!,
+        actorUsername: session.username,
+        now,
+      });
+      if (!holdRes.ok) {
+        return {
+          status: holdRes.status,
+          body: { ok: false, error: holdRes.error },
+        };
+      }
+      submitHoldSummary = {
+        heldRegular: holdRes.heldRegular,
+        heldAdhoc: holdRes.heldAdhoc,
+      };
     }
 
     const nextVersion = existingPr
@@ -762,9 +789,11 @@ export async function POST(request: Request) {
           version: savedPr.currentVersion,
           estimatedAmount: savedPr.estimatedAmount,
           budgetPlanId: plan.id,
+          heldRegular: submitHoldSummary?.heldRegular ?? 0,
+          heldAdhoc: submitHoldSummary?.heldAdhoc ?? 0,
           status: "WAIT_INTERNAL_APPR",
         },
-        notes: `${isResubmit ? "Mengajukan ulang" : "Mengajukan"} PR ${savedPr.prNumber} v${savedPr.currentVersion} (${formatIDR(savedPr.estimatedAmount)}) ke Approval Internal.`,
+        notes: `${session.fullName} (@${session.username}) ${isResubmit ? "mengajukan ulang" : "mengajukan"} PR ${savedPr.prNumber} v${savedPr.currentVersion} (${formatIDR(savedPr.estimatedAmount)}) ke Approval Internal — saldo dikurangi real-time (Mata Anggaran ${formatIDR(submitHoldSummary?.heldRegular ?? 0)}${(submitHoldSummary?.heldAdhoc ?? 0) > 0 ? ` + Ad-hoc ${formatIDR(submitHoldSummary!.heldAdhoc)}` : ""}).`,
       });
 
       return {

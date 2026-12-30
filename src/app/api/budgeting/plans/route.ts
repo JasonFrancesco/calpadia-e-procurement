@@ -25,7 +25,8 @@ const createPlanSchema = z.object({
   budgetType: z.enum(["CAPEX", "OPEX"]),
   budgetAllocationId: z.string().min(1).optional(),
   title: z.string().trim().min(3, "Judul rencana belanja minimal 3 karakter.").max(200),
-  estimatedAmount: z.coerce.number().positive("Estimasi nominal harus lebih dari 0."),
+  estimatedAmount: z.coerce.number().min(0).optional(),
+  requestedAdhocAmount: z.coerce.number().min(0, "Nominal Ad-hoc tidak boleh negatif.").optional().default(0),
   plannedStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Periode Rencana Mulai wajib diisi.").optional(),
   plannedEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Periode Rencana Selesai wajib diisi.").optional(),
   plannedQuarter: z.enum(["Q1", "Q2", "Q3", "Q4"]).optional(),
@@ -162,26 +163,27 @@ export async function POST(request: Request) {
     const regularRemaining = selectedRegularAlloc
       ? Math.max(0, computeRemainingBudget(selectedRegularAlloc))
       : 0;
+    const requestedAdhoc = Math.max(0, Math.round(Number(input.requestedAdhocAmount ?? 0)));
 
-    const evaluation = evaluateBudgetUsageWithAdhoc({
-      estimatedAmount: input.estimatedAmount,
-      mode: isAdhocOnly ? "ADHOC_ONLY" : "REGULAR",
-      regularRemaining,
-      adhocRemaining,
-    });
-
-    if (!evaluation.allowed) {
-      const detailMsg = isAdhocOnly
-        ? `Estimasi nominal (${formatIDR(input.estimatedAmount)}) melebihi Sisa Ad-hoc (${formatIDR(adhocRemaining)}).`
-        : adhocRemaining > 0
-          ? `Estimasi nominal (${formatIDR(input.estimatedAmount)}) melebihi gabungan Sisa Mata Anggaran "${selectedRegularAlloc?.budgetName}" (${formatIDR(regularRemaining)}) + Sisa Ad-hoc (${formatIDR(adhocRemaining)}). Kekurangan: ${formatIDR(evaluation.shortfall)}.`
-          : `Estimasi nominal (${formatIDR(input.estimatedAmount)}) melebihi Sisa Mata Anggaran "${selectedRegularAlloc?.budgetName}" (${formatIDR(regularRemaining)}) dan belum ada Sisa Ad-hoc.`;
+    if (requestedAdhoc > adhocRemaining) {
       return {
         status: 400 as const,
         body: {
           ok: false,
           code: "BUDGET_EXCEEDED",
-          error: `HARD BLOCK: ${detailMsg} Pengajuan tidak disimpan.`,
+          error: `HARD BLOCK: Nominal Ad-hoc (${formatIDR(requestedAdhoc)}) melebihi Sisa Ad-hoc tersedia (${formatIDR(adhocRemaining)}).`,
+        },
+      };
+    }
+
+    const totalModalAmount = regularRemaining + requestedAdhoc;
+    if (totalModalAmount <= 0) {
+      return {
+        status: 400 as const,
+        body: {
+          ok: false,
+          code: "BUDGET_EXCEEDED",
+          error: `HARD BLOCK: Sisa Anggaran pada pos "${selectedRegularAlloc?.budgetName ?? "-"}" adalah Rp 0 dan Nominal Ad-hoc Rp 0. Pengajuan tidak dapat disimpan.`,
         },
       };
     }
@@ -193,65 +195,8 @@ export async function POST(request: Request) {
       ? adhocAlloc?.budgetName ?? `Ad-hoc ${input.budgetType}`
       : selectedRegularAlloc!.budgetName;
 
-    let primaryBalanceAfter = 0;
-    if (selectedRegularAlloc && evaluation.regularHoldAmount > 0) {
-      selectedRegularAlloc.heldAmount += evaluation.regularHoldAmount;
-      selectedRegularAlloc.updatedAt = now;
-      primaryBalanceAfter = computeRemainingBudget(selectedRegularAlloc);
-      data.budgetLedgerHistories.unshift({
-        id: crypto.randomUUID(),
-        budgetAllocationId: selectedRegularAlloc.id,
-        budgetPlanId: planId,
-        costCenterCode: cc.code,
-        budgetType: input.budgetType,
-        movementType: "HOLD",
-        amountDelta: -evaluation.regularHoldAmount,
-        balanceAfter: primaryBalanceAfter,
-        notes: `Budget Hold [${planCode} · ${selectedRegularAlloc.budgetName}]: ${input.title}`,
-        actorUsername: session.username,
-        createdAt: now,
-      });
-    }
-
-    let primaryAdhocIdUsed: string | null = null;
-    const adhocHoldBreakdown: { allocationId: string; amount: number }[] = [];
-    if (evaluation.adhocHoldAmount > 0) {
-      let remainingAdhocToHold = evaluation.adhocHoldAmount;
-      for (const candidateAdhoc of orderedAdhocAllocs) {
-        if (remainingAdhocToHold <= 0) break;
-        const avail = Math.max(0, computeRemainingBudget(candidateAdhoc));
-        if (avail <= 0) continue;
-        const take = Math.min(avail, remainingAdhocToHold);
-        candidateAdhoc.heldAmount += take;
-        candidateAdhoc.updatedAt = now;
-        if (!primaryAdhocIdUsed) primaryAdhocIdUsed = candidateAdhoc.id;
-        adhocHoldBreakdown.push({ allocationId: candidateAdhoc.id, amount: take });
-        const adhocBalanceAfter = computeRemainingBudget(candidateAdhoc);
-        if (isAdhocOnly || evaluation.regularHoldAmount === 0) {
-          primaryBalanceAfter = adhocBalanceAfter;
-        }
-        const sourceOwnerCc = data.costCenters.find((c) => c.id === candidateAdhoc.costCenterId);
-        const adhocScopeLabel =
-          candidateAdhoc.costCenterId === cc.id
-            ? "Ad-hoc Sendiri"
-            : `Ad-hoc 1 Lingkup (${sourceOwnerCc?.code ?? "-"})`;
-        data.budgetLedgerHistories.unshift({
-          id: crypto.randomUUID(),
-          budgetAllocationId: candidateAdhoc.id,
-          budgetPlanId: planId,
-          costCenterCode: sourceOwnerCc?.code ?? cc.code,
-          budgetType: "ADHOC",
-          movementType: "HOLD",
-          amountDelta: -take,
-          balanceAfter: adhocBalanceAfter,
-          notes: `Budget Hold ${adhocScopeLabel} [${planCode} · Approval di PR]: ${input.title}`,
-          actorUsername: session.username,
-          createdAt: now,
-        });
-        remainingAdhocToHold -= take;
-      }
-    }
-
+    // Deferred Hold: saat Simpan Pengajuan Budget, saldo real-time BELUM dipotong.
+    // Pengurangan & Budget Hold real-time baru terjadi ketika Requestor Submit PR.
     const plan = {
       id: planId,
       planCode,
@@ -260,14 +205,16 @@ export async function POST(request: Request) {
       costCenterId: cc.id,
       budgetType: input.budgetType,
       title: input.title,
-      estimatedAmount: input.estimatedAmount,
-      initialHoldAmount: input.estimatedAmount,
-      regularHoldAmount: evaluation.regularHoldAmount,
-      adhocAllocationId: evaluation.adhocHoldAmount > 0 ? (primaryAdhocIdUsed ?? adhocAlloc?.id ?? null) : null,
-      adhocHoldAmount: evaluation.adhocHoldAmount,
-      adhocHoldBreakdown,
-      usesAdhoc: evaluation.usesAdhoc,
-      adhocApprovalStage: evaluation.requiresPrAdhocApproval ? ("PR" as const) : null,
+      estimatedAmount: totalModalAmount,
+      initialHoldAmount: totalModalAmount,
+      plannedAdhocAmount: requestedAdhoc,
+      holdActivated: false,
+      regularHoldAmount: 0,
+      adhocAllocationId: requestedAdhoc > 0 ? (adhocAlloc?.id ?? null) : null,
+      adhocHoldAmount: 0,
+      adhocHoldBreakdown: [] as { allocationId: string; amount: number }[],
+      usesAdhoc: requestedAdhoc > 0,
+      adhocApprovalStage: requestedAdhoc > 0 ? ("PR" as const) : null,
       plannedQuarter: resolvedQuarter,
       plannedYear: resolvedYear,
       plannedStartDate: input.plannedStartDate,
@@ -281,25 +228,20 @@ export async function POST(request: Request) {
     };
     data.budgetPlans.unshift(plan);
 
-    const adhocSummaryText = evaluation.usesAdhoc
-      ? ` (termasuk penggunaan Ad-hoc ${formatIDR(evaluation.adhocHoldAmount)} — approval Ad-hoc diproses di tahap PR)`
-      : "";
+    const adhocSummaryText =
+      requestedAdhoc > 0
+        ? ` + Nominal Ad-hoc ${formatIDR(requestedAdhoc)} (total plafon ${formatIDR(totalModalAmount)})`
+        : "";
 
     queueEmailOutbox(data, {
       to: session.email,
-      subject: `[E-Procurement Calpadia] Pengajuan Penggunaan Budget ${planCode} (Budget Hold)`,
-      bodyText: `Pengajuan rencana belanja "${input.title}" pada pos "${chosenBudgetName}" (${cc.code} / ${input.budgetType}) sebesar ${formatIDR(input.estimatedAmount)}${adhocSummaryText} berhasil disimpan dengan status Dalam Pengajuan Budget (Budget Hold).`,
-      actionUrl: "/budgeting",
+      subject: `[E-Procurement Calpadia] Rencana Penggunaan Budget ${planCode} Tersimpan`,
+      bodyText: `Rencana belanja "${input.title}" pada pos "${chosenBudgetName}" (${cc.code} / ${input.budgetType}) dengan Sisa Anggaran ${formatIDR(regularRemaining)}${adhocSummaryText} berhasil disimpan. Saldo akan dipotong secara real-time saat PR di-submit.`,
+      actionUrl: "/pr",
       meta: { planCode },
     });
 
     const primaryUid = getBudgetUid(isAdhocOnly ? adhocAlloc : selectedRegularAlloc);
-    const adhocUidsUsed = adhocHoldBreakdown
-      .map((b) => {
-        const a = data.budgetAllocations.find((x) => x.id === b.allocationId);
-        return `UID ${getBudgetUid(a)} (${formatIDR(b.amount)})`;
-      })
-      .join(", ");
     const actorLabel = `${session.fullName} (@${session.username})`;
 
     appendAuditLog(data, {
@@ -315,13 +257,12 @@ export async function POST(request: Request) {
         planCode,
         primaryUid,
         budgetName: chosenBudgetName,
-        estimatedAmount: input.estimatedAmount,
-        regularHoldAmount: evaluation.regularHoldAmount,
-        adhocHoldAmount: evaluation.adhocHoldAmount,
-        usesAdhoc: evaluation.usesAdhoc,
-        balanceAfter: primaryBalanceAfter,
+        modalAmount: totalModalAmount,
+        regularRemainingSnapshot: regularRemaining,
+        plannedAdhocAmount: requestedAdhoc,
+        holdActivated: false,
       },
-      notes: `${actorLabel} mengajukan Budget Hold ${planCode} sebesar ${formatIDR(input.estimatedAmount)} dari UID ${primaryUid} (${cc.code} · "${chosenBudgetName}")${adhocUidsUsed ? ` + Ad-hoc ${adhocUidsUsed}` : ""}; sisa saldo saat ini ${formatIDR(primaryBalanceAfter)}.`,
+      notes: `${actorLabel} menyimpan rencana penggunaan budget ${planCode} pada UID ${primaryUid} (${cc.code} · "${chosenBudgetName}") dengan Sisa Anggaran ${formatIDR(regularRemaining)}${adhocSummaryText}; saldo real-time akan berkurang saat PR di-submit.`,
     });
 
     return {
@@ -329,9 +270,7 @@ export async function POST(request: Request) {
       body: {
         ok: true,
         data: plan,
-        message: evaluation.usesAdhoc
-          ? `Budget Hold ${planCode} berhasil (${formatIDR(input.estimatedAmount)}, termasuk Ad-hoc ${formatIDR(evaluation.adhocHoldAmount)} · Approval di PR).`
-          : `Budget Hold ${planCode} berhasil pada pos "${chosenBudgetName}". Sisa pos: ${formatIDR(primaryBalanceAfter)}.`,
+        message: `Rencana penggunaan budget ${planCode} berhasil disimpan (Sisa Anggaran ${formatIDR(regularRemaining)}${adhocSummaryText}). Saldo real-time akan berkurang saat PR di-submit.`,
       },
     };
   });

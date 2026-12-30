@@ -136,7 +136,9 @@ interface PrRow {
   budgetPlanCode: string;
   budgetPlanTitle: string;
   budgetName?: string;
+  budgetModalAmount?: number;
   budgetHoldAmount: number;
+  plannedAdhocAmount?: number;
   remainingBudget: number;
   budgetType: "CAPEX" | "OPEX";
   costCenterCode: string;
@@ -1313,9 +1315,15 @@ export function PrConsole() {
                     </dd>
                   </div>
                   <div className="flex justify-between py-2">
-                    <dt className="text-ink-secondary">Budget Hold</dt>
-                    <dd className="font-mono text-ink tabular-nums-strict">
-                      {formatIDR(selectedPr.budgetHoldAmount)}
+                    <dt className="text-ink-secondary">Sisa Anggaran</dt>
+                    <dd className="font-mono font-semibold text-success tabular-nums-strict">
+                      {formatIDR(
+                        Math.max(
+                          0,
+                          (selectedPr.budgetModalAmount ?? selectedPr.budgetHoldAmount) -
+                            selectedPr.estimatedAmount,
+                        ),
+                      )}
                     </dd>
                   </div>
                   <div className="flex justify-between py-2">

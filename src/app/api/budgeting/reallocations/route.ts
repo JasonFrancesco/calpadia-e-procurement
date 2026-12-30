@@ -36,7 +36,7 @@ const createReallocationSchema = z.object({
   sources: z.array(sourceSchema).min(1, "Minimal 1 sumber wajib dipilih.").max(50),
   targetCostCenterId: z.string().min(1, "Cost Center tujuan wajib dipilih."),
   targetAllocationId: z.string().trim().optional().nullable(),
-  targetBudgetType: z.enum(["CAPEX", "OPEX"]).optional().default("OPEX"),
+  targetBudgetType: z.enum(["CAPEX", "OPEX", "ADHOC"]).optional().default("OPEX"),
   targetBudgetName: z.string().trim().max(160).optional().default(""),
   targetQuarter: z.enum(["Q1", "Q2", "Q3", "Q4"]).optional().default("Q1"),
   notes: z.string().trim().max(1000).optional().default(""),
@@ -288,6 +288,35 @@ export async function POST(request: Request) {
 
     const isBudgetMode = input.reallocationType === "BUDGET";
 
+    // Deteksi apakah tujuan adalah kantong Ad-hoc milik Cost Center tujuan
+    const targetAllocCandidate = input.targetAllocationId
+      ? data.budgetAllocations.find(
+          (a) =>
+            a.id === input.targetAllocationId &&
+            a.costCenterId === targetCc.id &&
+            a.fiscalYear === input.fiscalYear,
+        )
+      : null;
+    const isTargetAdhoc =
+      input.targetBudgetType === "ADHOC" ||
+      Boolean(targetAllocCandidate && isAdhocAllocation(targetAllocCandidate));
+
+    // Cegah sumber == tujuan Ad-hoc pada Cost Center yang sama
+    if (
+      isTargetAdhoc &&
+      resolvedSources.some(
+        (x) => x.sourceCostCenterId === targetCc.id && x.sourceBudgetType === "ADHOC",
+      )
+    ) {
+      return {
+        status: 400 as const,
+        body: {
+          ok: false,
+          error: `Ad-hoc milik ${targetCc.code} tidak dapat menjadi sumber sekaligus tujuan realokasi.`,
+        },
+      };
+    }
+
     // Helper sisa Ad-hoc tersedia pada sebuah CC (sudah dikurangi reservasi realokasi pending)
     const getAvailableAdhocForCc = (ccId: string): number => {
       const raw = computeCostCenterAdhocRemaining(
@@ -300,25 +329,29 @@ export async function POST(request: Request) {
     };
 
     // Validasi Prioritas #1: Ad-hoc milik CC Tujuan sendiri wajib dihabiskan dulu sebelum memotong sumber lain
-    const ownAdhocRemaining = getAvailableAdhocForCc(targetCc.id);
-    const ownAdhocTaken = resolvedSources
-      .filter((x) => x.sourceCostCenterId === targetCc.id && x.sourceBudgetType === "ADHOC")
-      .reduce((sum, x) => sum + x.amount, 0);
-    const usesNonOwnAdhocSource = resolvedSources.some(
-      (x) => !(x.sourceCostCenterId === targetCc.id && x.sourceBudgetType === "ADHOC"),
-    );
+    // (dikecualikan jika tujuan realokasi itu sendiri adalah menambah Ad-hoc CC Tujuan)
+    if (!isTargetAdhoc) {
+      const ownAdhocRemaining = getAvailableAdhocForCc(targetCc.id);
+      const ownAdhocTaken = resolvedSources
+        .filter((x) => x.sourceCostCenterId === targetCc.id && x.sourceBudgetType === "ADHOC")
+        .reduce((sum, x) => sum + x.amount, 0);
+      const usesNonOwnAdhocSource = resolvedSources.some(
+        (x) => !(x.sourceCostCenterId === targetCc.id && x.sourceBudgetType === "ADHOC"),
+      );
 
-    if (usesNonOwnAdhocSource && ownAdhocRemaining > 0 && ownAdhocTaken < ownAdhocRemaining) {
-      return {
-        status: 400 as const,
-        body: {
-          ok: false,
-          error: `Prioritas #1 (Ad-hoc Sendiri): ${targetCc.code} (${targetCc.ownName}) masih memiliki Sisa Ad-hoc sendiri sebesar ${formatIDR(ownAdhocRemaining)}. Wajib mengambil habis Ad-hoc sendiri terlebih dahulu sebelum memotong sumber anggaran lain.`,
-        },
-      };
+      if (usesNonOwnAdhocSource && ownAdhocRemaining > 0 && ownAdhocTaken < ownAdhocRemaining) {
+        return {
+          status: 400 as const,
+          body: {
+            ok: false,
+            error: `Prioritas #1 (Ad-hoc Sendiri): ${targetCc.code} (${targetCc.ownName}) masih memiliki Sisa Ad-hoc sendiri sebesar ${formatIDR(ownAdhocRemaining)}. Wajib mengambil habis Ad-hoc sendiri terlebih dahulu sebelum memotong sumber anggaran lain.`,
+          },
+        };
+      }
     }
 
     // Validasi Prioritas #2: Jika memotong CapEx/OpEx suatu CC sumber, Ad-hoc milik CC sumber tersebut wajib dihabiskan dulu
+    // (jika tujuan = Ad-hoc targetCc sendiri, izinkan memotong CapEx/OpEx milik targetCc tanpa memotong Ad-hoc targetCc)
     const regularSourceCcIds = Array.from(
       new Set(
         resolvedSources
@@ -327,6 +360,7 @@ export async function POST(request: Request) {
       ),
     );
     for (const srcCcId of regularSourceCcIds) {
+      if (isTargetAdhoc && srcCcId === targetCc.id) continue;
       const srcAdhocRemaining = getAvailableAdhocForCc(srcCcId);
       if (srcAdhocRemaining <= 0) continue;
       const srcAdhocTaken = resolvedSources
@@ -346,19 +380,37 @@ export async function POST(request: Request) {
 
     // Validasi Mata Anggaran tujuan
     let resolvedTargetAllocId: string | null = null;
-    let resolvedTargetBudgetType: "CAPEX" | "OPEX" = input.targetBudgetType;
-    let resolvedTargetBudgetName =
-      input.targetBudgetName.trim() || `Realokasi ${isBudgetMode ? "Anggaran" : "Pagu"} — ${targetCc.ownName}`;
+    let resolvedTargetBudgetType: "CAPEX" | "OPEX" | "ADHOC" = isTargetAdhoc
+      ? "ADHOC"
+      : input.targetBudgetType === "CAPEX"
+        ? "CAPEX"
+        : "OPEX";
+    let resolvedTargetBudgetName = isTargetAdhoc
+      ? "Ad-hoc"
+      : input.targetBudgetName.trim() ||
+        `Realokasi ${isBudgetMode ? "Anggaran" : "Pagu"} — ${targetCc.ownName}`;
     let resolvedTargetQuarter: "Q1" | "Q2" | "Q3" | "Q4" = input.targetQuarter;
 
-    if (input.targetAllocationId) {
-      const tAlloc = data.budgetAllocations.find(
-        (a) =>
-          a.id === input.targetAllocationId &&
-          a.costCenterId === targetCc.id &&
-          a.fiscalYear === input.fiscalYear &&
-          !isAdhocAllocation(a),
-      );
+    if (isTargetAdhoc) {
+      const existingAdhocTarget =
+        (targetAllocCandidate && isAdhocAllocation(targetAllocCandidate)
+          ? targetAllocCandidate
+          : null) ??
+        data.budgetAllocations.find(
+          (a) =>
+            a.costCenterId === targetCc.id &&
+            a.fiscalYear === input.fiscalYear &&
+            isAdhocAllocation(a),
+        ) ??
+        null;
+      resolvedTargetAllocId = existingAdhocTarget?.id ?? null;
+      resolvedTargetBudgetType = "ADHOC";
+      resolvedTargetBudgetName = "Ad-hoc";
+      resolvedTargetQuarter = "Q1";
+    } else if (input.targetAllocationId) {
+      const tAlloc = targetAllocCandidate && !isAdhocAllocation(targetAllocCandidate)
+        ? targetAllocCandidate
+        : null;
       if (!tAlloc) {
         return {
           status: 400 as const,
