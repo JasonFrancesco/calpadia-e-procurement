@@ -2273,35 +2273,35 @@ export function BudgetingConsole() {
                   ) : (
                     <div className="mt-4 space-y-4">
                       <BudgetUtilizationMeter
-                        label={`Utilisasi Alokasi ${selectedType} ${selectedYear}`}
+                        label={
+                          selectedRegularAlloc
+                            ? `Utilisasi Anggaran ${selectedRegularAlloc.budgetName}`
+                            : `Utilisasi Anggaran ${selectedType} ${selectedYear}`
+                        }
                         limitAmount={allocatedAmt}
                         baseUsedAmount={realizedAmt}
                         heldAmount={heldAmt}
                         incomingAmount={0}
-                        baseLabel="Realisasi"
-                        heldLabel="Budget Hold Aktif"
+                        baseLabel="Anggaran Terpakai"
+                        heldLabel="Budget On Hold"
                         incomingLabel="Simulasi Pengajuan Baru"
-                        limitLabel="Alokasi"
+                        limitLabel="Nilai Mata Anggaran"
                       />
                       <dl className="ledger-rule divide-y divide-border text-sm">
                         <div className="flex items-center justify-between py-2.5">
-                          <dt className="text-ink-secondary">Anggaran Tahunan</dt>
-                          <dd className="tabular-nums-strict font-mono font-medium text-ink">{formatIDR(annualAmt)}</dd>
-                        </div>
-                        <div className="flex items-center justify-between py-2.5">
-                          <dt className="text-ink-secondary">Alokasi Anggaran</dt>
+                          <dt className="text-ink-secondary">Nilai Mata Anggaran Aktif</dt>
                           <dd className="tabular-nums-strict font-mono font-medium text-ink">{formatIDR(allocatedAmt)}</dd>
                         </div>
                         <div className="flex items-center justify-between py-2.5">
-                          <dt className="text-ink-secondary">Realisasi</dt>
+                          <dt className="text-ink-secondary">Anggaran Terpakai</dt>
                           <dd className="tabular-nums-strict font-mono text-ink-secondary">{formatIDR(realizedAmt)}</dd>
                         </div>
                         <div className="flex items-center justify-between py-2.5">
-                          <dt className="text-ink-secondary">Total Budget Hold Aktif</dt>
+                          <dt className="text-ink-secondary">Budget On Hold</dt>
                           <dd className="tabular-nums-strict font-mono font-medium text-warning">{formatIDR(heldAmt)}</dd>
                         </div>
                         <div className="flex items-center justify-between bg-subtle/60 px-2 py-3">
-                          <dt className="font-semibold text-ink">Sisa Anggaran (Alokasi − Realisasi − Hold)</dt>
+                          <dt className="font-semibold text-ink">Sisa Anggaran Real-Time</dt>
                           <dd className="tabular-nums-strict font-mono text-lg font-semibold text-success">
                             {formatIDR(remainingAmt)}
                           </dd>
@@ -2483,7 +2483,7 @@ export function BudgetingConsole() {
                     />
                     {adhocRequestNum > 0 && !blockingPendingPlan && (
                       <p className="field-hint font-mono text-warning">
-                        Mengambil Ad-hoc: {formatIDR(adhocRequestNum)} (dipotong real-time saat Submit PR)
+                        Mengambil Ad-hoc: {formatIDR(adhocRequestNum)} (langsung di-hold saat Simpan; sisa tak terpakai kembali saat Submit PR)
                       </p>
                     )}
                   </div>
@@ -2554,7 +2554,7 @@ export function BudgetingConsole() {
                     )}
                     {!blockingPendingPlan && !adhocExceedsAvail && effectiveAllocId && totalPlanModal > 0 && (
                       <p className="mt-1.5 text-[11px] opacity-90">
-                        Saldo real-time mata anggaran {adhocRequestNum > 0 ? "& Ad-hoc " : ""}baru akan berkurang saat PR di-submit.
+                        Saldo real-time mata anggaran {adhocRequestNum > 0 ? "& Ad-hoc " : ""}langsung di-hold saat Simpan. Selisih yang tidak terpakai akan otomatis dikembalikan saat PR di-submit.
                       </p>
                     )}
                     {!effectiveAllocId && (
@@ -5087,7 +5087,7 @@ export function BudgetingConsole() {
         };
 
         const getPrStageBadge = (prStatus?: string | null): string => {
-          if (!prStatus) return "Dalam Proses PR";
+          if (!prStatus) return "Menunggu Submit PR";
           switch (prStatus) {
             case "DRAFT":
               return "Draft PR";

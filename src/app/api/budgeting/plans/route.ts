@@ -216,8 +216,57 @@ export async function POST(request: Request) {
       ? adhocAlloc?.budgetName ?? `Ad-hoc ${input.budgetType}`
       : selectedRegularAlloc!.budgetName;
 
-    // Deferred Hold: saat Simpan Pengajuan Budget, saldo real-time BELUM dipotong.
-    // Pengurangan & Budget Hold real-time baru terjadi ketika Requestor Submit PR.
+    // Immediate Real-Time Hold: saat Requestor klik Simpan, seluruh sisa Mata Anggaran terpilih
+    // dan Nominal Ad-hoc yang diminta langsung masuk Budget On Hold (heldAmount) secara real-time,
+    // sehingga kartu OPEX/CAPEX & pool Ad-hoc bersama langsung ter-update.
+    // Selisih yang tidak terpakai akan otomatis dikembalikan saat PR di-submit.
+    if (selectedRegularAlloc && regularRemaining > 0) {
+      selectedRegularAlloc.heldAmount += regularRemaining;
+      selectedRegularAlloc.updatedAt = now;
+      data.budgetLedgerHistories.unshift({
+        id: crypto.randomUUID(),
+        budgetAllocationId: selectedRegularAlloc.id,
+        budgetPlanId: planId,
+        costCenterCode: cc.code,
+        budgetType: selectedRegularAlloc.budgetType,
+        movementType: "HOLD",
+        amountDelta: -regularRemaining,
+        balanceAfter: computeRemainingBudget(selectedRegularAlloc),
+        notes: `Budget On Hold Simpan Rencana ${planCode} pada UID ${getBudgetUid(selectedRegularAlloc)} (${selectedRegularAlloc.budgetName}): ${formatIDR(regularRemaining)}`,
+        actorUsername: session.username,
+        createdAt: now,
+      });
+    }
+
+    const adhocHoldBreakdown: { allocationId: string; amount: number }[] = [];
+    let remAdhocToHold = requestedAdhoc;
+    for (const cand of orderedAdhocAllocs) {
+      if (remAdhocToHold <= 0) break;
+      const avail = Math.max(0, computeRemainingBudget(cand));
+      if (avail <= 0) continue;
+      const take = Math.min(avail, remAdhocToHold);
+      cand.heldAmount += take;
+      cand.updatedAt = now;
+      adhocHoldBreakdown.push({ allocationId: cand.id, amount: take });
+      const ownerCc = data.costCenters.find((c) => c.id === cand.costCenterId);
+      data.budgetLedgerHistories.unshift({
+        id: crypto.randomUUID(),
+        budgetAllocationId: cand.id,
+        budgetPlanId: planId,
+        costCenterCode: ownerCc?.code ?? cc.code,
+        budgetType: "ADHOC",
+        movementType: "HOLD",
+        amountDelta: -take,
+        balanceAfter: computeRemainingBudget(cand),
+        notes: `Budget On Hold Ad-hoc Simpan Rencana ${planCode} pada UID ${getBudgetUid(cand)} (${ownerCc?.code ?? cc.code}): ${formatIDR(take)}`,
+        actorUsername: session.username,
+        createdAt: now,
+      });
+      remAdhocToHold -= take;
+    }
+
+    const actualHeldAdhoc = adhocHoldBreakdown.reduce((sum, b) => sum + b.amount, 0);
+
     const plan = {
       id: planId,
       planCode,
@@ -228,14 +277,14 @@ export async function POST(request: Request) {
       title: input.title,
       estimatedAmount: totalModalAmount,
       initialHoldAmount: totalModalAmount,
-      plannedAdhocAmount: requestedAdhoc,
-      holdActivated: false,
-      regularHoldAmount: 0,
-      adhocAllocationId: requestedAdhoc > 0 ? (adhocAlloc?.id ?? null) : null,
-      adhocHoldAmount: 0,
-      adhocHoldBreakdown: [] as { allocationId: string; amount: number }[],
-      usesAdhoc: requestedAdhoc > 0,
-      adhocApprovalStage: requestedAdhoc > 0 ? ("PR" as const) : null,
+      plannedAdhocAmount: actualHeldAdhoc,
+      holdActivated: true,
+      regularHoldAmount: regularRemaining,
+      adhocAllocationId: adhocHoldBreakdown[0]?.allocationId ?? null,
+      adhocHoldAmount: actualHeldAdhoc,
+      adhocHoldBreakdown,
+      usesAdhoc: actualHeldAdhoc > 0,
+      adhocApprovalStage: actualHeldAdhoc > 0 ? ("PR" as const) : null,
       plannedQuarter: resolvedQuarter,
       plannedYear: resolvedYear,
       plannedStartDate: input.plannedStartDate,
@@ -250,14 +299,14 @@ export async function POST(request: Request) {
     data.budgetPlans.unshift(plan);
 
     const adhocSummaryText =
-      requestedAdhoc > 0
-        ? ` + Nominal Ad-hoc ${formatIDR(requestedAdhoc)} (total plafon ${formatIDR(totalModalAmount)})`
+      actualHeldAdhoc > 0
+        ? ` + Ad-hoc ${formatIDR(actualHeldAdhoc)} (total plafon ${formatIDR(totalModalAmount)})`
         : "";
 
     queueEmailOutbox(data, {
       to: session.email,
-      subject: `[E-Procurement Calpadia] Rencana Penggunaan Budget ${planCode} Tersimpan`,
-      bodyText: `Rencana belanja "${input.title}" pada pos "${chosenBudgetName}" (${cc.code} / ${input.budgetType}) dengan Sisa Anggaran ${formatIDR(regularRemaining)}${adhocSummaryText} berhasil disimpan. Saldo akan dipotong secara real-time saat PR di-submit.`,
+      subject: `[E-Procurement Calpadia] Budget On Hold ${planCode} Aktif`,
+      bodyText: `Rencana belanja "${input.title}" pada pos "${chosenBudgetName}" (${cc.code} / ${input.budgetType}) berhasil disimpan dan langsung masuk Budget On Hold (Mata Anggaran ${formatIDR(regularRemaining)}${adhocSummaryText}). Sisa hold yang tidak terpakai akan otomatis dikembalikan saat PR di-submit.`,
       actionUrl: "/pr",
       meta: { planCode },
     });
@@ -279,11 +328,12 @@ export async function POST(request: Request) {
         primaryUid,
         budgetName: chosenBudgetName,
         modalAmount: totalModalAmount,
-        regularRemainingSnapshot: regularRemaining,
-        plannedAdhocAmount: requestedAdhoc,
-        holdActivated: false,
+        regularHoldAmount: regularRemaining,
+        adhocHoldAmount: actualHeldAdhoc,
+        adhocHoldBreakdown,
+        holdActivated: true,
       },
-      notes: `${actorLabel} menyimpan rencana penggunaan budget ${planCode} pada UID ${primaryUid} (${cc.code} · "${chosenBudgetName}") dengan Sisa Anggaran ${formatIDR(regularRemaining)}${adhocSummaryText}; saldo real-time akan berkurang saat PR di-submit.`,
+      notes: `${actorLabel} menyimpan rencana belanja ${planCode} pada UID ${primaryUid} (${cc.code} · "${chosenBudgetName}") dan langsung mengunci Budget On Hold sebesar ${formatIDR(regularRemaining)}${adhocSummaryText}.`,
     });
 
     return {
@@ -291,7 +341,7 @@ export async function POST(request: Request) {
       body: {
         ok: true,
         data: plan,
-        message: `Rencana penggunaan budget ${planCode} berhasil disimpan (Sisa Anggaran ${formatIDR(regularRemaining)}${adhocSummaryText}). Saldo real-time akan berkurang saat PR di-submit.`,
+        message: `Rencana belanja ${planCode} berhasil disimpan & langsung masuk Budget On Hold (Mata Anggaran ${formatIDR(regularRemaining)}${adhocSummaryText}). Saldo real-time telah diperbarui; selisih tak terpakai akan otomatis dikembalikan saat PR di-submit.`,
       },
     };
   });

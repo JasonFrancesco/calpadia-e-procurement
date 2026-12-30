@@ -1144,4 +1144,118 @@ describe("Repository Budgeting Updated Rules (RepoBudget.drawio.png)", () => {
     expect(plan.regularHoldAmount).toBe(0);
     expect(plan.adhocHoldAmount).toBe(0);
   });
+
+  it("Immediate Hold on Save: saat Simpan langsung hold pos reguler & Ad-hoc bersama, lalu Submit PR mengembalikan selisih tak terpakai", () => {
+    const now = "2026-12-30T08:20:00.000Z";
+    const ccs = makeHierarchy();
+    const opexPosA: BudgetAllocationRecord = {
+      id: "alloc-opex-a",
+      uid: "MA-2026-0010",
+      costCenterId: "cc-unit",
+      fiscalYear: 2026,
+      budgetName: "Lisensi Enterprise",
+      budgetType: "OPEX",
+      implementationQuarter: "Q2",
+      annualAmount: 1_000_000_000,
+      allocatedAmount: 1_000_000_000,
+      realizedAmount: 0,
+      heldAmount: 0,
+      updatedAt: now,
+    };
+    const opexPosB: BudgetAllocationRecord = {
+      id: "alloc-opex-b",
+      uid: "MA-2026-0011",
+      costCenterId: "cc-unit",
+      fiscalYear: 2026,
+      budgetName: "Konsultan TI",
+      budgetType: "OPEX",
+      implementationQuarter: "Q4",
+      annualAmount: 900_000_000,
+      allocatedAmount: 900_000_000,
+      realizedAmount: 0,
+      heldAmount: 900_000_000, // Langsung di-hold saat Simpan
+      updatedAt: now,
+    };
+    const sharedAdhoc: BudgetAllocationRecord = {
+      id: "alloc-adhoc-shared",
+      uid: "MA-2026-0012",
+      costCenterId: "cc-unit",
+      fiscalYear: 2026,
+      budgetName: "Ad-hoc",
+      budgetType: "ADHOC",
+      implementationQuarter: null,
+      annualAmount: 200_000_000,
+      allocatedAmount: 200_000_000,
+      realizedAmount: 0,
+      heldAmount: 100_000_000, // Langsung di-hold Rp 100 jt saat Simpan -> sisa Rp 100 jt untuk OPEX & CAPEX
+      updatedAt: now,
+    };
+    const plan: BudgetPlanRecord = {
+      id: "plan-imm-1",
+      planCode: "BPL-2026-0200",
+      budgetAllocationId: opexPosB.id,
+      budgetName: opexPosB.budgetName,
+      costCenterId: "cc-unit",
+      budgetType: "OPEX",
+      title: "Konsultan TI 2026",
+      estimatedAmount: 1_000_000_000,
+      initialHoldAmount: 1_000_000_000,
+      plannedAdhocAmount: 100_000_000,
+      holdActivated: true,
+      regularHoldAmount: 900_000_000,
+      adhocAllocationId: sharedAdhoc.id,
+      adhocHoldAmount: 100_000_000,
+      adhocHoldBreakdown: [{ allocationId: sharedAdhoc.id, amount: 100_000_000 }],
+      usesAdhoc: true,
+      adhocApprovalStage: "PR",
+      plannedQuarter: "Q4",
+      plannedYear: 2026,
+      status: "HOLD_BUDGET_SUBMITTED",
+      cancelReason: null,
+      createdBy: "u-req",
+      createdByName: "Requestor",
+      createdAt: now,
+      updatedAt: now,
+    };
+    const store = {
+      costCenters: ccs,
+      budgetAllocations: [opexPosA, opexPosB, sharedAdhoc],
+      budgetPlans: [plan],
+      budgetLedgerHistories: [],
+    } as unknown as EprocStoreData;
+
+    // 1. Setelah Simpan: OPEX tersisa 1M (pos A 1M + pos B 0), Ad-hoc bersama tersisa 100 jt
+    expect(opexPosA.allocatedAmount - opexPosA.heldAmount + (opexPosB.allocatedAmount - opexPosB.heldAmount)).toBe(
+      1_000_000_000,
+    );
+    expect(sharedAdhoc.allocatedAmount - sharedAdhoc.heldAmount).toBe(100_000_000);
+
+    // 2. Submit PR Rp 600 jt -> Reguler terpakai Rp 600 jt (sisa Rp 300 jt balik), Ad-hoc balik penuh Rp 100 jt -> sisa Rp 200 jt
+    const res1 = applyOrUpdateBudgetHoldOnPrSubmit({
+      data: store,
+      plan,
+      prEstimatedAmount: 600_000_000,
+      prNumber: "PR-2026-0200",
+      actorUsername: "requestor.it",
+      now,
+    });
+    expect(res1.ok).toBe(true);
+    expect(opexPosB.heldAmount).toBe(600_000_000);
+    expect(sharedAdhoc.heldAmount).toBe(0);
+    expect(sharedAdhoc.allocatedAmount - sharedAdhoc.heldAmount).toBe(200_000_000);
+
+    // 3. Jika PR direvisi naik jadi Rp 950 jt -> Reguler Rp 900 jt + Ad-hoc Rp 50 jt -> sisa Ad-hoc Rp 150 jt
+    const res2 = applyOrUpdateBudgetHoldOnPrSubmit({
+      data: store,
+      plan,
+      prEstimatedAmount: 950_000_000,
+      prNumber: "PR-2026-0200",
+      actorUsername: "requestor.it",
+      now,
+    });
+    expect(res2.ok).toBe(true);
+    expect(opexPosB.heldAmount).toBe(900_000_000);
+    expect(sharedAdhoc.heldAmount).toBe(50_000_000);
+    expect(sharedAdhoc.allocatedAmount - sharedAdhoc.heldAmount).toBe(150_000_000);
+  });
 });

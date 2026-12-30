@@ -361,6 +361,7 @@ export function ApprovalConsole() {
   >("PENDING_APPROVAL");
   const [typeFilter, setTypeFilter] = useState("ALL");
   const [search, setSearch] = useState("");
+  const [detailTableSearch, setDetailTableSearch] = useState("");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
 
   const [notes, setNotes] = useState("");
@@ -543,6 +544,7 @@ export function ApprovalConsole() {
               onClick={() => {
                 setStatusFilter(t.id);
                 setNotes("");
+                setDetailTableSearch("");
               }}
               className="tab-btn"
             >
@@ -630,7 +632,7 @@ export function ApprovalConsole() {
           {/* PANEL KIRI (5 cols): Master Queue List */}
           <section
             aria-label="Daftar antrean approval"
-            className="surface-card overflow-hidden lg:col-span-5"
+            className="surface-card overflow-hidden lg:sticky lg:top-6 lg:col-span-5 lg:self-start"
           >
             <div className="flex items-center justify-between border-b border-border bg-subtle px-4 py-2.5 text-xs font-semibold text-ink-secondary">
               <span>Daftar Antrean</span>
@@ -646,6 +648,7 @@ export function ApprovalConsole() {
                       onClick={() => {
                         setSelectedKey(item.queueKey);
                         setNotes("");
+                        setDetailTableSearch("");
                       }}
                       className={`relative block w-full px-4 py-3.5 text-left transition-colors duration-150 ${
                         isSelected
@@ -714,9 +717,9 @@ export function ApprovalConsole() {
           {activeSelected && (
             <section
               aria-label="Detail review approval"
-              className="surface-card overflow-hidden border-t-[3px] border-t-brand lg:col-span-7"
+              className="surface-card overflow-x-clip border-t-[3px] border-t-brand lg:col-span-7"
             >
-              <div className="border-b border-border bg-subtle/50 px-5 py-4">
+              <div className="rounded-t-[6px] border-b border-border bg-subtle/50 px-5 py-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <p className="font-mono text-xs font-semibold text-brand">
@@ -870,14 +873,46 @@ export function ApprovalConsole() {
                     )}
 
                     {activeSelected.detail.createdCostCenters &&
-                      activeSelected.detail.createdCostCenters.length > 0 && (
-                        <div className="space-y-1.5">
-                          <p className="text-xs font-semibold text-ink">
-                            Cost Center Baru dalam Batch ({activeSelected.detail.createdCostCenters.length})
-                          </p>
-                          <div className="overflow-x-auto rounded-[6px] border border-border">
+                      activeSelected.detail.createdCostCenters.length > 0 && (() => {
+                        const allCreated = activeSelected.detail.createdCostCenters;
+                        const q = detailTableSearch.trim().toLowerCase();
+                        const visibleCreated = q
+                          ? allCreated.filter(
+                              (cc) =>
+                                cc.code.toLowerCase().includes(q) ||
+                                (cc.ownName || cc.name).toLowerCase().includes(q) ||
+                                cc.unitName.toLowerCase().includes(q) ||
+                                (cc.subUnitName ?? "").toLowerCase().includes(q) ||
+                                (cc.subSubUnitName ?? "").toLowerCase().includes(q),
+                            )
+                          : allCreated;
+                        return (
+                        <div className="space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-xs font-semibold text-ink">
+                              Cost Center Baru dalam Batch ({visibleCreated.length}
+                              {q ? ` dari ${allCreated.length}` : ""})
+                            </p>
+                            {allCreated.length > 5 && (
+                              <div className="relative w-full sm:w-64">
+                                <MagnifyingGlass
+                                  size={13}
+                                  className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-muted"
+                                  aria-hidden="true"
+                                />
+                                <input
+                                  type="search"
+                                  value={detailTableSearch}
+                                  onChange={(e) => setDetailTableSearch(e.target.value)}
+                                  placeholder="Cari kode atau nama unit..."
+                                  className="field-control-sm h-8 pl-8 text-xs"
+                                />
+                              </div>
+                            )}
+                          </div>
+                          <div className="max-h-[380px] overflow-auto rounded-[6px] border border-border">
                             <table className="w-full border-collapse text-left text-xs">
-                              <thead>
+                              <thead className="sticky top-0 z-10 bg-subtle shadow-[0_1px_0_0_var(--color-border)]">
                                 <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
                                   <th className="px-3 py-2">Kode (Otomatis)</th>
                                   <th className="px-3 py-2">Nama Unit</th>
@@ -888,7 +923,13 @@ export function ApprovalConsole() {
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-border">
-                                {activeSelected.detail.createdCostCenters.map((cc) => (
+                                {visibleCreated.length === 0 ? (
+                                  <tr>
+                                    <td colSpan={6} className="px-3 py-6 text-center text-ink-muted">
+                                      Tidak ada Cost Center yang cocok dengan pencarian &quot;{detailTableSearch}&quot;.
+                                    </td>
+                                  </tr>
+                                ) : visibleCreated.map((cc) => (
                                   <tr key={cc.id}>
                                     <td className="px-3 py-2 font-mono font-semibold text-brand whitespace-nowrap">{cc.code}</td>
                                     <td className="px-3 py-2 text-ink" title={cc.name}>
@@ -935,7 +976,8 @@ export function ApprovalConsole() {
                             </table>
                           </div>
                         </div>
-                      )}
+                        );
+                      })()}
                   </div>
                 )}
 
@@ -1096,17 +1138,53 @@ export function ApprovalConsole() {
                     );
                   })()}
 
-                {activeSelected.entityType === "BUDGET_IMPORT" && activeSelected.detail.items && (
+                {activeSelected.entityType === "BUDGET_IMPORT" && activeSelected.detail.items && (() => {
+                  const allImportRows = activeSelected.detail.items;
+                  const hasLegacyAdhocCol = allImportRows.some((r) => (r.adhocAmount ?? 0) > 0);
+                  const q = detailTableSearch.trim().toLowerCase();
+                  const visibleImportRows = q
+                    ? allImportRows.filter((row) => {
+                        const budgetLabel =
+                          row.budgetType === "ADHOC" ? "ad-hoc" : (row.budgetName || row.itemName || "");
+                        return (
+                          row.costCenterCode.toLowerCase().includes(q) ||
+                          row.costCenterName.toLowerCase().includes(q) ||
+                          row.budgetType.toLowerCase().includes(q) ||
+                          budgetLabel.toLowerCase().includes(q) ||
+                          (row.implementationQuarter ?? "").toLowerCase().includes(q)
+                        );
+                      })
+                    : allImportRows;
+                  return (
                   <div className="space-y-3">
-                    <p className="text-xs text-ink-secondary">
-                      File: <span className="font-mono text-ink">{activeSelected.detail.fileName}</span> | Tahun{" "}
-                      <span className="font-mono font-semibold text-ink">
-                        {activeSelected.detail.fiscalYear}
-                      </span>
-                    </p>
-                    <div className="overflow-x-auto rounded-[6px] border border-border">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs text-ink-secondary">
+                        File: <span className="font-mono text-ink">{activeSelected.detail.fileName}</span> | Tahun{" "}
+                        <span className="font-mono font-semibold text-ink">
+                          {activeSelected.detail.fiscalYear}
+                        </span>{" "}
+                        · <span className="font-mono text-ink">{visibleImportRows.length}{q ? `/${allImportRows.length}` : ""} baris</span>
+                      </p>
+                      {allImportRows.length > 5 && (
+                        <div className="relative w-full sm:w-64">
+                          <MagnifyingGlass
+                            size={13}
+                            className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-muted"
+                            aria-hidden="true"
+                          />
+                          <input
+                            type="search"
+                            value={detailTableSearch}
+                            onChange={(e) => setDetailTableSearch(e.target.value)}
+                            placeholder="Cari CC, nama anggaran, tipe..."
+                            className="field-control-sm h-8 pl-8 text-xs"
+                          />
+                        </div>
+                      )}
+                    </div>
+                    <div className="max-h-[380px] overflow-auto rounded-[6px] border border-border">
                       <table className="w-full border-collapse text-left text-xs">
-                        <thead>
+                        <thead className="sticky top-0 z-10 bg-subtle shadow-[0_1px_0_0_var(--color-border)]">
                           <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
                             <th className="px-3 py-2">Kode CC</th>
                             <th className="px-3 py-2">Nama Unit</th>
@@ -1114,17 +1192,23 @@ export function ApprovalConsole() {
                             <th className="px-3 py-2">Nama Anggaran</th>
                             <th className="px-3 py-2">Kuartal</th>
                             <th className="px-3 py-2 text-right">Nilai Mata Anggaran</th>
-                            {activeSelected.detail.items.some((r) => (r.adhocAmount ?? 0) > 0) && (
+                            {hasLegacyAdhocCol && (
                               <th className="px-3 py-2 text-right">Ad-hoc</th>
                             )}
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-border">
-                          {activeSelected.detail.items.map((row, idx) => {
+                          {visibleImportRows.length === 0 ? (
+                            <tr>
+                              <td
+                                colSpan={hasLegacyAdhocCol ? 7 : 6}
+                                className="px-3 py-6 text-center text-ink-muted"
+                              >
+                                Tidak ada baris anggaran yang cocok dengan pencarian &quot;{detailTableSearch}&quot;.
+                              </td>
+                            </tr>
+                          ) : visibleImportRows.map((row, idx) => {
                             const isAdhocRow = row.budgetType === "ADHOC";
-                            const hasLegacyAdhocCol = activeSelected.detail.items!.some(
-                              (r) => (r.adhocAmount ?? 0) > 0,
-                            );
                             return (
                               <tr key={idx}>
                                 <td className="px-3 py-2 font-mono font-semibold text-ink whitespace-nowrap">
@@ -1163,7 +1247,8 @@ export function ApprovalConsole() {
                       </table>
                     </div>
                   </div>
-                )}
+                  );
+                })()}
 
                 {(activeSelected.entityType === "PR_INTERNAL" ||
                   activeSelected.entityType === "PR_MATRIX") && (
@@ -1811,7 +1896,7 @@ export function ApprovalConsole() {
               </div>
 
               {/* Sticky Decision Action Footer */}
-              <div className="border-t border-border bg-subtle/60 p-5">
+              <div className="sticky bottom-0 z-20 rounded-b-[6px] border-t border-border bg-panel/95 px-5 py-4 shadow-[0_-6px_20px_-6px_rgba(15,23,42,0.12)] backdrop-blur-sm">
                 {activeSelected.status !== "PENDING_APPROVAL" ? (
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-secondary">
                     <div>

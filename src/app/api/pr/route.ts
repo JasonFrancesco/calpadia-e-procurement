@@ -79,9 +79,16 @@ export async function GET() {
       const cc = ccMap.get(p.costCenterId);
       const divCc = cc ? findDivisionForCc(cc.id) : null;
       const alloc = allocMap.get(p.budgetAllocationId);
-      const remainingBudget = alloc
-        ? alloc.allocatedAmount - alloc.realizedAmount - alloc.heldAmount
+      const rawRemainingBudget = alloc
+        ? Math.max(0, alloc.allocatedAmount - alloc.realizedAmount - alloc.heldAmount)
         : 0;
+      // Jika Budget On Hold sudah aktif sejak Simpan di /budgeting, tampilkan total plafon yang telah dikunci untuk Rencana Belanja ini
+      const reservedForPlan =
+        p.holdActivated !== false
+          ? (p.regularHoldAmount ?? 0) + (p.adhocHoldAmount ?? 0)
+          : rawRemainingBudget + (p.plannedAdhocAmount ?? 0);
+      const remainingBudget =
+        reservedForPlan > 0 ? reservedForPlan : (p.initialHoldAmount ?? p.estimatedAmount);
       return {
         ...p,
         budgetName: p.budgetName || alloc?.budgetName || p.title,

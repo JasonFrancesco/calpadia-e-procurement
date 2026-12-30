@@ -1377,11 +1377,7 @@ export function PrConsole() {
                   <div className="flex justify-between py-2">
                     <dt className="text-ink-secondary">Sisa Anggaran (Real-Time)</dt>
                     <dd className="font-mono font-semibold text-success tabular-nums-strict">
-                      {formatIDR(
-                        selectedPr.status === "DRAFT"
-                          ? Math.max(0, selectedPr.remainingBudget - selectedPr.estimatedAmount)
-                          : selectedPr.remainingBudget,
-                      )}
+                      {formatIDR(selectedPr.remainingBudget)}
                     </dd>
                   </div>
                   {(selectedPr.realTimeAdhocRemaining !== undefined ||

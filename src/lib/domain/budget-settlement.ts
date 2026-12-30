@@ -430,13 +430,22 @@ export function applyOrUpdateBudgetHoldOnPrSubmit(params: {
   // 2) Kunci hold baru tepat sebesar targetAmount.
   // Prioritas pemakaian: habiskan Mata Anggaran reguler (CapEx/OpEx) lebih dulu,
   // BARU kekurangannya mengambil dari Ad-hoc secara real-time (maksimal sebesar Nominal Ad-hoc yang diajukan).
-  // Jika nilai PR masih tercukupi oleh Mata Anggaran reguler, saldo Ad-hoc tidak terpotong (tetap utuh).
+  // Jika nilai PR lebih kecil dari hold awal saat Simpan, selisihnya otomatis dikembalikan ke pos masing-masing.
   const needRegular = Math.min(effectiveRegularAvail, targetAmount);
   const needAdhoc = Math.max(0, targetAmount - needRegular);
 
-  if (regularAlloc && needRegular > 0) {
+  if (regularAlloc && (needRegular > 0 || prevHeldRegular > 0)) {
     regularAlloc.heldAmount += needRegular;
     regularAlloc.updatedAt = now;
+    const netRegDelta = prevHeldRegular - needRegular;
+    const regNotes = hadActiveHold
+      ? netRegDelta > 0
+        ? `Penyesuaian Submit PR ${prNumber} pada UID ${getBudgetUid(regularAlloc)} (${regularAlloc.budgetName}): terpakai ${formatIDR(needRegular)}, selisih hold ${formatIDR(netRegDelta)} dikembalikan ke Sisa Anggaran`
+        : netRegDelta < 0
+          ? `Penambahan Hold Submit PR ${prNumber} pada UID ${getBudgetUid(regularAlloc)} (${regularAlloc.budgetName}): total hold ${formatIDR(needRegular)}`
+          : `Konfirmasi Hold Submit PR ${prNumber} pada UID ${getBudgetUid(regularAlloc)} (${regularAlloc.budgetName}): ${formatIDR(needRegular)}`
+      : `Budget Hold Submit PR ${prNumber} pada UID ${getBudgetUid(regularAlloc)} (${regularAlloc.budgetName}): ${formatIDR(needRegular)}`;
+
     data.budgetLedgerHistories.unshift({
       id: crypto.randomUUID(),
       budgetAllocationId: regularAlloc.id,
@@ -444,15 +453,16 @@ export function applyOrUpdateBudgetHoldOnPrSubmit(params: {
       costCenterCode: planCc?.code ?? "-",
       budgetType: regularAlloc.budgetType,
       movementType: "HOLD",
-      amountDelta: -needRegular,
+      amountDelta: hadActiveHold ? netRegDelta : -needRegular,
       balanceAfter: computeRemainingBudget(regularAlloc),
-      notes: `Budget Hold Submit PR ${prNumber} pada UID ${getBudgetUid(regularAlloc)} (${regularAlloc.budgetName}): ${formatIDR(needRegular)}`,
+      notes: regNotes,
       actorUsername,
       createdAt: now,
     });
   }
 
   const newAdhocBreakdown: { allocationId: string; amount: number }[] = [];
+  const newHeldAdhocById = new Map<string, number>();
   let remAdhoc = needAdhoc;
   for (const cand of orderedAdhocAllocs) {
     if (remAdhoc <= 0) break;
@@ -462,7 +472,31 @@ export function applyOrUpdateBudgetHoldOnPrSubmit(params: {
     cand.heldAmount += take;
     cand.updatedAt = now;
     newAdhocBreakdown.push({ allocationId: cand.id, amount: take });
+    newHeldAdhocById.set(cand.id, take);
+    remAdhoc -= take;
+  }
+
+  // Catat mutasi ledger untuk setiap kantong Ad-hoc yang berubah (terpakai atau dikembalikan)
+  const touchedAdhocIds = new Set<string>([
+    ...prevHeldAdhocById.keys(),
+    ...newHeldAdhocById.keys(),
+  ]);
+  for (const allocId of touchedAdhocIds) {
+    const cand = data.budgetAllocations.find((a) => a.id === allocId);
+    if (!cand) continue;
+    const prevAmt = prevHeldAdhocById.get(allocId) ?? 0;
+    const newAmt = newHeldAdhocById.get(allocId) ?? 0;
+    const netDelta = prevAmt - newAmt;
+    if (hadActiveHold && netDelta === 0 && newAmt === 0) continue;
     const ownerCc = data.costCenters.find((c) => c.id === cand.costCenterId);
+    const adhocNotes = hadActiveHold
+      ? netDelta > 0
+        ? `Penyesuaian Ad-hoc Submit PR ${prNumber} pada UID ${getBudgetUid(cand)} (${ownerCc?.code ?? "-"}): terpakai ${formatIDR(newAmt)}, selisih hold ${formatIDR(netDelta)} dikembalikan ke Sisa Ad-hoc`
+        : netDelta < 0
+          ? `Penambahan Hold Ad-hoc Submit PR ${prNumber} pada UID ${getBudgetUid(cand)} (${ownerCc?.code ?? "-"}): total hold ${formatIDR(newAmt)}`
+          : `Konfirmasi Hold Ad-hoc Submit PR ${prNumber} pada UID ${getBudgetUid(cand)} (${ownerCc?.code ?? "-"}): ${formatIDR(newAmt)}`
+      : `Budget Hold Ad-hoc Submit PR ${prNumber} pada UID ${getBudgetUid(cand)} (${ownerCc?.code ?? "-"}): ${formatIDR(newAmt)}`;
+
     data.budgetLedgerHistories.unshift({
       id: crypto.randomUUID(),
       budgetAllocationId: cand.id,
@@ -470,13 +504,12 @@ export function applyOrUpdateBudgetHoldOnPrSubmit(params: {
       costCenterCode: ownerCc?.code ?? planCc?.code ?? "-",
       budgetType: "ADHOC",
       movementType: "HOLD",
-      amountDelta: -take,
+      amountDelta: hadActiveHold ? netDelta : -newAmt,
       balanceAfter: computeRemainingBudget(cand),
-      notes: `Budget Hold Ad-hoc Submit PR ${prNumber} pada UID ${getBudgetUid(cand)} (${ownerCc?.code ?? "-"}): ${formatIDR(take)}`,
+      notes: adhocNotes,
       actorUsername,
       createdAt: now,
     });
-    remAdhoc -= take;
   }
 
   if (typeof plan.initialHoldAmount !== "number") {
