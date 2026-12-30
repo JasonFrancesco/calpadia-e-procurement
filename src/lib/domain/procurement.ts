@@ -165,8 +165,11 @@ export function isPackageRequestor(session: SessionUser, pkg: ProcurementPackage
 }
 
 export function isPackageOfficer(session: SessionUser, pkg: ProcurementPackageRecord): boolean {
-  if (!pkg.procurementOfficerId) return false;
-  return session.roles.includes("SUPER_ADMIN") || pkg.procurementOfficerId === session.id;
+  if (session.roles.includes("SUPER_ADMIN")) return true;
+  if (pkg.procurementOfficerId) {
+    return pkg.procurementOfficerId === session.id;
+  }
+  return session.roles.includes("PROCUREMENT_OFFICER");
 }
 
 // ---------------------------------------------------------------------------
@@ -226,8 +229,17 @@ export function notifyOfficer(
   body: string,
   url: string,
 ) {
-  const user = data.users.find((u) => u.id === pkg.procurementOfficerId && u.status === "ACTIVE");
-  if (user) notifyUsers(data, [user], subject, body, url);
+  if (pkg.procurementOfficerId) {
+    const user = data.users.find((u) => u.id === pkg.procurementOfficerId && u.status === "ACTIVE");
+    if (user) {
+      notifyUsers(data, [user], subject, body, url);
+      return;
+    }
+  }
+  const officers = activeUsers(data).filter((u) => u.roles.includes("PROCUREMENT_OFFICER"));
+  if (officers.length > 0) {
+    notifyUsers(data, officers, subject, body, url);
+  }
 }
 
 export function notifyApproversForLevel(

@@ -276,6 +276,7 @@ export function ProcurementConsole() {
   }, [loadData]);
 
   const isEproc = userRoles.includes("SUPER_ADMIN") || userRoles.includes("EPROC_TEAM");
+  const isProcurementOfficer = userRoles.includes("PROCUREMENT_OFFICER");
   const isSuperAdmin = userRoles.includes("SUPER_ADMIN");
 
   const filteredPackages = useMemo(() => {
@@ -671,8 +672,10 @@ export function ProcurementConsole() {
   const canEditBagianC =
     activePkg &&
     (activePkg.status === "FINALISASI_DOKUMEN" || activePkg.status === "REVISI_DOKUMEN") &&
-    Boolean(activePkg.procurementOfficerId) &&
-    (isSuperAdmin || activePkg.procurementOfficerId === currentUserId);
+    (isSuperAdmin ||
+      (activePkg.procurementOfficerId
+        ? activePkg.procurementOfficerId === currentUserId
+        : isProcurementOfficer));
 
   const currentRoundParticipants = activePkg
     ? activePkg.participants.filter((p) => p.round === activePkg.prequalRound)
@@ -2252,7 +2255,7 @@ export function ProcurementConsole() {
                                 <div className="flex flex-wrap items-end gap-2">
                                   <div className="min-w-[220px] flex-1">
                                     <label htmlFor="po-select" className="field-label">
-                                      Pilih Procurement Officer (Tim E-Proc)
+                                      Pilih Procurement Officer (PO)
                                     </label>
                                     <select
                                       id="po-select"
@@ -2283,7 +2286,9 @@ export function ProcurementConsole() {
                                 </div>
                               ) : (
                                 <p className="text-ink-secondary">
-                                  Menunggu Tim E-Proc menunjuk Procurement Officer.
+                                  {isProcurementOfficer
+                                    ? "Anda login sebagai Procurement Officer (PO) dan dapat langsung memfinalisasi RKS, KAK, dan Matriks Evaluasi pada bagian di bawah."
+                                    : "Menunggu Tim E-Proc menunjuk Procurement Officer."}
                                 </p>
                               )}
                             </>
@@ -2291,7 +2296,7 @@ export function ProcurementConsole() {
                         </div>
 
                         {/* Step 27-31: Finalisasi RKS, KAK, Matriks Evaluasi & Nilai Minimum Shortlist */}
-                        {activePkg.procurementOfficerId && (
+                        {(activePkg.procurementOfficerId || isProcurementOfficer || isSuperAdmin) && (
                           <div className="space-y-4 rounded-[6px] border border-border p-4">
                             <h3 className="text-sm font-semibold text-ink">
                               2. Finalisasi Dokumen RKS, KAK &amp; Matriks Evaluasi

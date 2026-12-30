@@ -51,6 +51,9 @@ export default async function DashboardPage() {
   const canVendors = session
     ? hasAnyRole(session, ["SUPER_ADMIN", "EPROC_TEAM"])
     : false;
+  const canProcurementFinalize = session
+    ? hasAnyRole(session, ["SUPER_ADMIN", "PROCUREMENT_OFFICER"])
+    : false;
 
   const waitingVendors = data.vendorRegistrations.filter(
     (r) => r.status === "WAITING_VERIFICATION",
@@ -95,6 +98,9 @@ export default async function DashboardPage() {
   const lockedHpsCount = data.hpsDocuments.filter((h) => h.isPermanentlyLocked).length;
   const activeHpsDrafts = data.hpsDocuments.filter(
     (h) => h.status === "ASSIGNED" || h.status === "DRAFT" || h.status === "REVISION",
+  ).length;
+  const pendingPoFinalization = (data.procurementPackages ?? []).filter(
+    (p) => p.status === "FINALISASI_DOKUMEN" || p.status === "REVISI_DOKUMEN",
   ).length;
 
   const activeBudgetHolds = data.budgetPlans.filter(
@@ -171,6 +177,29 @@ export default async function DashboardPage() {
 
       {/* Clickable Action Strip Berbasis Role & Data Riil */}
       <section aria-label="Ringkasan tindak lanjut cepat" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {canProcurementFinalize && (
+          <Link
+            href="/procurement"
+            className="surface-card group flex flex-col justify-between p-5 transition-all duration-150 hover:-translate-y-0.5 hover:border-brand/40"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-ink-secondary">Finalisasi RKS, KAK &amp; Matriks</span>
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-[9px] bg-brand-subtle text-brand">
+                <FileText size={17} weight="duotone" aria-hidden="true" />
+              </span>
+            </div>
+            <div className="mt-4 flex items-baseline justify-between">
+              <span className="font-mono text-3xl font-bold tracking-tight text-ink tabular-nums-strict">
+                {pendingPoFinalization}
+              </span>
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-brand">
+                Buka Pengadaan
+                <ArrowRight size={13} className="transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true" />
+              </span>
+            </div>
+          </Link>
+        )}
+
         {canApprovals && (
           <Link
             href="/approvals"

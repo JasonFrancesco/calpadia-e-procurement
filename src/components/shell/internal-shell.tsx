@@ -58,6 +58,7 @@ export function InternalShell({
     "REQUESTOR",
     "APPROVER",
     "EPROC_TEAM",
+    "PROCUREMENT_OFFICER",
     "HPS_QS",
   ],
   userLabel = "Super Admin Sistem",

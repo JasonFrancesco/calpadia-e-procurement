@@ -1170,6 +1170,7 @@ async function createInitialStore(): Promise<EprocStoreData> {
           "REQUESTOR",
           "APPROVER",
           "EPROC_TEAM",
+          "PROCUREMENT_OFFICER",
           "HPS_QS",
         ],
         orgUnitId: unitHqId,
@@ -1395,6 +1396,14 @@ const DEFAULT_ROLE_ACCOUNTS: SeedAccountSpec[] = [
     roles: ["HPS_QS"],
     jobLevel: "STAFF",
   },
+  {
+    username: "procurement.officer",
+    email: "procurement.officer@calpadia.local",
+    password: "CalpadiaPo#2026",
+    fullName: "Procurement Officer (PO)",
+    roles: ["PROCUREMENT_OFFICER"],
+    jobLevel: "OFFICER",
+  },
 ];
 
 async function ensureRoleAccounts(
@@ -1595,6 +1604,7 @@ async function normalizeLoadedStore(
       "REQUESTOR",
       "APPROVER",
       "EPROC_TEAM",
+      "PROCUREMENT_OFFICER",
       "HPS_QS",
     ];
     for (const r of requiredRoles) {

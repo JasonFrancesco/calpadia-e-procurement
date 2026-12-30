@@ -26,6 +26,7 @@ export const dynamic = "force-dynamic";
 const ALLOWED_ROLES = [
   "SUPER_ADMIN",
   "EPROC_TEAM",
+  "PROCUREMENT_OFFICER",
   "REQUESTOR",
   "APPROVER",
 ] as const;
@@ -118,11 +119,12 @@ export async function GET() {
 
   const isEproc = isPrivilegedEproc(session);
   const isApprover = session.roles.includes("APPROVER");
+  const isProcurementOfficer = session.roles.includes("PROCUREMENT_OFFICER");
 
   const visiblePackages = data.procurementPackages
     .filter((pkg) => {
-      if (isEproc || isApprover) return true;
-      return pkg.requestorUserId === session.id;
+      if (isEproc || isApprover || isProcurementOfficer) return true;
+      return pkg.requestorUserId === session.id || pkg.procurementOfficerId === session.id;
     })
     .map((pkg) => enrichPackage(data, pkg));
 
@@ -171,7 +173,17 @@ export async function GET() {
     }));
 
   const officerCandidates = data.users
-    .filter((u) => u.status === "ACTIVE" && u.roles.includes("EPROC_TEAM"))
+    .filter(
+      (u) =>
+        u.status === "ACTIVE" &&
+        (u.roles.includes("PROCUREMENT_OFFICER") || u.roles.includes("EPROC_TEAM")),
+    )
+    .sort((a, b) => {
+      const aPo = a.roles.includes("PROCUREMENT_OFFICER") ? 0 : 1;
+      const bPo = b.roles.includes("PROCUREMENT_OFFICER") ? 0 : 1;
+      if (aPo !== bPo) return aPo - bPo;
+      return a.fullName.localeCompare(b.fullName);
+    })
     .map((u) => ({
       id: u.id,
       username: u.username,

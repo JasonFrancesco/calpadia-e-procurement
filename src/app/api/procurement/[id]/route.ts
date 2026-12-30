@@ -43,6 +43,7 @@ export const dynamic = "force-dynamic";
 const ALLOWED_ROLES = [
   "SUPER_ADMIN",
   "EPROC_TEAM",
+  "PROCUREMENT_OFFICER",
   "REQUESTOR",
   "APPROVER",
 ] as const;
@@ -75,6 +76,8 @@ export async function GET(
   const canView =
     isPrivilegedEproc(session) ||
     session.roles.includes("APPROVER") ||
+    session.roles.includes("PROCUREMENT_OFFICER") ||
+    pkg.procurementOfficerId === session.id ||
     pkg.requestorUserId === session.id;
   if (!canView) {
     return NextResponse.json({ ok: false, error: "Anda tidak memiliki izin melihat paket ini." }, { status: 403 });
@@ -455,6 +458,12 @@ export async function POST(
         if (!pkg) return { status: 404 as const, body: { ok: false, error: "Paket tidak ditemukan." } };
 
         const now = new Date().toISOString();
+        if (!pkg.procurementOfficerId && session.roles.includes("PROCUREMENT_OFFICER")) {
+          pkg.procurementOfficerId = session.id;
+          pkg.procurementOfficerName = session.fullName;
+          pkg.poAssignedAt = now;
+          pkg.poAssignedByName = session.fullName;
+        }
         if (uploadedFinalRks) pkg.finalRksFile = uploadedFinalRks;
         else if (!pkg.finalRksFile && pkg.rksFile) pkg.finalRksFile = pkg.rksFile;
         if (uploadedFinalKak) pkg.finalKakFile = uploadedFinalKak;
@@ -1500,12 +1509,15 @@ export async function POST(
 
       const officerId = String(body.procurementOfficerId ?? "");
       const officer = data.users.find(
-        (u) => u.id === officerId && u.status === "ACTIVE" && u.roles.includes("EPROC_TEAM"),
+        (u) =>
+          u.id === officerId &&
+          u.status === "ACTIVE" &&
+          (u.roles.includes("PROCUREMENT_OFFICER") || u.roles.includes("EPROC_TEAM")),
       );
       if (!officer) {
         return {
           status: 400 as const,
-          body: { ok: false, error: "Procurement Officer yang dipilih tidak aktif atau bukan anggota Tim E-Proc." },
+          body: { ok: false, error: "Procurement Officer yang dipilih tidak aktif atau tidak memiliki role Procurement Officer / Tim E-Proc." },
         };
       }
 

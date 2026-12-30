@@ -5,6 +5,7 @@ export type UserRoleCode =
   | "REQUESTOR"
   | "APPROVER"
   | "EPROC_TEAM"
+  | "PROCUREMENT_OFFICER"
   | "HPS_QS"
   | "VENDOR";
 

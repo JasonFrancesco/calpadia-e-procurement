@@ -17,6 +17,7 @@ const ROLE_LABELS: Record<string, string> = {
   FINANCE_TEAM: "Tim Finance",
   FINANCE_HEAD: "Finance Head",
   EPROC_TEAM: "Tim E-Procurement",
+  PROCUREMENT_OFFICER: "Procurement Officer",
   REQUESTOR: "Requestor",
   APPROVER_MANAGER: "Approver Manager",
   APPROVER_DIRECTOR: "Approver Director",

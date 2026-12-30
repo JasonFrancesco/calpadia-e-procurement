@@ -1749,6 +1749,13 @@ export async function POST(
         `Formulasi penilaian teknis serta RKS & KAK paket ${pkg.packageNo} (${pkg.title}) telah disetujui dan dikunci oleh ${session.fullName}. Silakan tunjuk Procurement Officer (setelah HPS disetujui).`,
         `/procurement`,
       );
+      notifyOfficer(
+        data,
+        pkg,
+        `Siap Finalisasi RKS, KAK & Matriks Evaluasi — ${pkg.packageNo}`,
+        `Dokumen RKS, KAK & Formulasi paket ${pkg.packageNo} (${pkg.title}) dari Requestor telah disetujui. Silakan lakukan finalisasi dokumen dan matriks evaluasi di Modul Pengadaan.`,
+        `/procurement`,
+      );
 
       appendAuditLog(data, {
         actorUserId: session.id,

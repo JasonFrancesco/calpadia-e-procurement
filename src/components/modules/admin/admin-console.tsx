@@ -99,6 +99,7 @@ const INTERNAL_ROLE_OPTIONS: { code: Exclude<UserRoleCode, "VENDOR">; label: str
   { code: "REQUESTOR", label: "User (Requestor)" },
   { code: "APPROVER", label: "User (Approver)" },
   { code: "EPROC_TEAM", label: "Tim E-Proc" },
+  { code: "PROCUREMENT_OFFICER", label: "Procurement Officer (PO)" },
   { code: "HPS_QS", label: "Penyusun HPS (QS)" },
 ];
 
@@ -283,7 +284,7 @@ export function AdminConsole() {
     );
     if (nextJob === null) return;
     const nextRolesStr = window.prompt(
-      `Ubah Role RBAC (pisahkan koma: SUPER_ADMIN, FINANCE_TEAM, FINANCE_HEAD, REQUESTOR, APPROVER, EPROC_TEAM, HPS_QS):`,
+      `Ubah Role RBAC (pisahkan koma: SUPER_ADMIN, FINANCE_TEAM, FINANCE_HEAD, REQUESTOR, APPROVER, EPROC_TEAM, PROCUREMENT_OFFICER, HPS_QS):`,
       user.roles.join(","),
     );
     if (nextRolesStr === null) return;

@@ -9,6 +9,6 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function ProcurementPage() {
-  await requirePageRoles(["SUPER_ADMIN", "EPROC_TEAM", "REQUESTOR", "APPROVER"]);
+  await requirePageRoles(["SUPER_ADMIN", "EPROC_TEAM", "PROCUREMENT_OFFICER", "REQUESTOR", "APPROVER"]);
   return <ProcurementConsole />;
 }

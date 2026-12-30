@@ -21,6 +21,7 @@ interface CaptchaData {
 const QUICK_ROLE_ACCOUNTS = [
   { id: "superadmin", label: "Super Admin", username: "superadmin", password: "CalpadiaAdmin#2026" },
   { id: "eproc", label: "Tim E-Proc", username: "eproc.officer", password: "CalpadiaEproc#2026" },
+  { id: "po", label: "Procurement Officer", username: "procurement.officer", password: "CalpadiaPo#2026" },
   { id: "finance", label: "Tim Finance", username: "finance.staff", password: "CalpadiaFin#2026" },
   { id: "finhead", label: "Finance Head", username: "finance.head", password: "CalpadiaHead#2026" },
   { id: "requestor-it", label: "Requestor IT", username: "requestor.it", password: "CalpadiaIt#2026" },
