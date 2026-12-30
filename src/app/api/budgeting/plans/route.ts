@@ -160,6 +160,27 @@ export async function POST(request: Request) {
       };
     }
 
+    // Kunci antrean 1-per-1: jika Mata Anggaran ini sedang punya pengajuan tersimpan yang menunggu Submit PR,
+    // blokir pengajuan baru sampai Requestor sebelumnya melakukan Submit PR atau membatalkan pengajuan tersebut.
+    const blockingPendingPlan = selectedRegularAlloc
+      ? data.budgetPlans.find(
+          (p) =>
+            p.budgetAllocationId === selectedRegularAlloc.id &&
+            p.status === "HOLD_BUDGET_SUBMITTED",
+        )
+      : undefined;
+
+    if (blockingPendingPlan) {
+      return {
+        status: 409 as const,
+        body: {
+          ok: false,
+          code: "BUDGET_ON_HOLD_LOCKED",
+          error: `BUDGET ON HOLD: Mata Anggaran "${selectedRegularAlloc?.budgetName ?? "-"}" sedang dipakai oleh ${blockingPendingPlan.createdByName} (${blockingPendingPlan.planCode} — ${blockingPendingPlan.title}) dan menunggu Submit PR. Pengajuan baru dikunci sementara hingga PR tersebut di-submit atau dibatalkan.`,
+        },
+      };
+    }
+
     const regularRemaining = selectedRegularAlloc
       ? Math.max(0, computeRemainingBudget(selectedRegularAlloc))
       : 0;

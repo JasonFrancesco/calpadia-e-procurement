@@ -810,11 +810,30 @@ export function BudgetingConsole() {
       : matchingAllocs.reduce((s, a) => s + a.heldAmount, 0);
   const remainingAmt = Math.max(0, allocatedAmt - realizedAmt - heldAmt);
 
+  // Mata Anggaran yang sedang punya pengajuan tersimpan (menunggu Submit PR) -> Budget On Hold & terkunci untuk user berikutnya
+  const pendingSubmitPlanByAllocId = new Map<string, BudgetPlan>();
+  for (const p of data.budgetPlans) {
+    if (
+      p.status === "HOLD_BUDGET_SUBMITTED" &&
+      p.budgetAllocationId &&
+      !pendingSubmitPlanByAllocId.has(p.budgetAllocationId)
+    ) {
+      pendingSubmitPlanByAllocId.set(p.budgetAllocationId, p);
+    }
+  }
+  const blockingPendingPlan = effectiveAllocId
+    ? (pendingSubmitPlanByAllocId.get(effectiveAllocId) ?? null)
+    : null;
+
   const adhocRequestNum = Math.max(0, Math.round(Number(planAdhocAmount || 0)));
   const adhocExceedsAvail = adhocRequestNum > activeAdhocRemaining;
   const totalPlanModal = remainingAmt + adhocRequestNum;
   const isHardBlocked =
-    !effectiveAllocId || !selectedCcId || adhocExceedsAvail || totalPlanModal <= 0;
+    !effectiveAllocId ||
+    !selectedCcId ||
+    adhocExceedsAvail ||
+    totalPlanModal <= 0 ||
+    Boolean(blockingPendingPlan);
 
   // Handlers
   const handleSubmitPlan = async (e: FormEvent) => {
@@ -2196,23 +2215,38 @@ export function BudgetingConsole() {
                             {activeRegularAllocs.map((a) => {
                               const rem = Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount);
                               const isSelected = effectiveAllocId === a.id;
+                              const lockPlan = pendingSubmitPlanByAllocId.get(a.id);
                               return (
                                 <tr
                                   key={a.id}
                                   onClick={() => setSelectedAllocId(a.id)}
                                   className={`cursor-pointer transition-colors ${
-                                    isSelected ? "bg-brand-subtle/60" : "hover:bg-subtle/50"
+                                    isSelected
+                                      ? "bg-brand-subtle/60"
+                                      : lockPlan
+                                        ? "bg-warning-bg/25 hover:bg-warning-bg/40"
+                                        : "hover:bg-subtle/50"
                                   }`}
                                 >
                                   <td className="px-3 py-2 font-medium text-ink">
-                                    <div className="flex items-center gap-1.5">
+                                    <div className="flex flex-wrap items-center gap-1.5">
                                       <span>{a.budgetName}</span>
                                       {isSelected && (
                                         <span className="rounded-[4px] bg-brand px-1.5 py-0.5 text-[10px] font-semibold text-brand-fg">
                                           Aktif
                                         </span>
                                       )}
+                                      {lockPlan && (
+                                        <span className="rounded-[4px] border border-warning/40 bg-warning-bg px-1.5 py-0.5 text-[10px] font-semibold text-warning">
+                                          Budget On Hold · Menunggu Submit PR
+                                        </span>
+                                      )}
                                     </div>
+                                    {lockPlan && (
+                                      <p className="mt-0.5 text-[10px] font-normal text-warning">
+                                        Dipakai oleh {lockPlan.createdByName ?? "Requestor"} ({lockPlan.planCode}: {lockPlan.title})
+                                      </p>
+                                    )}
                                   </td>
                                   <td className="px-3 py-2 text-center font-mono text-ink-secondary">
                                     {a.implementationQuarter ?? "Q1"}
@@ -2349,12 +2383,15 @@ export function BudgetingConsole() {
                       disabled={activeRegularAllocs.length === 0}
                       options={activeRegularAllocs.map((a) => {
                         const rem = Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount);
+                        const lockPlan = pendingSubmitPlanByAllocId.get(a.id);
                         return {
                           id: a.id,
                           code: a.uid ?? `${a.budgetType} · ${a.implementationQuarter ?? "Q1"}`,
                           name: a.budgetName,
-                          badgeLabel: a.implementationQuarter ?? "Q1",
-                          sublabel: `Sisa ${formatIDR(rem)}`,
+                          badgeLabel: lockPlan ? "On Hold" : (a.implementationQuarter ?? "Q1"),
+                          sublabel: lockPlan
+                            ? `Budget On Hold · Menunggu Submit PR (${lockPlan.createdByName ?? "Requestor"})`
+                            : `Sisa ${formatIDR(rem)}`,
                         };
                       })}
                       onChange={(nextId) => setSelectedAllocId(nextId)}
@@ -2364,6 +2401,36 @@ export function BudgetingConsole() {
                     />
                   </div>
 
+                  {blockingPendingPlan && (
+                    <div
+                      role="alert"
+                      className="rounded-[6px] border border-warning/60 bg-warning-bg p-3.5 text-xs text-warning"
+                    >
+                      <div className="flex items-start gap-2">
+                        <WarningCircle size={16} weight="fill" className="mt-0.5 shrink-0" aria-hidden="true" />
+                        <div className="space-y-1">
+                          <p className="font-semibold text-ink">
+                            Budget On Hold · Dikunci Sementara (Menunggu Submit PR)
+                          </p>
+                          <p className="text-ink-secondary">
+                            Mata Anggaran ini sedang dipakai oleh{" "}
+                            <strong className="text-ink">
+                              {blockingPendingPlan.createdByName ?? "Requestor"}
+                            </strong>{" "}
+                            untuk{" "}
+                            <strong className="text-ink">
+                              &quot;{blockingPendingPlan.title}&quot;
+                            </strong>{" "}
+                            (<span className="font-mono font-semibold text-brand">{blockingPendingPlan.planCode}</span>).
+                          </p>
+                          <p className="text-[11px] font-medium text-warning">
+                            Pengajuan baru pada Mata Anggaran ini dikunci sampai Requestor sebelumnya melakukan Submit PR atau membatalkan pengajuan tersebut.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
                   <div>
                     <label htmlFor="bp-title" className="field-label">
                       Judul / Keterangan Pengajuan <span className="text-danger">*</span>
@@ -2372,10 +2439,11 @@ export function BudgetingConsole() {
                       id="bp-title"
                       type="text"
                       required
+                      disabled={Boolean(blockingPendingPlan)}
                       value={planTitle}
                       onChange={(e) => setPlanTitle(e.target.value)}
                       placeholder="Contoh: Pengadaan Perangkat Jaringan Q1"
-                      className="field-control placeholder:text-ink-muted"
+                      className="field-control placeholder:text-ink-muted disabled:cursor-not-allowed disabled:bg-subtle disabled:text-ink-muted"
                     />
                   </div>
 
@@ -2402,16 +2470,18 @@ export function BudgetingConsole() {
                     <NominalInput
                       id="bp-adhoc"
                       value={planAdhocAmount}
-                      disabled={activeAdhocRemaining <= 0}
+                      disabled={activeAdhocRemaining <= 0 || Boolean(blockingPendingPlan)}
                       onValueChange={(v) => setPlanAdhocAmount(v)}
                       placeholder={
-                        activeAdhocRemaining > 0
-                          ? "Isi bila ingin mengambil dana Ad-hoc (opsional)"
-                          : "Sisa Ad-hoc Rp 0"
+                        blockingPendingPlan
+                          ? "Terkunci — Budget On Hold"
+                          : activeAdhocRemaining > 0
+                            ? "Isi bila ingin mengambil dana Ad-hoc (opsional)"
+                            : "Sisa Ad-hoc Rp 0"
                       }
                       className="field-control font-mono placeholder:font-sans placeholder:text-ink-muted disabled:cursor-not-allowed disabled:bg-subtle disabled:text-ink-muted"
                     />
-                    {adhocRequestNum > 0 && (
+                    {adhocRequestNum > 0 && !blockingPendingPlan && (
                       <p className="field-hint font-mono text-warning">
                         Mengambil Ad-hoc: {formatIDR(adhocRequestNum)} (dipotong real-time saat Submit PR)
                       </p>
@@ -2427,9 +2497,10 @@ export function BudgetingConsole() {
                         id="bp-start"
                         type="date"
                         required
+                        disabled={Boolean(blockingPendingPlan)}
                         value={planStartDate}
                         onChange={(e) => setPlanStartDate(e.target.value)}
-                        className="field-control"
+                        className="field-control disabled:cursor-not-allowed disabled:bg-subtle disabled:text-ink-muted"
                       />
                     </div>
                     <div>
@@ -2440,20 +2511,23 @@ export function BudgetingConsole() {
                         id="bp-end"
                         type="date"
                         required
+                        disabled={Boolean(blockingPendingPlan)}
                         value={planEndDate}
                         onChange={(e) => setPlanEndDate(e.target.value)}
-                        className="field-control"
+                        className="field-control disabled:cursor-not-allowed disabled:bg-subtle disabled:text-ink-muted"
                       />
                     </div>
                   </div>
 
                   <div
                     className={`transition-colors duration-200 ${
-                      isHardBlocked
-                        ? "rounded-[4px] border border-danger/50 bg-danger-bg p-3 text-xs text-danger"
-                        : adhocRequestNum > 0
-                          ? "rounded-[4px] border border-warning/50 bg-warning-bg p-3 text-xs text-warning"
-                          : "rounded-[4px] border border-success/40 bg-success-bg p-3 text-xs text-success"
+                      blockingPendingPlan
+                        ? "rounded-[4px] border border-warning/60 bg-warning-bg p-3 text-xs text-warning"
+                        : isHardBlocked
+                          ? "rounded-[4px] border border-danger/50 bg-danger-bg p-3 text-xs text-danger"
+                          : adhocRequestNum > 0
+                            ? "rounded-[4px] border border-warning/50 bg-warning-bg p-3 text-xs text-warning"
+                            : "rounded-[4px] border border-success/40 bg-success-bg p-3 text-xs text-success"
                     }`}
                   >
                     <div className="flex justify-between font-semibold">
@@ -2468,12 +2542,17 @@ export function BudgetingConsole() {
                       <span>Total Plafon Rencana (Modal PR):</span>
                       <span className="font-mono">{formatIDR(totalPlanModal)}</span>
                     </div>
-                    {adhocExceedsAvail && (
+                    {blockingPendingPlan && (
+                      <p className="mt-1.5 font-semibold">
+                        TERKUNCI: Menunggu Submit PR untuk {blockingPendingPlan.planCode} sebelum pengajuan baru dapat dibuat.
+                      </p>
+                    )}
+                    {!blockingPendingPlan && adhocExceedsAvail && (
                       <p className="mt-1.5 font-semibold">
                         HARD BLOCK: Nominal Ad-hoc ({formatIDR(adhocRequestNum)}) melebihi Sisa Ad-hoc tersedia ({formatIDR(activeAdhocRemaining)}).
                       </p>
                     )}
-                    {!adhocExceedsAvail && effectiveAllocId && totalPlanModal > 0 && (
+                    {!blockingPendingPlan && !adhocExceedsAvail && effectiveAllocId && totalPlanModal > 0 && (
                       <p className="mt-1.5 text-[11px] opacity-90">
                         Saldo real-time mata anggaran {adhocRequestNum > 0 ? "& Ad-hoc " : ""}baru akan berkurang saat PR di-submit.
                       </p>
@@ -2488,9 +2567,13 @@ export function BudgetingConsole() {
                   <button
                     type="submit"
                     disabled={submittingPlan || isHardBlocked}
-                    className="h-10 w-full rounded-[6px] bg-brand px-4 text-sm font-semibold text-brand-fg hover:bg-brand-hover disabled:opacity-50"
+                    className="h-10 w-full rounded-[6px] bg-brand px-4 text-sm font-semibold text-brand-fg hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {submittingPlan ? "Menyimpan..." : "Simpan"}
+                    {submittingPlan
+                      ? "Menyimpan..."
+                      : blockingPendingPlan
+                        ? "Terkunci · Budget On Hold (Menunggu Submit PR)"
+                        : "Simpan"}
                   </button>
                 </form>
               </section>
@@ -4846,7 +4929,14 @@ export function BudgetingConsole() {
                                   )}
                                 </td>
                                 <td className="px-4 py-3 text-ink">
-                                  <p className="font-medium text-ink">{namaAnggaran}</p>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <p className="font-medium text-ink">{namaAnggaran}</p>
+                                    {pendingSubmitPlanByAllocId.has(alloc.id) && (
+                                      <span className="inline-flex rounded-[4px] border border-warning/40 bg-warning-bg px-1.5 py-0.5 text-[10px] font-semibold text-warning">
+                                        Budget On Hold · Menunggu Submit PR
+                                      </span>
+                                    )}
+                                  </div>
                                   {alloc.uid && (
                                     <p className="mt-0.5 font-mono text-[10px] text-ink-muted">
                                       {alloc.uid}
@@ -5028,7 +5118,14 @@ export function BudgetingConsole() {
               plan.holdActivated !== false &&
               portion > 0,
           );
-        const hasBudgetOnHold = budgetDetailTarget.heldAmount > 0 || activeOnHoldPlans.length > 0;
+        const pendingDraftPlans = relatedPlans.filter(
+          (p) => p.status === "HOLD_BUDGET_SUBMITTED" && p.holdActivated === false,
+        );
+        const hasBudgetOnHold =
+          budgetDetailTarget.heldAmount > 0 ||
+          activeOnHoldPlans.length > 0 ||
+          pendingDraftPlans.length > 0;
+        const totalOnHoldCount = activeOnHoldPlans.length + pendingDraftPlans.length;
 
         return (
           <div
@@ -5093,11 +5190,18 @@ export function BudgetingConsole() {
                       <dt className="flex items-center gap-2 text-ink-secondary">
                         <span>Budget On Hold</span>
                         <span className="rounded-full bg-warning-bg px-2 py-0.5 text-[10px] font-semibold text-warning">
-                          Sedang dipakai user
+                          {pendingDraftPlans.length > 0 && budgetDetailTarget.heldAmount === 0
+                            ? "Menunggu Submit PR (Terkunci)"
+                            : "Sedang dipakai user"}
                         </span>
                       </dt>
-                      <dd className="font-mono font-semibold text-warning tabular-nums-strict">
-                        {formatIDR(budgetDetailTarget.heldAmount)}
+                      <dd className="text-right font-mono font-semibold text-warning tabular-nums-strict">
+                        <div>{formatIDR(budgetDetailTarget.heldAmount)}</div>
+                        {pendingDraftPlans.length > 0 && budgetDetailTarget.heldAmount === 0 && (
+                          <div className="text-[10px] font-normal text-ink-muted">
+                            Menunggu Submit PR (belum potong saldo)
+                          </div>
+                        )}
                       </dd>
                     </div>
                   )}
@@ -5125,7 +5229,7 @@ export function BudgetingConsole() {
                       <div className="flex items-center gap-2">
                         <span className="inline-flex h-2 w-2 rounded-full bg-warning" aria-hidden="true" />
                         <h3 className="font-semibold text-ink">
-                          Budget On Hold ({activeOnHoldPlans.length} Pengajuan Aktif)
+                          Budget On Hold ({totalOnHoldCount} Pengajuan Aktif)
                         </h3>
                       </div>
                       <span className="font-mono text-xs font-bold text-warning tabular-nums-strict">
@@ -5133,7 +5237,7 @@ export function BudgetingConsole() {
                       </span>
                     </div>
 
-                    {activeOnHoldPlans.length === 0 ? (
+                    {totalOnHoldCount === 0 ? (
                       <p className="mt-2.5 text-ink-secondary">
                         Terdapat dana sebesar{" "}
                         <strong className="font-mono text-ink">
@@ -5143,6 +5247,46 @@ export function BudgetingConsole() {
                       </p>
                     ) : (
                       <div className="mt-3 space-y-2.5">
+                        {pendingDraftPlans.map((p) => {
+                          const requestorName = p.linkedPr?.createdByName || p.createdByName || "Requestor";
+                          return (
+                            <div
+                              key={`draft-${p.id}`}
+                              className="rounded-[6px] border border-warning/45 bg-panel p-3"
+                            >
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="font-mono text-[11px] font-semibold text-brand">
+                                      {p.planCode}
+                                    </span>
+                                    <span className="rounded-[4px] bg-warning-bg px-1.5 py-0.5 text-[10px] font-semibold text-warning">
+                                      Menunggu Submit PR · Terkunci
+                                    </span>
+                                  </div>
+                                  <p className="mt-1 font-semibold text-ink">
+                                    Dipakai untuk: {p.title}
+                                  </p>
+                                  <p className="mt-0.5 text-[11px] text-ink-secondary">
+                                    Sedang menyusun UR &amp; PR. Pengajuan baru pada mata anggaran ini dikunci sementara hingga PR di-submit atau dibatalkan.
+                                  </p>
+                                  <p className="mt-1 text-[10px] text-ink-muted">
+                                    Diajukan oleh <strong className="text-ink-secondary">{requestorName}</strong> · {formatDateTimeID(p.createdAt)}
+                                  </p>
+                                </div>
+                                <div className="text-right whitespace-nowrap">
+                                  <p className="text-[10px] font-medium uppercase tracking-wide text-warning">
+                                    Menunggu PR
+                                  </p>
+                                  <p className="font-mono text-xs font-semibold text-ink-secondary tabular-nums-strict">
+                                    Plafon {formatIDR(p.estimatedAmount)}
+                                  </p>
+                                  <p className="text-[10px] text-ink-muted">Belum potong saldo</p>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
                         {activeOnHoldPlans.map(({ plan: p, portion }) => {
                           const purposeTitle = p.linkedPr?.title?.trim() || p.title;
                           const justification = p.linkedPr?.businessJustification?.trim();
@@ -5233,21 +5377,27 @@ export function BudgetingConsole() {
                       };
                     })
                     .sort((a, b) => {
-                      if (a.isPlanOnHold !== b.isPlanOnHold) return a.isPlanOnHold ? -1 : 1;
+                      const aHold = a.isPlanOnHold || a.isDeferredOnly;
+                      const bHold = b.isPlanOnHold || b.isDeferredOnly;
+                      if (aHold !== bHold) return aHold ? -1 : 1;
                       return b.plan.createdAt.localeCompare(a.plan.createdAt);
                     });
 
-                  const onHoldCount = classifiedPlans.filter((x) => x.isPlanOnHold).length;
+                  const onHoldCount = classifiedPlans.filter(
+                    (x) => x.isPlanOnHold || x.isDeferredOnly,
+                  ).length;
                   const approvedCount = classifiedPlans.filter((x) => x.isApproved).length;
                   const cancelledCount = classifiedPlans.filter(
-                    (x) => x.isCancelledOrReleased || x.isDeferredOnly,
+                    (x) => x.isCancelledOrReleased,
                   ).length;
 
                   const filteredPlans = classifiedPlans.filter((x) => {
-                    if (budgetDetailUsageFilter === "ON_HOLD") return x.isPlanOnHold;
+                    if (budgetDetailUsageFilter === "ON_HOLD") {
+                      return x.isPlanOnHold || x.isDeferredOnly;
+                    }
                     if (budgetDetailUsageFilter === "APPROVED") return x.isApproved;
                     if (budgetDetailUsageFilter === "CANCELLED") {
-                      return x.isCancelledOrReleased || x.isDeferredOnly;
+                      return x.isCancelledOrReleased;
                     }
                     return true;
                   });
@@ -5372,8 +5522,8 @@ export function BudgetingConsole() {
                                           Budget On Hold
                                         </span>
                                       ) : isDeferredOnly ? (
-                                        <span className="inline-flex rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-secondary">
-                                          Rencana Tersimpan
+                                        <span className="inline-flex rounded-[4px] border border-warning/40 bg-warning-bg px-1.5 py-0.5 text-[10px] font-semibold text-warning">
+                                          Budget On Hold (Draft)
                                         </span>
                                       ) : isApproved ? (
                                         <span className="inline-flex rounded-[4px] bg-brand-subtle px-1.5 py-0.5 text-[10px] font-semibold text-brand">
@@ -5429,6 +5579,11 @@ export function BudgetingConsole() {
                                             {isPlanOnHold && p.linkedPr?.status && (
                                               <p className="mt-0.5 text-[10px] text-ink-muted">
                                                 {getPrStageBadge(p.linkedPr.status)}
+                                              </p>
+                                            )}
+                                            {isDeferredOnly && (
+                                              <p className="mt-0.5 text-[10px] text-warning">
+                                                Menunggu Submit PR (Terkunci)
                                               </p>
                                             )}
                                           </td>
