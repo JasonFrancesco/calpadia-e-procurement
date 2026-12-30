@@ -9,6 +9,6 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function BudgetingPage() {
-  await requirePageRoles(["SUPER_ADMIN", "FINANCE_TEAM", "FINANCE_HEAD", "REQUESTOR"]);
-  return <BudgetingConsole />;
+  const session = await requirePageRoles(["SUPER_ADMIN", "FINANCE_TEAM", "FINANCE_HEAD", "REQUESTOR"]);
+  return <BudgetingConsole key={session.id} />;
 }

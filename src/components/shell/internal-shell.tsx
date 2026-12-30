@@ -79,8 +79,8 @@ export function InternalShell({
     setLoggingOut(true);
     try {
       await fetch("/api/auth/logout", { method: "POST" });
-      router.push("/login");
-      router.refresh();
+      // Hard navigation agar Next.js Client Router Cache & state user sebelumnya 100% bersih
+      window.location.assign("/login");
     } finally {
       setLoggingOut(false);
     }

@@ -16,6 +16,7 @@ export default async function InternalLayout({ children }: { children: ReactNode
 
   return (
     <InternalShell
+      key={session.id}
       userRoles={session.roles}
       userLabel={`${session.fullName} (@${session.username})`}
     >

@@ -69,26 +69,33 @@ export async function GET() {
     data.costCenters.map((c) => c.code),
   );
 
-  return NextResponse.json({
-    ok: true,
-    userRoles: session.roles,
-    organizationUnits: data.organizationUnits,
-    costCenters: visibleCostCenters,
-    companyBudgetCeilings: data.companyBudgetCeilings ?? {},
-    costCenterBatches: data.costCenterBatches,
-    costCenterChangeRequests: data.costCenterChangeRequests,
-    budgetImportBatches: data.budgetImportBatches,
-    budgetReallocations: data.budgetReallocations ?? [],
-    budgetAllocations: data.budgetAllocations,
-    budgetPlans: data.budgetPlans,
-    budgetLedgerHistories: data.budgetLedgerHistories.slice(0, 100),
-    meta: {
-      nextCostCenterCode,
-      pendingEditIds,
-      pendingAncestorEditIds,
-      pendingDescendantEditIds,
-      pendingDeactivationIds,
-      usableCostCenterIds,
+  return NextResponse.json(
+    {
+      ok: true,
+      userRoles: session.roles,
+      organizationUnits: data.organizationUnits,
+      costCenters: visibleCostCenters,
+      companyBudgetCeilings: data.companyBudgetCeilings ?? {},
+      costCenterBatches: data.costCenterBatches,
+      costCenterChangeRequests: data.costCenterChangeRequests,
+      budgetImportBatches: data.budgetImportBatches,
+      budgetReallocations: data.budgetReallocations ?? [],
+      budgetAllocations: data.budgetAllocations,
+      budgetPlans: data.budgetPlans,
+      budgetLedgerHistories: data.budgetLedgerHistories.slice(0, 100),
+      meta: {
+        nextCostCenterCode,
+        pendingEditIds,
+        pendingAncestorEditIds,
+        pendingDescendantEditIds,
+        pendingDeactivationIds,
+        usableCostCenterIds,
+      },
     },
-  });
+    {
+      headers: {
+        "Cache-Control": "no-store, private",
+      },
+    },
+  );
 }

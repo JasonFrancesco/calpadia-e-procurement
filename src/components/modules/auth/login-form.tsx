@@ -121,6 +121,7 @@ export function LoginForm() {
       }
 
       router.push(data.redirectTo ?? "/dashboard");
+      router.refresh();
     } catch {
       setFormError("Tidak dapat terhubung ke server aplikasi. Coba beberapa saat lagi.");
       await loadCaptcha();
