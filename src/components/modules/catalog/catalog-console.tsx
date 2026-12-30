@@ -53,9 +53,9 @@ interface CatalogItem {
   statusHistories: StatusHistory[];
 }
 
-const INAPROC_CATEGORY_GROUPS: { group: string; items: readonly string[] }[] = [
+const CATALOG_CATEGORY_GROUPS: { group: string; items: readonly string[] }[] = [
   {
-    group: "Elektronik, TI & Produk Digital (INAPROC)",
+    group: "Elektronik, TI & Produk Digital",
     items: [
       "IT & Infrastruktur",
       "Perangkat Keras (Hardware)",
@@ -67,7 +67,7 @@ const INAPROC_CATEGORY_GROUPS: { group: string; items: readonly string[] }[] = [
     ],
   },
   {
-    group: "Kantor, Furnitur & Rumah Tangga (INAPROC)",
+    group: "Kantor, Furnitur & Rumah Tangga",
     items: [
       "Perlengkapan & ATK Kantor",
       "Peralatan & Perlengkapan Kantor",
@@ -78,7 +78,7 @@ const INAPROC_CATEGORY_GROUPS: { group: string; items: readonly string[] }[] = [
     ],
   },
   {
-    group: "Konstruksi, Infrastruktur & Energi (INAPROC)",
+    group: "Konstruksi, Infrastruktur & Energi",
     items: [
       "Jasa Konstruksi & Renovasi",
       "Material & Bahan Bangunan Konstruksi",
@@ -88,7 +88,7 @@ const INAPROC_CATEGORY_GROUPS: { group: string; items: readonly string[] }[] = [
     ],
   },
   {
-    group: "Kendaraan, Transportasi & Logistik (INAPROC)",
+    group: "Kendaraan, Transportasi & Logistik",
     items: [
       "Kendaraan & Transportasi",
       "Jasa Sewa Alat Transportasi",
@@ -98,7 +98,7 @@ const INAPROC_CATEGORY_GROUPS: { group: string; items: readonly string[] }[] = [
     ],
   },
   {
-    group: "Kesehatan, Pendidikan & Sektor Khusus (INAPROC)",
+    group: "Kesehatan, Pendidikan & Sektor Khusus",
     items: [
       "Kesehatan, Alat Kesehatan & Laboratorium",
       "Obat & Farmasi",
@@ -109,7 +109,7 @@ const INAPROC_CATEGORY_GROUPS: { group: string; items: readonly string[] }[] = [
     ],
   },
   {
-    group: "Konsumsi, Pakaian & Promosi (INAPROC)",
+    group: "Konsumsi, Pakaian & Promosi",
     items: [
       "Makanan, Minuman & Katering",
       "Pakaian, Seragam & Aksesoris",
@@ -118,7 +118,7 @@ const INAPROC_CATEGORY_GROUPS: { group: string; items: readonly string[] }[] = [
     ],
   },
   {
-    group: "Jasa Layanan & Operasional (INAPROC)",
+    group: "Jasa Layanan & Operasional",
     items: [
       "Jasa Konsultasi & Profesional",
       "Jasa Layanan & Alih Daya (Outsourcing)",
@@ -884,7 +884,7 @@ export function CatalogConsole() {
                 </div>
                 <div>
                   <label htmlFor="ci-cat" className="mb-1 block text-xs font-semibold text-ink">
-                    Kategori <span className="font-normal text-ink-muted">(Standar INAPROC)</span>
+                    Kategori
                   </label>
                   <select
                     id="ci-cat"
@@ -893,7 +893,7 @@ export function CatalogConsole() {
                     onChange={(e) => setNewCat(e.target.value)}
                     className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 text-xs text-ink"
                   >
-                    {INAPROC_CATEGORY_GROUPS.map((grp) => (
+                    {CATALOG_CATEGORY_GROUPS.map((grp) => (
                       <optgroup key={grp.group} label={grp.group}>
                         {grp.items.map((cat) => (
                           <option key={cat} value={cat}>
