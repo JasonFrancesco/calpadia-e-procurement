@@ -575,9 +575,45 @@ export function ProcurementConsole() {
     }
   };
 
+  const adminScaleError = useMemo(() => {
+    if (!Number.isFinite(adminScaleMin) || adminScaleMin < 0 || adminScaleMin > 100) {
+      return "Skala minimum administrasi harus antara 0 sampai 100.";
+    }
+    if (!Number.isFinite(adminScaleMax) || adminScaleMax < 0 || adminScaleMax > 100) {
+      return "Skala maksimum administrasi harus antara 0 sampai 100.";
+    }
+    if (adminScaleMin >= adminScaleMax) {
+      return `Skala minimum (${adminScaleMin}) harus lebih kecil dari skala maksimum (${adminScaleMax}).`;
+    }
+    return null;
+  }, [adminScaleMin, adminScaleMax]);
+
+  const techScaleError = useMemo(() => {
+    if (!Number.isFinite(scaleMin) || scaleMin < 0 || scaleMin > 100) {
+      return "Skala minimum teknis harus antara 0 sampai 100.";
+    }
+    if (!Number.isFinite(scaleMax) || scaleMax < 0 || scaleMax > 100) {
+      return "Skala maksimum teknis harus antara 0 sampai 100.";
+    }
+    if (scaleMin >= scaleMax) {
+      return `Skala minimum (${scaleMin}) harus lebih kecil dari skala maksimum (${scaleMax}).`;
+    }
+    return null;
+  }, [scaleMin, scaleMax]);
+
   const handleSubmitFormulation = async (saveDraft: boolean) => {
     if (!activePkg) return;
     setNotice(null);
+    if (!saveDraft) {
+      if (adminScaleError) {
+        setNotice({ type: "err", text: adminScaleError });
+        return;
+      }
+      if (techScaleError) {
+        setNotice({ type: "err", text: techScaleError });
+        return;
+      }
+    }
     setBusy(true);
     try {
       const fd = new FormData();
@@ -2099,35 +2135,42 @@ export function ProcurementConsole() {
                             </span>
                           </div>
 
-                          <div className="grid grid-cols-2 gap-3 max-w-xs">
-                            <div>
-                              <label htmlFor="admin-scale-min" className="field-label">
-                                Skala Min Admin
-                              </label>
-                              <CleanNumberInput
-                                id="admin-scale-min"
-                                min={0}
-                                max={100}
-                                disabled={!canEditBagianB}
-                                value={adminScaleMin}
-                                onChange={setAdminScaleMin}
-                                className="field-control-sm font-mono"
-                              />
+                          <div className="space-y-1.5">
+                            <div className="grid grid-cols-2 gap-3 max-w-xs">
+                              <div>
+                                <label htmlFor="admin-scale-min" className="field-label">
+                                  Skala Min Admin (0–100)
+                                </label>
+                                <CleanNumberInput
+                                  id="admin-scale-min"
+                                  min={0}
+                                  max={100}
+                                  disabled={!canEditBagianB}
+                                  value={adminScaleMin}
+                                  onChange={setAdminScaleMin}
+                                  className={`field-control-sm font-mono ${adminScaleError ? "border-danger" : ""}`}
+                                />
+                              </div>
+                              <div>
+                                <label htmlFor="admin-scale-max" className="field-label">
+                                  Skala Maks Admin (0–100)
+                                </label>
+                                <CleanNumberInput
+                                  id="admin-scale-max"
+                                  min={0}
+                                  max={100}
+                                  disabled={!canEditBagianB}
+                                  value={adminScaleMax}
+                                  onChange={setAdminScaleMax}
+                                  className={`field-control-sm font-mono ${adminScaleError ? "border-danger" : ""}`}
+                                />
+                              </div>
                             </div>
-                            <div>
-                              <label htmlFor="admin-scale-max" className="field-label">
-                                Skala Maks Admin
-                              </label>
-                              <CleanNumberInput
-                                id="admin-scale-max"
-                                min={0}
-                                max={100}
-                                disabled={!canEditBagianB}
-                                value={adminScaleMax}
-                                onChange={setAdminScaleMax}
-                                className="field-control-sm font-mono"
-                              />
-                            </div>
+                            {adminScaleError && (
+                              <p role="alert" className="text-[11px] font-medium text-danger">
+                                {adminScaleError}
+                              </p>
+                            )}
                           </div>
 
                           <div className="space-y-2">
@@ -2216,35 +2259,42 @@ export function ProcurementConsole() {
                             </span>
                           </div>
 
-                          <div className="grid grid-cols-2 gap-3 max-w-xs">
-                            <div>
-                              <label htmlFor="scale-min" className="field-label">
-                                Skala Minimum
-                              </label>
-                              <CleanNumberInput
-                                id="scale-min"
-                                min={0}
-                                max={100}
-                                disabled={!canEditBagianB}
-                                value={scaleMin}
-                                onChange={setScaleMin}
-                                className="field-control-sm font-mono"
-                              />
+                          <div className="space-y-1.5">
+                            <div className="grid grid-cols-2 gap-3 max-w-xs">
+                              <div>
+                                <label htmlFor="scale-min" className="field-label">
+                                  Skala Minimum (0–100)
+                                </label>
+                                <CleanNumberInput
+                                  id="scale-min"
+                                  min={0}
+                                  max={100}
+                                  disabled={!canEditBagianB}
+                                  value={scaleMin}
+                                  onChange={setScaleMin}
+                                  className={`field-control-sm font-mono ${techScaleError ? "border-danger" : ""}`}
+                                />
+                              </div>
+                              <div>
+                                <label htmlFor="scale-max" className="field-label">
+                                  Skala Maksimum (0–100)
+                                </label>
+                                <CleanNumberInput
+                                  id="scale-max"
+                                  min={0}
+                                  max={100}
+                                  disabled={!canEditBagianB}
+                                  value={scaleMax}
+                                  onChange={setScaleMax}
+                                  className={`field-control-sm font-mono ${techScaleError ? "border-danger" : ""}`}
+                                />
+                              </div>
                             </div>
-                            <div>
-                              <label htmlFor="scale-max" className="field-label">
-                                Skala Maksimum
-                              </label>
-                              <CleanNumberInput
-                                id="scale-max"
-                                min={0}
-                                max={100}
-                                disabled={!canEditBagianB}
-                                value={scaleMax}
-                                onChange={setScaleMax}
-                                className="field-control-sm font-mono"
-                              />
-                            </div>
+                            {techScaleError && (
+                              <p role="alert" className="text-[11px] font-medium text-danger">
+                                {techScaleError}
+                              </p>
+                            )}
                           </div>
 
                           <div className="space-y-3">
@@ -2949,7 +2999,7 @@ export function ProcurementConsole() {
                                 <label htmlFor="min-shortlist" className="field-label">
                                   Nilai Min. Teknis Shortlist (Rentang{" "}
                                   {activePkg.formulation?.scaleMin ?? 0} –{" "}
-                                  {activePkg.formulation?.scaleMax ?? 5})
+                                  {activePkg.formulation?.scaleMax ?? 100})
                                 </label>
                                 <input
                                   id="min-shortlist"

@@ -261,4 +261,14 @@ describe("Procurement domain rules (Bagian A-F)", () => {
     const total = Math.round(combined.reduce((s, r) => s + r.effectiveWeight, 0) * 100) / 100;
     expect(total).toBe(100);
   });
+
+  it("memvalidasi rentang skala skor 0-100 dan skala minimum harus lebih kecil dari skala maksimum", () => {
+    const baseCriteria = [{ id: "k1", name: "Kriteria 1", description: "", weight: 100, subCriteria: [] }];
+    expect(validateFormulation({ scaleMin: 0, scaleMax: 100, criteria: baseCriteria }, "administrasi")).toEqual([]);
+    expect(validateFormulation({ scaleMin: 10, scaleMax: 80, criteria: baseCriteria }, "teknis")).toEqual([]);
+    expect(validateFormulation({ scaleMin: -1, scaleMax: 100, criteria: baseCriteria }, "administrasi").length).toBeGreaterThan(0);
+    expect(validateFormulation({ scaleMin: 0, scaleMax: 105, criteria: baseCriteria }, "teknis").length).toBeGreaterThan(0);
+    expect(validateFormulation({ scaleMin: 50, scaleMax: 50, criteria: baseCriteria }, "administrasi").length).toBeGreaterThan(0);
+    expect(validateFormulation({ scaleMin: 80, scaleMax: 40, criteria: baseCriteria }, "teknis").length).toBeGreaterThan(0);
+  });
 });

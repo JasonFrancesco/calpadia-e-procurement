@@ -304,6 +304,9 @@ export function buildProcurementApprovalSteps(data: EprocStoreData): Procurement
 
 const roundTo2 = (n: number) => Math.round(n * 100) / 100;
 
+export const PROCUREMENT_SCALE_MIN = 0;
+export const PROCUREMENT_SCALE_MAX = 100;
+
 export function validateFormulation(
   f: ProcurementFormulationRecord | null,
   categoryLabel = "teknis",
@@ -313,8 +316,20 @@ export function validateFormulation(
     errors.push(`Minimal 1 kriteria penilaian ${categoryLabel} wajib diisi.`);
     return errors;
   }
-  if (!Number.isFinite(f.scaleMin) || !Number.isFinite(f.scaleMax) || f.scaleMin < 0 || f.scaleMax <= f.scaleMin) {
-    errors.push(`Skala nilai ${categoryLabel} tidak valid (nilai maksimum harus lebih besar dari nilai minimum, minimum >= 0).`);
+  if (!Number.isFinite(f.scaleMin) || f.scaleMin < PROCUREMENT_SCALE_MIN || f.scaleMin > PROCUREMENT_SCALE_MAX) {
+    errors.push(
+      `Skala minimum ${categoryLabel} harus berada pada rentang ${PROCUREMENT_SCALE_MIN} sampai ${PROCUREMENT_SCALE_MAX}.`,
+    );
+  }
+  if (!Number.isFinite(f.scaleMax) || f.scaleMax < PROCUREMENT_SCALE_MIN || f.scaleMax > PROCUREMENT_SCALE_MAX) {
+    errors.push(
+      `Skala maksimum ${categoryLabel} harus berada pada rentang ${PROCUREMENT_SCALE_MIN} sampai ${PROCUREMENT_SCALE_MAX}.`,
+    );
+  }
+  if (Number.isFinite(f.scaleMin) && Number.isFinite(f.scaleMax) && f.scaleMin >= f.scaleMax) {
+    errors.push(
+      `Skala minimum ${categoryLabel} (${f.scaleMin}) harus lebih kecil dari skala maksimum (${f.scaleMax}).`,
+    );
   }
   const names = new Set<string>();
   let total = 0;
@@ -418,10 +433,18 @@ export function parseFormulation(raw: unknown): ProcurementFormulationRecord | n
       }),
     };
   });
+  const parsedScaleMin =
+    obj.scaleMin === undefined || obj.scaleMin === null || obj.scaleMin === ""
+      ? PROCUREMENT_SCALE_MIN
+      : Number(obj.scaleMin);
+  const parsedScaleMax =
+    obj.scaleMax === undefined || obj.scaleMax === null || obj.scaleMax === ""
+      ? PROCUREMENT_SCALE_MAX
+      : Number(obj.scaleMax);
   return {
     criteria,
-    scaleMin: Number(obj.scaleMin ?? 1),
-    scaleMax: Number(obj.scaleMax ?? 5),
+    scaleMin: parsedScaleMin,
+    scaleMax: parsedScaleMax,
   };
 }
 
