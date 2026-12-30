@@ -1,18 +1,17 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { clearTabSessionToken } from "@/lib/tab-session";
 
 export function VendorLogoutButton() {
-  const router = useRouter();
   const [loading, setLoading] = useState(false);
 
   const handleLogout = async () => {
     setLoading(true);
     try {
+      clearTabSessionToken();
       await fetch("/api/auth/logout", { method: "POST" });
-      router.push("/login");
-      router.refresh();
+      window.location.assign("/login");
     } finally {
       setLoading(false);
     }

@@ -1430,6 +1430,156 @@ async function ensureRoleAccounts(
   return changed;
 }
 
+interface SeedDemoVendorSpec {
+  username: string;
+  email: string;
+  password: string;
+  vendorCode: string;
+  companyName: string;
+  businessEntityType: string;
+  categories: string[];
+  address: string;
+  city: string;
+  province: string;
+  postalCode: string;
+  phone: string;
+  website: string;
+  picName: string;
+  picTitle: string;
+  picPhone: string;
+  nib: string;
+  npwp: string;
+  deedNumber: string;
+  deedDate: string;
+  notaryName: string;
+}
+
+const DEFAULT_DEMO_VENDORS: SeedDemoVendorSpec[] = [
+  {
+    username: "vendor.nusantara",
+    email: "tender@nusantarasolusi.co.id",
+    password: "CalpadiaVnd1#2026",
+    vendorCode: "VND-2026-0001",
+    companyName: "Nusantara Solusi Teknologi",
+    businessEntityType: "PT",
+    categories: [
+      "Perangkat Keras & Infrastruktur TI",
+      "Perangkat Lunak & Lisensi",
+      "Jasa Konsultansi & Implementasi TI",
+    ],
+    address: "Jl. Jend. Sudirman Kav. 52-53, SCBD",
+    city: "Jakarta Selatan",
+    province: "DKI Jakarta",
+    postalCode: "12190",
+    phone: "021-51508801",
+    website: "https://nusantarasolusi.co.id",
+    picName: "Raka Pratama",
+    picTitle: "Account Director",
+    picPhone: "0812-8800-1101",
+    nib: "1209000145821",
+    npwp: "01.234.567.8-021.000",
+    deedNumber: "AHU-0041291.AH.01.01.TAHUN 2021",
+    deedDate: "2021-05-14",
+    notaryName: "Dewi Anggraini, S.H., M.Kn.",
+  },
+  {
+    username: "vendor.prima",
+    email: "procurement@primainfra.co.id",
+    password: "CalpadiaVnd2#2026",
+    vendorCode: "VND-2026-0002",
+    companyName: "Prima Infrastruktur Mandiri",
+    businessEntityType: "PT",
+    categories: [
+      "Perangkat Keras & Infrastruktur TI",
+      "Jaringan & Keamanan Siber",
+      "Pengadaan Umum & Perkantoran",
+    ],
+    address: "Jl. HR. Rasuna Said Blok X-5 Kav. 11",
+    city: "Jakarta Selatan",
+    province: "DKI Jakarta",
+    postalCode: "12950",
+    phone: "021-52907702",
+    website: "https://primainfra.co.id",
+    picName: "Nadia Kusuma",
+    picTitle: "Business Development Manager",
+    picPhone: "0813-9900-2202",
+    nib: "1209000289314",
+    npwp: "02.876.543.2-012.000",
+    deedNumber: "AHU-0087420.AH.01.01.TAHUN 2020",
+    deedDate: "2020-08-20",
+    notaryName: "Budi Santoso, S.H., M.Kn.",
+  },
+];
+
+async function ensureDemoVendorAccounts(
+  users: UserRecord[],
+  vendors: VendorRecord[],
+): Promise<boolean> {
+  let changed = false;
+  const now = new Date().toISOString();
+  for (const spec of DEFAULT_DEMO_VENDORS) {
+    let user = users.find((u) => u.username === spec.username);
+    if (!user) {
+      const passwordHash = await argon2.hash(spec.password, {
+        type: argon2.argon2id,
+      });
+      user = {
+        id: crypto.randomUUID(),
+        username: spec.username,
+        email: spec.email,
+        passwordHash,
+        fullName: `${spec.businessEntityType} ${spec.companyName}`,
+        accountType: "VENDOR",
+        roles: ["VENDOR"],
+        orgUnitId: null,
+        jobLevel: "VENDOR",
+        status: "ACTIVE",
+        failedLoginCount: 0,
+        lockedAt: null,
+        lastLoginAt: null,
+        createdAt: now,
+      };
+      users.push(user);
+      changed = true;
+    }
+
+    const existingVendor = vendors.find(
+      (v) => v.userId === user!.id || v.vendorCode === spec.vendorCode,
+    );
+    if (!existingVendor) {
+      vendors.push({
+        id: crypto.randomUUID(),
+        registrationId: `seed-reg-${spec.vendorCode.toLowerCase()}`,
+        userId: user.id,
+        vendorCode: spec.vendorCode,
+        companyName: spec.companyName,
+        businessEntityType: spec.businessEntityType,
+        categories: [...spec.categories],
+        address: spec.address,
+        city: spec.city,
+        province: spec.province,
+        postalCode: spec.postalCode,
+        phone: spec.phone,
+        website: spec.website,
+        picName: spec.picName,
+        picTitle: spec.picTitle,
+        picPhone: spec.picPhone,
+        email: spec.email,
+        nib: spec.nib,
+        npwp: spec.npwp,
+        deedNumber: spec.deedNumber,
+        deedDate: spec.deedDate,
+        notaryName: spec.notaryName,
+        documents: [],
+        status: "ACTIVE",
+        createdAt: now,
+      });
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 async function normalizeLoadedStore(
   parsed: Partial<EprocStoreData>,
 ): Promise<{ normalized: EprocStoreData; changed: boolean }> {
@@ -1464,6 +1614,8 @@ async function normalizeLoadedStore(
     users,
     orgUnits[0]?.id ?? null,
   );
+  const vendors = parsed.vendors ?? [];
+  const addedDemoVendors = await ensureDemoVendorAccounts(users, vendors);
   const normalized: EprocStoreData = {
     organizationUnits: orgUnits,
     users,
@@ -1489,7 +1641,7 @@ async function normalizeLoadedStore(
     systemParameters: parsed.systemParameters ?? [],
     vendorRegistrations: parsed.vendorRegistrations ?? [],
     vendorRevisionCredentials: parsed.vendorRevisionCredentials ?? [],
-    vendors: parsed.vendors ?? [],
+    vendors,
     costCenters: (parsed.costCenters ?? []).map((cc) => {
       const legacy = cc as Partial<CostCenterRecord>;
       const unitOrg = orgUnits.find((o) => o.id === legacy.unitId);
@@ -1755,6 +1907,7 @@ async function normalizeLoadedStore(
     normalized,
     changed:
       addedRoleAccounts ||
+      addedDemoVendors ||
       removedLegacyUsers ||
       migratedAllocationsOrPagu ||
       addedProcurementParams,
@@ -1780,6 +1933,7 @@ async function readStoreFromPostgres(): Promise<EprocStoreData> {
 
   const initial = await createInitialStore();
   await ensureRoleAccounts(initial.users, initial.organizationUnits[0]?.id ?? null);
+  await ensureDemoVendorAccounts(initial.users, initial.vendors);
   await pool.query(
     `INSERT INTO eproc_app_state (id, data, updated_at)
      VALUES ('primary', $1::jsonb, NOW())
@@ -1812,6 +1966,7 @@ export async function readStore(): Promise<EprocStoreData> {
   } catch {
     const initial = await createInitialStore();
     await ensureRoleAccounts(initial.users, initial.organizationUnits[0]?.id ?? null);
+    await ensureDemoVendorAccounts(initial.users, initial.vendors);
     await fs.mkdir(path.dirname(STORE_FILE), { recursive: true });
     await fs.writeFile(STORE_FILE, JSON.stringify(initial, null, 2), "utf8");
     return initial;
@@ -1833,6 +1988,7 @@ export async function mutateStore<T>(
       if (res.rows.length === 0) {
         const initial = await createInitialStore();
         await ensureRoleAccounts(initial.users, initial.organizationUnits[0]?.id ?? null);
+        await ensureDemoVendorAccounts(initial.users, initial.vendors);
         await client.query(
           `INSERT INTO eproc_app_state (id, data, updated_at)
            VALUES ('primary', $1::jsonb, NOW())

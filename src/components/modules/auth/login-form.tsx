@@ -29,6 +29,21 @@ const QUICK_ROLE_ACCOUNTS = [
   { id: "qs", label: "Penyusun HPS", username: "qs.hps", password: "CalpadiaQs#2026" },
 ] as const;
 
+const QUICK_VENDOR_ACCOUNTS = [
+  {
+    id: "vendor-1",
+    label: "Vendor 1 · PT Nusantara Solusi TI",
+    username: "vendor.nusantara",
+    password: "CalpadiaVnd1#2026",
+  },
+  {
+    id: "vendor-2",
+    label: "Vendor 2 · PT Prima Infrastruktur",
+    username: "vendor.prima",
+    password: "CalpadiaVnd2#2026",
+  },
+] as const;
+
 export function LoginForm() {
   const router = useRouter();
   const captchaInputRef = useRef<HTMLInputElement>(null);
@@ -136,7 +151,7 @@ export function LoginForm() {
     }
   };
 
-  const applyRolePreset = (preset: (typeof QUICK_ROLE_ACCOUNTS)[number]) => {
+  const applyRolePreset = (preset: { id: string; username: string; password: string }) => {
     setSelectedPreset(preset.id);
     setUsername(preset.username);
     setPassword(preset.password);
@@ -167,6 +182,33 @@ export function LoginForm() {
                   active
                     ? "rounded-[7px] border border-brand bg-brand-subtle px-2 py-1.5 text-center text-[11px] font-semibold text-brand transition-colors duration-150"
                     : "rounded-[7px] border border-border bg-subtle px-2 py-1.5 text-center text-[11px] font-medium text-ink-secondary transition-colors duration-150 hover:border-border-strong hover:text-ink"
+                }
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <p className="mt-2.5 mb-1.5 text-[11px] font-semibold text-ink-secondary">
+          Akses Langsung Akun Vendor (Portal Penyedia)
+        </p>
+        <div
+          role="group"
+          aria-label="Pilih cepat akun vendor demo"
+          className="grid grid-cols-1 gap-1.5 sm:grid-cols-2"
+        >
+          {QUICK_VENDOR_ACCOUNTS.map((preset) => {
+            const active = selectedPreset === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => applyRolePreset(preset)}
+                className={
+                  active
+                    ? "rounded-[7px] border border-success bg-success-bg px-2.5 py-1.5 text-center text-[11px] font-semibold text-success transition-colors duration-150"
+                    : "rounded-[7px] border border-border bg-subtle px-2.5 py-1.5 text-center text-[11px] font-medium text-ink-secondary transition-colors duration-150 hover:border-success/60 hover:text-ink"
                 }
               >
                 {preset.label}
@@ -254,7 +296,7 @@ export function LoginForm() {
         <label htmlFor="login-captcha" className="field-label">
           Verifikasi Captcha{" "}
           <span className="font-normal text-ink-muted">
-            (Wajib untuk Vendor · bypass untuk role internal)
+            (Wajib untuk Vendor publik · bypass untuk role &amp; vendor demo)
           </span>
         </label>
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12 sm:items-center">

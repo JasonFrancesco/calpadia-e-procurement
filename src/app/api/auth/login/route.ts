@@ -52,8 +52,12 @@ export async function POST(request: Request) {
       (u) => u.username.toLowerCase() === username.toLowerCase(),
     );
 
-    // Captcha wajib untuk akun VENDOR (bypass untuk semua role testing INTERNAL)
-    const requiresCaptcha = !foundUser || foundUser.accountType === "VENDOR";
+    // Captcha wajib untuk akun VENDOR publik (bypass untuk role internal & akun vendor demo siap-akses)
+    const isDemoVendorAccount =
+      foundUser?.username === "vendor.nusantara" ||
+      foundUser?.username === "vendor.prima";
+    const requiresCaptcha =
+      !foundUser || (foundUser.accountType === "VENDOR" && !isDemoVendorAccount);
     if (requiresCaptcha) {
       if (!captchaInput || !captchaToken || !verifyCaptchaChallenge(captchaToken, captchaInput)) {
         return {
