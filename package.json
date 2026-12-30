@@ -25,6 +25,7 @@
     "better-auth": "latest",
     "class-variance-authority": "latest",
     "clsx": "latest",
+    "docx": "^9.22.0",
     "drizzle-orm": "latest",
     "exceljs": "latest",
     "next": "latest",

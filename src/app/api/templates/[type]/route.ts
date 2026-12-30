@@ -3,10 +3,12 @@ import { isCostCenterUsableForBudget } from "@/lib/domain/budgeting-rules";
 import {
   generateBudgetTemplateBuffer,
   generateCostCenterTemplateBuffer,
-  generateKakTemplateBuffer,
   generateRfpRfqTemplateBuffer,
-  generateRksTemplateBuffer,
 } from "@/lib/excel";
+import {
+  generateKakDocxBuffer,
+  generateRksDocxBuffer,
+} from "@/lib/word-templates";
 import { getCurrentSession } from "@/lib/session";
 import { readStore } from "@/lib/store";
 
@@ -68,26 +70,26 @@ export async function GET(
   }
 
   if (type === "rks") {
-    const buf = await generateRksTemplateBuffer();
+    const buf = await generateRksDocxBuffer();
     return new NextResponse(new Uint8Array(buf), {
       status: 200,
       headers: {
         "Content-Type":
-          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "Content-Disposition": 'attachment; filename="template-rks.xlsx"',
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "Content-Disposition": 'attachment; filename="template-rks.docx"',
         "Cache-Control": "no-store",
       },
     });
   }
 
   if (type === "kak") {
-    const buf = await generateKakTemplateBuffer();
+    const buf = await generateKakDocxBuffer();
     return new NextResponse(new Uint8Array(buf), {
       status: 200,
       headers: {
         "Content-Type":
-          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "Content-Disposition": 'attachment; filename="template-kak.xlsx"',
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "Content-Disposition": 'attachment; filename="template-kak.docx"',
         "Cache-Control": "no-store",
       },
     });

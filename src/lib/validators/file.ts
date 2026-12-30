@@ -7,6 +7,8 @@ export const ALLOWED_DOCUMENT_MIMES = [
   "image/jpeg",
   "image/png",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/msword",
   "text/csv",
 ] as const;
 
@@ -14,7 +16,7 @@ export const documentFileSchema = z
   .file()
   .min(1, "File tidak boleh kosong.")
   .max(MAX_FILE_SIZE_BYTES, "Ukuran file melebihi batas maksimal 5 MB.")
-  .mime([...ALLOWED_DOCUMENT_MIMES], "Format file harus PDF, XLSX, CSV, JPG, atau PNG.");
+  .mime([...ALLOWED_DOCUMENT_MIMES], "Format file harus PDF, DOCX, DOC, XLSX, CSV, JPG, atau PNG.");
 
 export const spreadsheetFileSchema = z
   .file()

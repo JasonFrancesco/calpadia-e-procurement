@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  generateKakDocxBuffer,
+  generateRksDocxBuffer,
+} from "@/lib/word-templates";
+import {
   applyDeadlineClosure,
   buildEvaluationMatrix,
   computeBidSealHash,
@@ -202,5 +206,18 @@ describe("Procurement domain rules (Bagian A-F)", () => {
       submittedAt: past,
     });
     expect(seal).toHaveLength(64);
+  });
+
+  it("menghasilkan template Word (.docx) valid untuk RKS dan KAK", async () => {
+    const rksBuf = await generateRksDocxBuffer();
+    const kakBuf = await generateKakDocxBuffer();
+    // Signature ZIP/OOXML (PK)
+    expect(rksBuf[0]).toBe(0x50);
+    expect(rksBuf[1]).toBe(0x4b);
+    expect(rksBuf.length).toBeGreaterThan(5000);
+
+    expect(kakBuf[0]).toBe(0x50);
+    expect(kakBuf[1]).toBe(0x4b);
+    expect(kakBuf.length).toBeGreaterThan(5000);
   });
 });

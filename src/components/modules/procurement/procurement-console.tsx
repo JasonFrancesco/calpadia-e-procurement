@@ -1759,14 +1759,14 @@ export function ProcurementConsole() {
                                 className="inline-flex items-center gap-1 rounded-[4px] border border-border bg-subtle px-2.5 py-1 text-[11px] font-semibold text-ink hover:bg-brand-subtle"
                               >
                                 <DownloadSimple size={13} aria-hidden="true" />
-                                Template RKS
+                                Template RKS (.docx)
                               </a>
                               <a
                                 href="/api/templates/kak"
                                 className="inline-flex items-center gap-1 rounded-[4px] border border-border bg-subtle px-2.5 py-1 text-[11px] font-semibold text-ink hover:bg-brand-subtle"
                               >
                                 <DownloadSimple size={13} aria-hidden="true" />
-                                Template KAK
+                                Template KAK (.docx)
                               </a>
                             </div>
                           </div>
@@ -1790,7 +1790,7 @@ export function ProcurementConsole() {
                               {canEditBagianB && (
                                 <input
                                   type="file"
-                                  accept=".pdf,.xlsx,.csv,.jpg,.jpeg,.png"
+                                  accept=".pdf,.docx,.doc,.xlsx,.csv,.jpg,.jpeg,.png"
                                   onChange={(e) => setRksFile(e.target.files?.[0] ?? null)}
                                   className="mt-1 block w-full text-[11px]"
                                 />
@@ -1815,7 +1815,7 @@ export function ProcurementConsole() {
                               {canEditBagianB && (
                                 <input
                                   type="file"
-                                  accept=".pdf,.xlsx,.csv,.jpg,.jpeg,.png"
+                                  accept=".pdf,.docx,.doc,.xlsx,.csv,.jpg,.jpeg,.png"
                                   onChange={(e) => setKakFile(e.target.files?.[0] ?? null)}
                                   className="mt-1 block w-full text-[11px]"
                                 />
@@ -2316,7 +2316,7 @@ export function ProcurementConsole() {
                                 {canEditBagianC && (
                                   <input
                                     type="file"
-                                    accept=".pdf,.xlsx,.csv,.jpg,.jpeg,.png"
+                                    accept=".pdf,.docx,.doc,.xlsx,.csv,.jpg,.jpeg,.png"
                                     onChange={(e) => setFinalRksFile(e.target.files?.[0] ?? null)}
                                     className="mt-1 block w-full text-[11px]"
                                   />
@@ -2341,7 +2341,7 @@ export function ProcurementConsole() {
                                 {canEditBagianC && (
                                   <input
                                     type="file"
-                                    accept=".pdf,.xlsx,.csv,.jpg,.jpeg,.png"
+                                    accept=".pdf,.docx,.doc,.xlsx,.csv,.jpg,.jpeg,.png"
                                     onChange={(e) => setFinalKakFile(e.target.files?.[0] ?? null)}
                                     className="mt-1 block w-full text-[11px]"
                                   />

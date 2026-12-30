@@ -39,9 +39,19 @@ function verifyMagicBytes(buf: Buffer, mimeType: string): boolean {
   }
   if (
     mimeType ===
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ||
+    mimeType ===
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
   ) {
-    return buf[0] === 0x50 && buf[1] === 0x4b; // ZIP/XLSX signature
+    return buf[0] === 0x50 && buf[1] === 0x4b; // ZIP/OOXML (XLSX / DOCX) signature
+  }
+  if (mimeType === "application/msword") {
+    return (
+      buf[0] === 0xd0 &&
+      buf[1] === 0xcf &&
+      buf[2] === 0x11 &&
+      buf[3] === 0xe0
+    ); // OLE2 (.doc) signature
   }
   if (mimeType === "text/csv" || mimeType === "application/vnd.ms-excel") {
     return !buf.includes(0x00); // Text CSV tidak mengandung null byte biner
@@ -59,6 +69,10 @@ export function getExtensionFromMime(mimeType: string): string {
       return ".png";
     case "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":
       return ".xlsx";
+    case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+      return ".docx";
+    case "application/msword":
+      return ".doc";
     case "text/csv":
       return ".csv";
     default:
@@ -81,7 +95,7 @@ export async function saveUploadedFile(
     !(ALLOWED_DOCUMENT_MIMES as readonly string[]).includes(file.type)
   ) {
     throw new Error(
-      `Format file ${file.name} tidak diizinkan. Gunakan PDF, XLSX, CSV, JPG, atau PNG.`,
+      `Format file ${file.name} tidak diizinkan. Gunakan PDF, DOCX, DOC, XLSX, CSV, JPG, atau PNG.`,
     );
   }
 
