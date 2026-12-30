@@ -2,6 +2,7 @@
 
 import {
   Bell,
+  Briefcase,
   Buildings,
   Calculator,
   CheckSquareOffset,
@@ -37,6 +38,8 @@ export function NavIcon({ name, active = false, size = 18 }: NavIconProps) {
       return <ClipboardText {...common} />;
     case "hps":
       return <Calculator {...common} />;
+    case "procurement":
+      return <Briefcase {...common} />;
     case "vendors":
       return <Buildings {...common} />;
     case "admin":

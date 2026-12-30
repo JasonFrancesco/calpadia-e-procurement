@@ -50,7 +50,7 @@ export interface PasswordTokenRecord {
 export interface ApprovalMatrixRuleRecord {
   id: string;
   name: string;
-  entityType: "PR_MATRIX" | "HPS";
+  entityType: "PR_MATRIX" | "HPS" | "PROCUREMENT_DOC";
   matrixMode: "DYNAMIC" | "FIXED";
   orgUnitId: string | null;
   minAmount: number | null;
@@ -690,6 +690,377 @@ export interface HpsTemplateRecord {
   createdAt: string;
 }
 
+// ---------------------------------------------------------------------------
+// MODUL PENGADAAN (FSD Pengadaan Part 1: Bagian A Seleksi Vendor & Prakualifikasi,
+// Bagian B Penyusunan RKS/KAK & Formulasi Penilaian Teknis, Bagian C Finalisasi Dokumen)
+// ---------------------------------------------------------------------------
+
+export type ProcurementPackageStatus =
+  // Bagian A: Seleksi Vendor & Prakualifikasi
+  | "SELEKSI_VENDOR"
+  | "PRAKUALIFIKASI"
+  | "PRAKUALIFIKASI_ULANG"
+  // Bagian B: Penyusunan RKS, KAK & Formulasi Admin & Teknis
+  | "PENYUSUNAN_DOKUMEN"
+  | "MENUNGGU_APPROVAL_FORMULASI"
+  | "REVISI_FORMULASI"
+  // Bagian C: Finalisasi Dokumen Persiapan
+  | "FINALISASI_DOKUMEN"
+  | "MENUNGGU_APPROVAL_USER"
+  | "REVISI_DOKUMEN"
+  | "MENUNGGU_REVIEW_KELENGKAPAN"
+  // Bagian D: Undang Vendor & Aanwijzing
+  | "SIAP_UNDANG_VENDOR"
+  | "UNDANGAN_TERKIRIM"
+  | "MENUNGGU_APPROVAL_ADDENDUM"
+  | "REVISI_ADDENDUM"
+  // Bagian E: Penerimaan Penawaran
+  | "PENERIMAAN_PENAWARAN"
+  | "PENAWARAN_DITUTUP"
+  // Bagian F: Evaluasi & Shortlist
+  | "EVALUASI_ADMIN"
+  | "EVALUASI_TEKNIS"
+  | "EVALUASI_HARGA"
+  | "REVISI_DOKUMEN_PERSIAPAN"
+  | "SHORTLIST_DITETAPKAN";
+
+export type ProcurementMethodType = "LANGSUNG" | "TIDAK_LANGSUNG";
+
+export interface ProcurementInvitationScheduleRecord {
+  interestDeadline: string | null;
+  qaStartAt: string | null;
+  qaEndAt: string | null;
+  onsiteAanwijzingAt: string | null;
+  onsiteLocation: string | null;
+  bidDeadline: string;
+  adminOpenAt: string;
+  techOpenAt: string;
+  priceOpenAt: string;
+}
+
+export interface ProcurementInvitationRecord {
+  id: string;
+  vendorId: string;
+  vendorCode: string;
+  companyName: string;
+  email: string;
+  cycleNo: number;
+  invitedAt: string;
+  interestStatus: "PENDING" | "BERMINAT" | "TIDAK_BERPARTISIPASI";
+  respondedAt: string | null;
+  declineReason: string | null;
+}
+
+export interface ProcurementQaItemRecord {
+  id: string;
+  cycleNo: number;
+  vendorId: string;
+  vendorName: string;
+  question: string;
+  askedAt: string;
+  answer: string | null;
+  answeredByName: string | null;
+  answeredAt: string | null;
+}
+
+export interface ProcurementAanwijzingOnsiteRecord {
+  heldAt: string | null;
+  location: string | null;
+  requestorAttended: boolean;
+  requestorAttendedAt: string | null;
+  notes: string;
+}
+
+export interface ProcurementAanwijzingMinutesRecord {
+  publishedAt: string;
+  publishedByName: string;
+  summary: string;
+  file: ProcurementFileRecord | null;
+}
+
+export interface ProcurementBidClarificationRecord {
+  id: string;
+  requestedAt: string;
+  requestedByName: string;
+  requestNotes: string;
+  deadline: string;
+  responseText: string | null;
+  responseFile: ProcurementFileRecord | null;
+  respondedAt: string | null;
+}
+
+export interface ProcurementBidRecord {
+  id: string;
+  vendorId: string;
+  vendorCode: string;
+  companyName: string;
+  email: string;
+  cycleNo: number;
+  submittedAt: string;
+  adminDoc: ProcurementFileRecord;
+  techDoc: ProcurementFileRecord;
+  priceDoc: ProcurementFileRecord;
+  quotedPrice: number | null;
+  hardcopySent: boolean;
+  hardcopyNotes: string | null;
+  sealedHash: string;
+  adminStatus: "PENDING" | "KLARIFIKASI" | "LOLOS" | "GUGUR";
+  adminScore: number | null;
+  adminNotes: string | null;
+  adminEvaluatedAt: string | null;
+  adminEvaluatedByName: string | null;
+  clarifications: ProcurementBidClarificationRecord[];
+  techStatus: "PENDING" | "LENGKAP" | "GUGUR";
+  techNotes: string | null;
+  techEvaluatedAt: string | null;
+  techEvaluatedByName: string | null;
+  priceStatus: "PENDING" | "LENGKAP" | "GUGUR";
+  priceNotes: string | null;
+  priceEvaluatedAt: string | null;
+  priceEvaluatedByName: string | null;
+  shortlisted: boolean;
+}
+
+export interface ProcurementPrepRevisionRecord {
+  cycleNo: number;
+  triggerStep: "STEP_52" | "STEP_61";
+  reason: string;
+  revisedAt: string;
+  revisedByName: string;
+}
+
+export interface ProcurementFileRecord {
+  id: string;
+  originalName: string;
+  storedFileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  uploadedAt: string;
+  uploadedByName: string;
+}
+
+export interface ProcurementDocRequirementRecord {
+  id: string;
+  name: string;
+  description: string;
+  isMandatory: boolean;
+}
+
+export interface ProcurementSubmissionDocRecord {
+  requirementId: string;
+  requirementName: string;
+  file: ProcurementFileRecord;
+}
+
+export interface ProcurementParticipantRecord {
+  id: string;
+  vendorId: string;
+  vendorCode: string;
+  companyName: string;
+  email: string;
+  categories: string[];
+  /** INVITED = diundang Tim E-Proc (RFI), ANNOUNCEMENT = mendaftar via pengumuman terbuka, DIRECT = dipilih langsung (pengadaan tertutup) */
+  source: "INVITED" | "ANNOUNCEMENT" | "DIRECT";
+  round: number;
+  invitedAt: string;
+  submittedAt: string | null;
+  documents: ProcurementSubmissionDocRecord[];
+  result: "PENDING" | "LOLOS" | "GUGUR";
+  resultNotes: string | null;
+  autoDisqualified: boolean;
+  evaluatedAt: string | null;
+  evaluatedByName: string | null;
+}
+
+export interface ProcurementPrequalRoundRecord {
+  round: number;
+  reason: string;
+  passedCount: number;
+  decidedAt: string;
+  decidedByName: string;
+}
+
+export interface ProcurementSubCriterionRecord {
+  id: string;
+  name: string;
+  /** Bobot sub-kriteria (%) relatif terhadap kriteria induk; total per kriteria = 100% */
+  weight: number;
+}
+
+export interface ProcurementCriterionRecord {
+  id: string;
+  name: string;
+  description: string;
+  /** Bobot kriteria (%) ; total seluruh kriteria = 100% */
+  weight: number;
+  subCriteria: ProcurementSubCriterionRecord[];
+}
+
+export interface ProcurementFormulationRecord {
+  criteria: ProcurementCriterionRecord[];
+  scaleMin: number;
+  scaleMax: number;
+}
+
+export interface ProcurementEvalMatrixRowRecord {
+  id: string;
+  criterionId: string;
+  criterionName: string;
+  subCriterionId: string | null;
+  subCriterionName: string | null;
+  /** Bobot efektif (%) terhadap nilai total 100 */
+  effectiveWeight: number;
+  scaleMin: number;
+  scaleMax: number;
+}
+
+export interface ProcurementApprovalStepRecord {
+  id: string;
+  levelOrder: number;
+  requiredJobLevel: string;
+  approverRoleCode: UserRoleCode;
+  decision: "PENDING" | "APPROVED" | "REVISION";
+  decidedBy: string | null;
+  decidedByName: string | null;
+  notes: string | null;
+  decidedAt: string | null;
+}
+
+export interface ProcurementDocVersionRecord {
+  id: string;
+  stage: "FORMULASI" | "FINALISASI" | "ADDENDUM";
+  versionNo: number;
+  rksFile: ProcurementFileRecord | null;
+  kakFile: ProcurementFileRecord | null;
+  adminFormulation?: ProcurementFormulationRecord | null;
+  formulation: ProcurementFormulationRecord | null;
+  adminEvaluationMatrix?: ProcurementEvalMatrixRowRecord[];
+  evaluationMatrix: ProcurementEvalMatrixRowRecord[];
+  minAdminScore?: number | null;
+  minShortlistScore: number | null;
+  changeNotes: string;
+  submittedAt: string;
+  submittedByName: string;
+  outcome: "PENDING" | "APPROVED" | "REVISION";
+  outcomeNotes: string | null;
+  outcomeByName: string | null;
+  outcomeAt: string | null;
+}
+
+export interface ProcurementHistoryRecord {
+  id: string;
+  at: string;
+  actorName: string;
+  action: string;
+  notes: string;
+  status: ProcurementPackageStatus;
+}
+
+export interface ProcurementUserReviewRecord {
+  decision: "PENDING" | "APPROVED" | "REVISION";
+  decidedBy: string | null;
+  decidedByName: string | null;
+  decidedAt: string | null;
+  notes: string | null;
+}
+
+export interface ProcurementPackageRecord {
+  id: string;
+  packageNo: string;
+  prId: string;
+  prNumber: string;
+  title: string;
+  /** Jenis pengadaan sesuai isian PR: true = terbuka (prakualifikasi), false = tertutup */
+  isOpen: boolean;
+  status: ProcurementPackageStatus;
+  requestorUserId: string;
+  requestorName: string;
+
+  // Bagian A: Seleksi Vendor & Prakualifikasi
+  prequalRound: number;
+  registrationDate: string | null;
+  uploadDeadline: string | null;
+  requirements: ProcurementDocRequirementRecord[];
+  announcedAt: string | null;
+  uploadClosedAt: string | null;
+  prequalRounds: ProcurementPrequalRoundRecord[];
+  participants: ProcurementParticipantRecord[];
+  vendorSelectionCompletedAt: string | null;
+
+  // Bagian B: Penyusunan RKS, KAK & Formulasi Admin & Teknis
+  rksFile: ProcurementFileRecord | null;
+  kakFile: ProcurementFileRecord | null;
+  adminFormulation?: ProcurementFormulationRecord | null;
+  formulation: ProcurementFormulationRecord | null;
+  formulationVersion: number;
+  formulationLocked: boolean;
+  formulationSteps: ProcurementApprovalStepRecord[];
+
+  // Bagian C: Finalisasi Dokumen Persiapan
+  procurementOfficerId: string | null;
+  procurementOfficerName: string | null;
+  poAssignedAt: string | null;
+  poAssignedByName: string | null;
+  finalRksFile: ProcurementFileRecord | null;
+  finalKakFile: ProcurementFileRecord | null;
+  adminEvaluationMatrix?: ProcurementEvalMatrixRowRecord[];
+  evaluationMatrix: ProcurementEvalMatrixRowRecord[];
+  minAdminScore?: number | null;
+  minShortlistScore: number | null;
+  finalVersion: number;
+  userReview: ProcurementUserReviewRecord | null;
+  completenessSteps: ProcurementApprovalStepRecord[];
+  documentsLocked: boolean;
+  documentsLockedAt: string | null;
+
+  // Bagian D: Undang Vendor & Aanwijzing (Step 37-46c)
+  procurementCycle?: number;
+  procurementMethodType?: ProcurementMethodType | null;
+  rfpRfqFile?: ProcurementFileRecord | null;
+  invitationSchedule?: ProcurementInvitationScheduleRecord | null;
+  invitedVendors?: ProcurementInvitationRecord[];
+  qaBoard?: ProcurementQaItemRecord[];
+  aanwijzingOnsite?: ProcurementAanwijzingOnsiteRecord | null;
+  aanwijzingMinutes?: ProcurementAanwijzingMinutesRecord | null;
+  addendumVersion?: number;
+  addendumRksFile?: ProcurementFileRecord | null;
+  addendumKakFile?: ProcurementFileRecord | null;
+  addendumNotes?: string | null;
+  addendumProposedSchedule?: {
+    bidDeadline: string;
+    adminOpenAt: string;
+    techOpenAt: string;
+    priceOpenAt: string;
+  } | null;
+  addendumSteps?: ProcurementApprovalStepRecord[];
+  addendumApprovedAt?: string | null;
+
+  // Bagian E: Penerimaan Penawaran (Step 47-51)
+  bidClosedAt?: string | null;
+  bids?: ProcurementBidRecord[];
+
+  // Bagian F: Evaluasi & Shortlist (Step 52-63)
+  prepRevisionHistory?: ProcurementPrepRevisionRecord[];
+  adminOpenedAt?: string | null;
+  adminOpenedByName?: string | null;
+  techOpenedAt?: string | null;
+  techOpenedByName?: string | null;
+  priceOpenedAt?: string | null;
+  priceOpenedByName?: string | null;
+  shortlistEstablishedAt?: string | null;
+  shortlistEstablishedByName?: string | null;
+  shortlistNotes?: string | null;
+
+  docVersions: ProcurementDocVersionRecord[];
+  lastRevisionNotes: string | null;
+  lastRevisionByName: string | null;
+  history: ProcurementHistoryRecord[];
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface InAppNotificationRecord {
   id: string;
   recipientUserId: string | null;
@@ -724,6 +1095,7 @@ export interface EprocStoreData {
   purchaseRequisitions: PurchaseRequisitionRecord[];
   hpsDocuments: HpsDocumentRecord[];
   hpsTemplates: HpsTemplateRecord[];
+  procurementPackages: ProcurementPackageRecord[];
   inAppNotifications: InAppNotificationRecord[];
   emailOutbox: EmailOutboxRecord[];
   auditLogs: AuditLogRecord[];
@@ -923,6 +1295,7 @@ async function createInitialStore(): Promise<EprocStoreData> {
     purchaseRequisitions: [],
     hpsDocuments: [],
     hpsTemplates: [],
+    procurementPackages: [],
     inAppNotifications: [],
     emailOutbox: [],
     auditLogs: [
@@ -942,6 +1315,27 @@ async function createInitialStore(): Promise<EprocStoreData> {
     ],
   };
 }
+
+const PROCUREMENT_DEFAULT_PARAMS: Omit<SystemParameterRecord, "updatedAt">[] = [
+  {
+    paramKey: "procurement_min_passed_vendors",
+    paramValue: "1",
+    dataType: "INT",
+    description: "Jumlah minimum vendor Lolos Prakualifikasi agar pengadaan terbuka dapat lanjut ke Penyusunan Dokumen.",
+  },
+  {
+    paramKey: "procurement_min_bids_direct",
+    paramValue: "1",
+    dataType: "INT",
+    description: "Jumlah minimum penawaran masuk & peserta lolos shortlist untuk metode Penunjukan Langsung.",
+  },
+  {
+    paramKey: "procurement_min_bids_indirect",
+    paramValue: "2",
+    dataType: "INT",
+    description: "Jumlah minimum penawaran masuk & peserta lolos shortlist untuk metode Tidak Langsung (Tender/Seleksi).",
+  },
+];
 
 interface SeedAccountSpec {
   username: string;
@@ -1167,6 +1561,7 @@ async function normalizeLoadedStore(
     purchaseRequisitions: parsed.purchaseRequisitions ?? [],
     hpsDocuments: parsed.hpsDocuments ?? [],
     hpsTemplates: parsed.hpsTemplates ?? [],
+    procurementPackages: parsed.procurementPackages ?? [],
     inAppNotifications: parsed.inAppNotifications ?? [],
     emailOutbox: parsed.emailOutbox ?? [],
     auditLogs: parsed.auditLogs ?? [],
@@ -1347,9 +1742,22 @@ async function normalizeLoadedStore(
     }
   }
 
+  // Parameter sistem Modul Pengadaan (idempoten)
+  let addedProcurementParams = false;
+  for (const param of PROCUREMENT_DEFAULT_PARAMS) {
+    if (!normalized.systemParameters.some((p) => p.paramKey === param.paramKey)) {
+      normalized.systemParameters.push({ ...param, updatedAt: new Date().toISOString() });
+      addedProcurementParams = true;
+    }
+  }
+
   return {
     normalized,
-    changed: addedRoleAccounts || removedLegacyUsers || migratedAllocationsOrPagu,
+    changed:
+      addedRoleAccounts ||
+      removedLegacyUsers ||
+      migratedAllocationsOrPagu ||
+      addedProcurementParams,
   };
 }
 

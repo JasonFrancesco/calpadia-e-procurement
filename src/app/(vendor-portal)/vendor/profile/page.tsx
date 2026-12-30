@@ -4,6 +4,7 @@ import { BrandLogo } from "@/components/shell/brand-logo";
 import { NotificationBell } from "@/components/shell/notification-bell";
 import { ThemeToggle } from "@/components/shell/theme-toggle";
 import { VendorLogoutButton } from "@/components/modules/vendor/vendor-logout-button";
+import { VendorPrequalPanel } from "@/components/modules/vendor/vendor-prequal-panel";
 import { getCurrentSession } from "@/lib/session";
 import { readStore } from "@/lib/store";
 
@@ -107,6 +108,8 @@ export default async function VendorProfilePage() {
             </div>
           </section>
         )}
+
+        {vendor && <VendorPrequalPanel />}
       </main>
     </div>
   );

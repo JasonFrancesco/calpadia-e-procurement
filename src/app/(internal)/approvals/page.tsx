@@ -9,6 +9,6 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function ApprovalsPage() {
-  await requirePageRoles(["SUPER_ADMIN", "FINANCE_HEAD", "APPROVER"]);
+  await requirePageRoles(["SUPER_ADMIN", "FINANCE_HEAD", "APPROVER", "REQUESTOR"]);
   return <ApprovalConsole />;
 }

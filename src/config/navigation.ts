@@ -7,6 +7,7 @@ export type NavIconKey =
   | "catalog"
   | "pr"
   | "hps"
+  | "procurement"
   | "vendors"
   | "admin"
   | "profile"
@@ -52,7 +53,7 @@ export const INTERNAL_NAV_GROUPS: NavGroup[] = [
         label: "List Approval",
         href: "/approvals",
         icon: "approvals",
-        roles: ["SUPER_ADMIN", "FINANCE_HEAD", "APPROVER"],
+        roles: ["SUPER_ADMIN", "FINANCE_HEAD", "APPROVER", "REQUESTOR"],
       },
     ],
   },
@@ -87,6 +88,13 @@ export const INTERNAL_NAV_GROUPS: NavGroup[] = [
         href: "/hps",
         icon: "hps",
         roles: ["SUPER_ADMIN", "EPROC_TEAM", "HPS_QS", "APPROVER"],
+      },
+      {
+        id: "procurement",
+        label: "Modul Pengadaan",
+        href: "/procurement",
+        icon: "procurement",
+        roles: ["SUPER_ADMIN", "EPROC_TEAM", "REQUESTOR", "APPROVER"],
       },
     ],
   },

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { isVendorSelectionDone } from "@/lib/domain/procurement";
 import { formatIDR } from "@/lib/format";
 import { getCurrentSession, hasAnyRole } from "@/lib/session";
 import { appendAuditLog, mutateStore, queueEmailOutbox } from "@/lib/store";
@@ -54,14 +55,17 @@ export async function POST(request: Request) {
       };
     }
     if (pr.procurementMethod === "OPEN") {
-      return {
-        status: 403 as const,
-        body: {
-          ok: false,
-          error:
-            "PR dengan metode Pengadaan Terbuka wajib melalui Seleksi Vendor di Modul Pengadaan terlebih dahulu sebelum penyusunan HPS.",
-        },
-      };
+      const pkg = data.procurementPackages.find((p) => p.prId === pr.id);
+      if (!isVendorSelectionDone(pkg)) {
+        return {
+          status: 403 as const,
+          body: {
+            ok: false,
+            error:
+              "PR dengan metode Pengadaan Terbuka wajib menyelesaikan Seleksi Vendor / Prakualifikasi di Modul Pengadaan terlebih dahulu sebelum penyusunan HPS.",
+          },
+        };
+      }
     }
 
     const existing = data.hpsDocuments.find((h) => h.prId === pr.id);

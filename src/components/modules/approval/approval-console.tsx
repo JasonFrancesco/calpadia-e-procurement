@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -105,7 +105,59 @@ type ApprovalEntityType =
   | "BUDGET_REALLOCATION"
   | "PR_INTERNAL"
   | "PR_MATRIX"
-  | "HPS";
+  | "HPS"
+  | "PROCUREMENT_FORMULATION"
+  | "PROCUREMENT_USER_REVIEW"
+  | "PROCUREMENT_COMPLETENESS"
+  | "PROCUREMENT_ADDENDUM";
+
+interface ProcurementFileSnap {
+  id: string;
+  originalName: string;
+  uploadedByName?: string;
+  uploadedAt?: string;
+}
+
+interface ProcurementFormulationSnap {
+  scaleMin: number;
+  scaleMax: number;
+  criteria: {
+    id: string;
+    name: string;
+    description: string;
+    weight: number;
+    subCriteria: { id: string; name: string; weight: number }[];
+  }[];
+}
+
+interface ProcurementEvalMatrixSnap {
+  id: string;
+  criterionName: string;
+  subCriterionName: string | null;
+  effectiveWeight: number;
+  scaleMin: number;
+  scaleMax: number;
+}
+
+interface ProcurementStepSnap {
+  id: string;
+  levelOrder: number;
+  requiredJobLevel: string;
+  decision: string;
+  decidedByName: string | null;
+  notes: string | null;
+}
+
+interface ProcurementDocVerSnap {
+  id: string;
+  versionNo: number;
+  changeNotes: string;
+  submittedAt: string;
+  submittedByName: string;
+  outcome: string;
+  outcomeNotes: string | null;
+  outcomeByName: string | null;
+}
 
 interface CostCenterBatchCreatedRow {
   id: string;
@@ -236,6 +288,37 @@ interface ApprovalItem {
     hpsItems?: HpsItemSnap[];
     hpsSteps?: HpsStepSnap[];
     hpsVersions?: HpsVersionSnap[];
+    packageNo?: string;
+    formulationVersion?: number;
+    formulationLocked?: boolean;
+    finalVersion?: number;
+    documentsLocked?: boolean;
+    documentsLockedAt?: string | null;
+    procurementOfficerName?: string | null;
+    rksFile?: ProcurementFileSnap | null;
+    kakFile?: ProcurementFileSnap | null;
+    adminFormulation?: ProcurementFormulationSnap | null;
+    formulation?: ProcurementFormulationSnap | null;
+    adminEvaluationMatrix?: ProcurementEvalMatrixSnap[];
+    evaluationMatrix?: ProcurementEvalMatrixSnap[];
+    minAdminScore?: number | null;
+    minShortlistScore?: number | null;
+    addendumVersion?: number;
+    addendumNotes?: string;
+    addendumProposedSchedule?: {
+      bidDeadline: string;
+      adminOpenAt: string;
+      techOpenAt: string;
+      priceOpenAt: string;
+    } | null;
+    userReview?: {
+      decision: string;
+      decidedByName: string | null;
+      decidedAt: string | null;
+      notes: string | null;
+    } | null;
+    procurementSteps?: ProcurementStepSnap[];
+    docVersions?: ProcurementDocVerSnap[];
   };
 }
 
@@ -247,6 +330,10 @@ const ENTITY_LABEL: Record<ApprovalEntityType, string> = {
   PR_INTERNAL: "PR Internal",
   PR_MATRIX: "PR Matrix",
   HPS: "Approval HPS",
+  PROCUREMENT_FORMULATION: "Pengadaan · Formulasi",
+  PROCUREMENT_USER_REVIEW: "Pengadaan · Konfirmasi User",
+  PROCUREMENT_COMPLETENESS: "Pengadaan · Kelengkapan",
+  PROCUREMENT_ADDENDUM: "Pengadaan · Addendum",
 };
 
 function derivePrStepperStatus(item: ApprovalItem) {
@@ -311,6 +398,8 @@ export function ApprovalConsole() {
     userRoles.includes("FINANCE_HEAD") || userRoles.includes("SUPER_ADMIN");
   const canGeneralApprove =
     userRoles.includes("APPROVER") || userRoles.includes("SUPER_ADMIN");
+  const canRequestorReview =
+    userRoles.includes("REQUESTOR") || userRoles.includes("SUPER_ADMIN");
 
   const canActOnItem = (item: ApprovalItem) =>
     item.status === "PENDING_APPROVAL" && item.canCurrentUserDecide !== false;
@@ -499,7 +588,13 @@ export function ApprovalConsole() {
                   <option value="PR_INTERNAL">PR (Approval Internal)</option>
                   <option value="PR_MATRIX">PR (Dynamic Approval Matrix)</option>
                   <option value="HPS">Approval HPS (Fixed Matrix)</option>
+                  <option value="PROCUREMENT_FORMULATION">Pengadaan · Formulasi Admin/Teknis &amp; RKS/KAK</option>
+                  <option value="PROCUREMENT_COMPLETENESS">Pengadaan · Review Kelengkapan Dokumen</option>
+                  <option value="PROCUREMENT_ADDENDUM">Pengadaan · Approval Addendum RKS/KAK</option>
                 </>
+              )}
+              {canRequestorReview && (
+                <option value="PROCUREMENT_USER_REVIEW">Pengadaan · Konfirmasi User (Dokumen Final)</option>
               )}
             </select>
           </div>
@@ -1074,38 +1169,45 @@ export function ApprovalConsole() {
                   activeSelected.entityType === "PR_MATRIX") && (
                   <div className="space-y-4 text-xs">
                     {(activeSelected.detail.realTimeRegularAllocated ?? 0) > 0 ? (
-                      <div className="space-y-2.5">
+                      <div className="space-y-3">
                         <BudgetUtilizationMeter
-                          label={`Utilisasi Mata Anggaran Real-Time: ${activeSelected.detail.budgetName ?? activeSelected.detail.budgetType ?? "-"} (${activeSelected.detail.budgetPlanCode ?? "-"})`}
+                          label={`Utilisasi Mata Anggaran Real-Time — ${activeSelected.detail.budgetName ?? activeSelected.detail.budgetPlanCode ?? "-"}`}
                           limitAmount={activeSelected.detail.realTimeRegularAllocated ?? 0}
                           baseUsedAmount={activeSelected.detail.realTimeRegularRealized ?? 0}
                           heldAmount={activeSelected.detail.realTimeRegularHeld ?? 0}
-                          incomingAmount={0}
-                          limitLabel="Mata Anggaran"
+                          baseLabel="PR Disetujui"
+                          heldLabel="Budget Hold Aktif"
+                          limitLabel="Nilai Mata Anggaran"
                         />
-                        <div className="grid grid-cols-1 gap-2 rounded-[6px] border border-border bg-subtle/60 p-3 sm:grid-cols-3">
+                        <div className="grid grid-cols-1 gap-2.5 rounded-[6px] border border-border bg-subtle/50 p-3 sm:grid-cols-3">
                           <div>
-                            <p className="text-[11px] text-ink-secondary">
+                            <p className="text-[11px] font-semibold text-ink-muted">
                               Sisa Mata Anggaran (Real-Time)
                             </p>
-                            <p className="mt-0.5 font-mono text-sm font-bold text-success tabular-nums-strict">
+                            <p className="mt-0.5 font-mono text-sm font-semibold text-success tabular-nums-strict">
                               {formatIDR(activeSelected.detail.realTimeRegularRemaining ?? 0)}
                             </p>
                           </div>
                           <div>
-                            <p className="text-[11px] text-ink-secondary">Sisa Ad-hoc (Real-Time)</p>
-                            <p className="mt-0.5 font-mono text-sm font-bold text-warning tabular-nums-strict">
+                            <p className="text-[11px] font-semibold text-ink-muted">
+                              Sisa Ad-hoc (Real-Time)
+                            </p>
+                            <p className="mt-0.5 font-mono text-sm font-semibold text-warning tabular-nums-strict">
                               {formatIDR(activeSelected.detail.realTimeAdhocRemaining ?? 0)}
                             </p>
                           </div>
                           <div>
-                            <p className="text-[11px] text-ink-secondary">Sumber Dana PR Ini</p>
-                            <p className="mt-0.5 font-mono text-[11px] font-semibold text-ink tabular-nums-strict">
-                              Reguler: {formatIDR(activeSelected.detail.prRegularHoldAmount ?? 0)}
-                              {(activeSelected.detail.prAdhocHoldAmount ?? 0) > 0
-                                ? ` + Ad-hoc: ${formatIDR(activeSelected.detail.prAdhocHoldAmount ?? 0)}`
-                                : ""}
+                            <p className="text-[11px] font-semibold text-ink-muted">
+                              Sumber Dana PR Ini
                             </p>
+                            <p className="mt-0.5 font-mono text-[11px] font-semibold text-ink tabular-nums-strict">
+                              Reguler: {formatIDR(activeSelected.detail.prRegularHoldAmount ?? activeSelected.nominal ?? 0)}
+                            </p>
+                            {(activeSelected.detail.prAdhocHoldAmount ?? 0) > 0 && (
+                              <p className="font-mono text-[11px] font-semibold text-warning tabular-nums-strict">
+                                Ad-hoc: {formatIDR(activeSelected.detail.prAdhocHoldAmount ?? 0)}
+                              </p>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -1264,6 +1366,301 @@ export function ApprovalConsole() {
                                     ? "SKIPPED (Sudah Approve Internal)"
                                     : step.decision}
                                 </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                  </div>
+                )}
+
+                {(activeSelected.entityType === "PROCUREMENT_FORMULATION" ||
+                  activeSelected.entityType === "PROCUREMENT_USER_REVIEW" ||
+                  activeSelected.entityType === "PROCUREMENT_COMPLETENESS" ||
+                  activeSelected.entityType === "PROCUREMENT_ADDENDUM") && (
+                  <div className="space-y-4 text-xs">
+                    <div className="grid grid-cols-1 gap-3 rounded-[6px] border border-border bg-subtle/60 p-3.5 sm:grid-cols-3">
+                      <div>
+                        <p className="text-[11px] font-semibold text-ink-muted">No. Paket &amp; PR</p>
+                        <p className="mt-0.5 font-mono font-semibold text-ink">
+                          {activeSelected.detail.packageNo ?? "-"} · {activeSelected.detail.prNumber ?? "-"}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] font-semibold text-ink-muted">Jenis Pengadaan</p>
+                        <p className="mt-0.5 font-semibold text-ink">
+                          {activeSelected.detail.procurementMethod === "OPEN" ? "Terbuka" : "Tertutup"}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] font-semibold text-ink-muted">
+                          {activeSelected.entityType === "PROCUREMENT_FORMULATION"
+                            ? "Versi Formulasi"
+                            : activeSelected.entityType === "PROCUREMENT_ADDENDUM"
+                              ? "Versi Addendum"
+                              : "Procurement Officer (PO)"}
+                        </p>
+                        <p className="mt-0.5 font-semibold text-ink">
+                          {activeSelected.entityType === "PROCUREMENT_FORMULATION"
+                            ? `v${activeSelected.detail.formulationVersion ?? 1}`
+                            : activeSelected.entityType === "PROCUREMENT_ADDENDUM"
+                              ? `Addendum v${activeSelected.detail.addendumVersion ?? 1}`
+                              : activeSelected.detail.procurementOfficerName ?? "-"}
+                        </p>
+                      </div>
+                    </div>
+
+                    {activeSelected.entityType === "PROCUREMENT_ADDENDUM" && (
+                      <div className="rounded-[6px] border border-warning/40 bg-warning-bg/35 p-3.5 space-y-2">
+                        <p className="font-semibold text-ink">Uraian Perubahan Addendum RKS/KAK</p>
+                        <p className="whitespace-pre-wrap text-ink-secondary">
+                          {activeSelected.detail.addendumNotes || "-"}
+                        </p>
+                        {activeSelected.detail.addendumProposedSchedule && (
+                          <div className="grid grid-cols-2 gap-2 border-t border-warning/25 pt-2 text-[11px] sm:grid-cols-4">
+                            <div>
+                              <span className="text-ink-muted">Batas Upload:</span>
+                              <p className="font-mono font-semibold text-ink">
+                                {formatDateTimeID(activeSelected.detail.addendumProposedSchedule.bidDeadline)}
+                              </p>
+                            </div>
+                            <div>
+                              <span className="text-ink-muted">Buka Admin:</span>
+                              <p className="font-mono font-semibold text-ink">
+                                {formatDateTimeID(activeSelected.detail.addendumProposedSchedule.adminOpenAt)}
+                              </p>
+                            </div>
+                            <div>
+                              <span className="text-ink-muted">Buka Teknis:</span>
+                              <p className="font-mono font-semibold text-ink">
+                                {formatDateTimeID(activeSelected.detail.addendumProposedSchedule.techOpenAt)}
+                              </p>
+                            </div>
+                            <div>
+                              <span className="text-ink-muted">Buka Harga:</span>
+                              <p className="font-mono font-semibold text-ink">
+                                {formatDateTimeID(activeSelected.detail.addendumProposedSchedule.priceOpenAt)}
+                              </p>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {activeSelected.detail.documentsLocked && (
+                      <div className="approval-stamp flex items-center justify-between gap-3 px-3.5 py-2.5 font-mono text-xs">
+                        <span className="flex items-center gap-1.5 font-semibold">
+                          <Stamp size={15} aria-hidden="true" />
+                          DOKUMEN PERSIAPAN TERKUNCI — SIAP UNDANG VENDOR
+                        </span>
+                        {activeSelected.detail.documentsLockedAt && (
+                          <span>{formatDateTimeID(activeSelected.detail.documentsLockedAt)}</span>
+                        )}
+                      </div>
+                    )}
+
+                    {activeSelected.detail.minAdminScore !== null &&
+                      activeSelected.detail.minAdminScore !== undefined && (
+                        <div className="rounded-[6px] border border-border bg-subtle/40 px-3.5 py-2 text-xs">
+                          Nilai Minimum Administrasi:{" "}
+                          <strong className="font-mono text-brand">
+                            {activeSelected.detail.minAdminScore}
+                          </strong>
+                          {activeSelected.detail.minShortlistScore !== null &&
+                            activeSelected.detail.minShortlistScore !== undefined && (
+                              <>
+                                {" "}· Nilai Minimum Teknis Shortlist:{" "}
+                                <strong className="font-mono text-brand">
+                                  {activeSelected.detail.minShortlistScore}
+                                </strong>
+                              </>
+                            )}
+                        </div>
+                      )}
+
+                    {/* Dokumen RKS & KAK */}
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      {[
+                        { label: "Dokumen RKS", file: activeSelected.detail.rksFile },
+                        { label: "Dokumen KAK", file: activeSelected.detail.kakFile },
+                      ].map((doc) => (
+                        <div
+                          key={doc.label}
+                          className="flex items-center justify-between gap-2 rounded-[6px] border border-border bg-panel p-3"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-[11px] font-semibold text-ink-muted">{doc.label}</p>
+                            <p className="mt-0.5 truncate font-medium text-ink">
+                              {doc.file?.originalName ?? "Belum diunggah"}
+                            </p>
+                          </div>
+                          {doc.file && (
+                            <a
+                              href={`/api/files/${doc.file.id}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex shrink-0 items-center gap-1 rounded-[4px] border border-border px-2.5 py-1 text-[11px] font-semibold text-brand hover:bg-subtle"
+                            >
+                              <FileText size={13} aria-hidden="true" />
+                              Lihat
+                            </a>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Formulasi Penilaian Teknis (Bagian B) */}
+                    {activeSelected.entityType === "PROCUREMENT_FORMULATION" &&
+                      activeSelected.detail.formulation && (
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between">
+                            <p className="font-semibold text-ink">Formulasi Penilaian Teknis</p>
+                            <span className="rounded-[4px] bg-brand-subtle px-2 py-0.5 font-mono text-[11px] font-semibold text-brand">
+                              Skala Nilai: {activeSelected.detail.formulation.scaleMin} –{" "}
+                              {activeSelected.detail.formulation.scaleMax}
+                            </span>
+                          </div>
+                          <div className="overflow-x-auto rounded-[6px] border border-border">
+                            <table className="w-full border-collapse text-left text-xs">
+                              <thead>
+                                <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                                  <th className="px-3 py-2">Kriteria &amp; Sub-Kriteria</th>
+                                  <th className="px-3 py-2 text-right">Bobot (%)</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-border">
+                                {activeSelected.detail.formulation.criteria.map((c) => (
+                                  <tr key={c.id}>
+                                    <td className="px-3 py-2">
+                                      <p className="font-semibold text-ink">{c.name}</p>
+                                      {c.description && (
+                                        <p className="text-[11px] text-ink-secondary">{c.description}</p>
+                                      )}
+                                      {c.subCriteria.length > 0 && (
+                                        <ul className="mt-1 space-y-0.5 pl-3 text-[11px] text-ink-secondary">
+                                          {c.subCriteria.map((s) => (
+                                            <li key={s.id}>
+                                              • {s.name}{" "}
+                                              <span className="font-mono text-ink">({s.weight}%)</span>
+                                            </li>
+                                          ))}
+                                        </ul>
+                                      )}
+                                    </td>
+                                    <td className="px-3 py-2 text-right font-mono font-semibold text-ink tabular-nums-strict">
+                                      {c.weight}%
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+
+                    {/* Matriks Evaluasi & Nilai Minimum Shortlist (Bagian C) */}
+                    {(activeSelected.entityType === "PROCUREMENT_USER_REVIEW" ||
+                      activeSelected.entityType === "PROCUREMENT_COMPLETENESS") &&
+                      activeSelected.detail.evaluationMatrix && (
+                        <div className="space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="font-semibold text-ink">Matriks Evaluasi Teknis</p>
+                            <span className="rounded-[4px] bg-brand-subtle px-2.5 py-1 font-mono text-[11px] font-semibold text-brand">
+                              Nilai Minimum Lolos Shortlist:{" "}
+                              {activeSelected.detail.minShortlistScore ?? "-"}
+                            </span>
+                          </div>
+                          <div className="overflow-x-auto rounded-[6px] border border-border">
+                            <table className="w-full border-collapse text-left text-xs">
+                              <thead>
+                                <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                                  <th className="px-3 py-2">Kriteria</th>
+                                  <th className="px-3 py-2">Sub-Kriteria</th>
+                                  <th className="px-3 py-2 text-right">Bobot Efektif</th>
+                                  <th className="px-3 py-2 text-right">Skala</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-border">
+                                {activeSelected.detail.evaluationMatrix.map((row) => (
+                                  <tr key={row.id}>
+                                    <td className="px-3 py-2 font-medium text-ink">{row.criterionName}</td>
+                                    <td className="px-3 py-2 text-ink-secondary">
+                                      {row.subCriterionName ?? "-"}
+                                    </td>
+                                    <td className="px-3 py-2 text-right font-mono font-semibold text-ink tabular-nums-strict">
+                                      {row.effectiveWeight}%
+                                    </td>
+                                    <td className="px-3 py-2 text-right font-mono text-ink-secondary">
+                                      {row.scaleMin}–{row.scaleMax}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+
+                    {activeSelected.detail.userReview &&
+                      activeSelected.entityType === "PROCUREMENT_COMPLETENESS" && (
+                        <div className="rounded-[6px] border border-border bg-subtle/50 p-3">
+                          <p className="font-semibold text-ink">
+                            Konfirmasi Requestor: {activeSelected.detail.userReview.decision}
+                          </p>
+                          <p className="mt-0.5 text-ink-secondary">
+                            Oleh {activeSelected.detail.userReview.decidedByName ?? "-"}{" "}
+                            {activeSelected.detail.userReview.decidedAt
+                              ? `· ${formatDateTimeID(activeSelected.detail.userReview.decidedAt)}`
+                              : ""}
+                          </p>
+                        </div>
+                      )}
+
+                    {activeSelected.detail.procurementSteps &&
+                      activeSelected.detail.procurementSteps.length > 0 && (
+                        <ul className="divide-y divide-border rounded-[6px] border border-border">
+                          {activeSelected.detail.procurementSteps.map((step) => (
+                            <li
+                              key={step.id}
+                              className="flex items-center justify-between px-3 py-2"
+                            >
+                              <span>
+                                Level {step.levelOrder} ({step.requiredJobLevel})
+                                {step.decidedByName ? ` - ${step.decidedByName}` : ""}
+                              </span>
+                              <span className="font-mono font-semibold text-brand">
+                                {step.decision}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+
+                    {activeSelected.detail.docVersions &&
+                      activeSelected.detail.docVersions.length > 0 && (
+                        <div>
+                          <p className="mb-1.5 font-semibold text-ink">
+                            Riwayat Versi ({activeSelected.detail.docVersions.length})
+                          </p>
+                          <ul className="divide-y divide-border rounded-[6px] border border-border">
+                            {activeSelected.detail.docVersions.map((ver) => (
+                              <li key={ver.id} className="px-3 py-2">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-mono font-semibold text-brand">
+                                    v{ver.versionNo} · {ver.submittedByName}
+                                  </span>
+                                  <span className="text-[11px] text-ink-muted">
+                                    {formatDateTimeID(ver.submittedAt)}
+                                  </span>
+                                </div>
+                                {ver.changeNotes && (
+                                  <p className="mt-0.5 text-ink-secondary">{ver.changeNotes}</p>
+                                )}
+                                {ver.outcomeNotes && ver.outcome === "REVISION" && (
+                                  <p className="mt-0.5 text-[11px] text-danger">
+                                    Revisi ({ver.outcomeByName ?? "Approver"}): {ver.outcomeNotes}
+                                  </p>
+                                )}
                               </li>
                             ))}
                           </ul>
@@ -1497,6 +1894,34 @@ export function ApprovalConsole() {
                           className="btn-success h-9 px-5 text-xs disabled:opacity-50"
                         >
                           Approve
+                        </button>
+                      </div>
+                    ) : activeSelected.entityType === "PROCUREMENT_FORMULATION" ||
+                      activeSelected.entityType === "PROCUREMENT_USER_REVIEW" ||
+                      activeSelected.entityType === "PROCUREMENT_COMPLETENESS" ||
+                      activeSelected.entityType === "PROCUREMENT_ADDENDUM" ? (
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          disabled={deciding}
+                          onClick={() => void handleDecision("REVISION")}
+                          className="btn-warning h-9 px-4 text-xs disabled:opacity-50"
+                        >
+                          Minta Revisi
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deciding}
+                          onClick={() => void handleDecision("APPROVED")}
+                          className="btn-success h-9 px-5 text-xs disabled:opacity-50"
+                        >
+                          {activeSelected.entityType === "PROCUREMENT_USER_REVIEW"
+                            ? "Sesuai Kebutuhan (Approve)"
+                            : activeSelected.entityType === "PROCUREMENT_COMPLETENESS"
+                              ? "Lengkap & Sesuai (Kunci Dokumen)"
+                              : activeSelected.entityType === "PROCUREMENT_ADDENDUM"
+                                ? "Setujui & Kirim Addendum ke Vendor"
+                                : "Approve & Kunci Formulasi"}
                         </button>
                       </div>
                     ) : (

@@ -27,6 +27,66 @@ export async function generateCostCenterTemplateBuffer(): Promise<Buffer> {
   return Buffer.from(arrBuf);
 }
 
+export async function generateRksTemplateBuffer(): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet("Template_RKS");
+  ws.columns = [
+    { header: "Bagian", key: "bagian", width: 26 },
+    { header: "Uraian / Ketentuan RKS", key: "uraian", width: 62 },
+    { header: "Keterangan", key: "ket", width: 32 },
+  ];
+  ws.getRow(1).font = { bold: true };
+  ws.addRows([
+    { bagian: "1. Pendahuluan & Lingkup", uraian: "Isi latar belakang, ruang lingkup pekerjaan, dan lokasi pelaksanaan.", ket: "Wajib diisi" },
+    { bagian: "2. Persyaratan Administrasi", uraian: "Daftar dokumen legalitas & administrasi peserta pengadaan.", ket: "Wajib diisi" },
+    { bagian: "3. Persyaratan Teknis", uraian: "Spesifikasi teknis, SLA, garansi, dan jadwal pengiriman/pelaksanaan.", ket: "Wajib diisi" },
+    { bagian: "4. Tata Cara Evaluasi", uraian: "Metode evaluasi administrasi, teknis, dan harga penawaran.", ket: "Wajib diisi" },
+    { bagian: "5. Syarat Kontrak & Pembayaran", uraian: "Termin pembayaran, denda keterlambatan, dan jaminan pelaksanaan.", ket: "Wajib diisi" },
+  ]);
+  const arrBuf = await wb.xlsx.writeBuffer();
+  return Buffer.from(arrBuf);
+}
+
+export async function generateKakTemplateBuffer(): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet("Template_KAK");
+  ws.columns = [
+    { header: "Komponen KAK", key: "komponen", width: 28 },
+    { header: "Rincian Kebutuhan", key: "rincian", width: 62 },
+    { header: "Target / Standar", key: "target", width: 30 },
+  ];
+  ws.getRow(1).font = { bold: true };
+  ws.addRows([
+    { komponen: "1. Latar Belakang & Tujuan", rincian: "Jelaskan tujuan bisnis dan alasan kebutuhan pengadaan.", target: "Sesuai UR / PR" },
+    { komponen: "2. Ruang Lingkup Pekerjaan", rincian: "Rincian deliverable barang/jasa yang harus dipenuhi penyedia.", target: "Terukur" },
+    { komponen: "3. Spesifikasi Teknis", rincian: "Detail teknis, merek setara (jika ada), kapasitas, dan standar mutu.", target: "Wajib dipenuhi" },
+    { komponen: "4. Jadwal & Durasi", rincian: "Rencana mulai, milestone, dan batas akhir penyerahan.", target: "Sesuai jadwal PR" },
+    { komponen: "5. Kriteria Penerimaan (UAT/BAST)", rincian: "Syarat serah terima pekerjaan/barang dan dokumentasi pendukung.", target: "Wajib disepakati" },
+  ]);
+  const arrBuf = await wb.xlsx.writeBuffer();
+  return Buffer.from(arrBuf);
+}
+
+export async function generateRfpRfqTemplateBuffer(): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet("Template_RFP_RFQ");
+  ws.columns = [
+    { header: "Bagian Dokumen RFP / RFQ", key: "bagian", width: 30 },
+    { header: "Uraian / Instruksi untuk Vendor", key: "uraian", width: 64 },
+    { header: "Keterangan", key: "ket", width: 28 },
+  ];
+  ws.getRow(1).font = { bold: true };
+  ws.addRows([
+    { bagian: "1. Informasi Paket Pengadaan", uraian: "Nomor paket, judul pengadaan, metode pengadaan, dan ringkasan kebutuhan.", ket: "Wajib diisi" },
+    { bagian: "2. Jadwal Pengadaan", uraian: "Batas konfirmasi minat, jadwal Q&A/Aanwijzing, batas submit penawaran, dan jadwal pembukaan dokumen.", ket: "Wajib diisi" },
+    { bagian: "3. Instruksi Dokumen Administrasi", uraian: "Daftar dokumen administrasi yang harus diunggah pada sampul/file Administrasi.", ket: "Wajib diisi" },
+    { bagian: "4. Instruksi Proposal Teknis", uraian: "Format proposal teknis, spesifikasi, metodologi, SLA, dan jadwal kerja.", ket: "Wajib diisi" },
+    { bagian: "5. Format Penawaran Harga (BoQ)", uraian: "Rincian komponen harga, pajak (PPN), masa berlaku penawaran, dan syarat pembayaran.", ket: "Wajib diisi" },
+  ]);
+  const arrBuf = await wb.xlsx.writeBuffer();
+  return Buffer.from(arrBuf);
+}
+
 export interface BudgetTemplateCostCenterRow {
   code: string;
   name: string;

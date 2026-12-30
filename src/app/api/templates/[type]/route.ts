@@ -3,6 +3,9 @@ import { isCostCenterUsableForBudget } from "@/lib/domain/budgeting-rules";
 import {
   generateBudgetTemplateBuffer,
   generateCostCenterTemplateBuffer,
+  generateKakTemplateBuffer,
+  generateRfpRfqTemplateBuffer,
+  generateRksTemplateBuffer,
 } from "@/lib/excel";
 import { getCurrentSession } from "@/lib/session";
 import { readStore } from "@/lib/store";
@@ -59,6 +62,45 @@ export async function GET(
         "Content-Type":
           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "Content-Disposition": 'attachment; filename="template-data-anggaran.xlsx"',
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
+  if (type === "rks") {
+    const buf = await generateRksTemplateBuffer();
+    return new NextResponse(new Uint8Array(buf), {
+      status: 200,
+      headers: {
+        "Content-Type":
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": 'attachment; filename="template-rks.xlsx"',
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
+  if (type === "kak") {
+    const buf = await generateKakTemplateBuffer();
+    return new NextResponse(new Uint8Array(buf), {
+      status: 200,
+      headers: {
+        "Content-Type":
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": 'attachment; filename="template-kak.xlsx"',
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
+  if (type === "rfp-rfq") {
+    const buf = await generateRfpRfqTemplateBuffer();
+    return new NextResponse(new Uint8Array(buf), {
+      status: 200,
+      headers: {
+        "Content-Type":
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": 'attachment; filename="template-rfp-rfq.xlsx"',
         "Cache-Control": "no-store",
       },
     });

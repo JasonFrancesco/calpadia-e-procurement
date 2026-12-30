@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isVendorSelectionDone } from "@/lib/domain/procurement";
 import { getCurrentSession, hasAnyRole } from "@/lib/session";
 import { readStore } from "@/lib/store";
 
@@ -36,8 +37,11 @@ export async function GET() {
     .filter((pr) => {
       if (pr.status !== "APPROVED") return false;
       const hps = hpsByPr.get(pr.id);
-      // PR Pengadaan Terbuka (OPEN) wajib melalui Seleksi Vendor di Modul Pengadaan dulu sebelum masuk Penyusunan HPS
-      if (pr.procurementMethod === "OPEN" && !hps) return false;
+      // PR Pengadaan Terbuka (OPEN) wajib menyelesaikan Seleksi Vendor / Prakualifikasi di Modul Pengadaan dulu
+      if (pr.procurementMethod === "OPEN" && !hps) {
+        const pkg = data.procurementPackages.find((p) => p.prId === pr.id);
+        if (!isVendorSelectionDone(pkg)) return false;
+      }
       if (!isQsOnly) return true;
       return Boolean(hps && hps.assignedQsUserId === session.id);
     })

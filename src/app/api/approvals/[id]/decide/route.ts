@@ -15,6 +15,17 @@ import {
   settleBudgetHoldOnPrApproved,
 } from "@/lib/domain/budget-settlement";
 import { buildHpsTemplateWithoutPrices } from "@/lib/domain/pr-hps-rules";
+import {
+  addProcurementHistory,
+  buildProcurementApprovalSteps,
+  evaluateStepPermission,
+  getCurrentCycleInvitations,
+  notifyApproversForLevel,
+  notifyEprocTeam,
+  notifyOfficer,
+  notifyRequestor,
+  notifyVendor,
+} from "@/lib/domain/procurement";
 import { formatIDR } from "@/lib/format";
 import { getCurrentSession, hasAnyRole } from "@/lib/session";
 import {
@@ -34,6 +45,10 @@ const decideSchema = z.object({
     "PR_INTERNAL",
     "PR_MATRIX",
     "HPS",
+    "PROCUREMENT_FORMULATION",
+    "PROCUREMENT_USER_REVIEW",
+    "PROCUREMENT_COMPLETENESS",
+    "PROCUREMENT_ADDENDUM",
   ]),
   decision: z.enum(["APPROVED", "REVISION", "REJECTED"]),
   notes: z.string().trim().max(1500).optional(),
@@ -44,9 +59,9 @@ export async function POST(
   context: { params: Promise<{ id: string }> },
 ) {
   const session = await getCurrentSession();
-  if (!session || !hasAnyRole(session, ["FINANCE_HEAD", "APPROVER", "SUPER_ADMIN"])) {
+  if (!session || !hasAnyRole(session, ["FINANCE_HEAD", "APPROVER", "REQUESTOR", "SUPER_ADMIN"])) {
     return NextResponse.json(
-      { ok: false, error: "Akses ditolak. Khusus Finance Head, Approver, atau Super Admin." },
+      { ok: false, error: "Akses ditolak. Khusus Finance Head, Approver, Requestor, atau Super Admin." },
       { status: 403 },
     );
   }
@@ -76,11 +91,26 @@ export async function POST(
   }
 
   if (
-    (entityType === "PR_INTERNAL" || entityType === "PR_MATRIX" || entityType === "HPS") &&
+    (entityType === "PR_INTERNAL" ||
+      entityType === "PR_MATRIX" ||
+      entityType === "HPS" ||
+      entityType === "PROCUREMENT_FORMULATION" ||
+      entityType === "PROCUREMENT_COMPLETENESS" ||
+      entityType === "PROCUREMENT_ADDENDUM") &&
     !hasAnyRole(session, ["APPROVER", "SUPER_ADMIN"])
   ) {
     return NextResponse.json(
       { ok: false, error: "Akses ditolak. Khusus Approver atau Super Admin." },
+      { status: 403 },
+    );
+  }
+
+  if (
+    entityType === "PROCUREMENT_USER_REVIEW" &&
+    !hasAnyRole(session, ["REQUESTOR", "SUPER_ADMIN"])
+  ) {
+    return NextResponse.json(
+      { ok: false, error: "Akses ditolak. Khusus Requestor paket atau Super Admin." },
       { status: 403 },
     );
   }
@@ -1578,6 +1608,633 @@ export async function POST(
         body: {
           ok: true,
           message: `PR ${pr.prNumber} disetujui final! Budget Hold : PR Disetujui diperbarui ke ${formatIDR(settled.finalPrAmount)}.${surplusInfo}`,
+        },
+      };
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. PROCUREMENT_FORMULATION (Bagian B: Step 22-24 — Approver)
+    // -------------------------------------------------------------------------
+    if (entityType === "PROCUREMENT_FORMULATION") {
+      if (decision === "REJECTED") {
+        return {
+          status: 400 as const,
+          body: { ok: false, error: "Approval Formulasi Teknis menggunakan keputusan Approve atau Minta Revisi." },
+        };
+      }
+      const pkg = data.procurementPackages.find((p) => p.id === id);
+      if (!pkg) {
+        return { status: 404 as const, body: { ok: false, error: "Paket pengadaan tidak ditemukan." } };
+      }
+      if (pkg.status !== "MENUNGGU_APPROVAL_FORMULASI") {
+        return { status: 400 as const, body: { ok: false, error: "Paket tidak sedang menunggu approval formulasi." } };
+      }
+      const actorUser = data.users.find((u) => u.id === session.id);
+      const actorJobLevel = (actorUser?.jobLevel ?? "").toUpperCase();
+      const perm = evaluateStepPermission(pkg.formulationSteps, session, actorJobLevel);
+      if (!perm.canDecide) {
+        return {
+          status: 403 as const,
+          body: { ok: false, error: perm.blockedReason ?? "Anda tidak berwenang memproses jenjang ini." },
+        };
+      }
+      const currentStep = pkg.formulationSteps.find((s) => s.decision === "PENDING");
+      if (!currentStep) {
+        return { status: 400 as const, body: { ok: false, error: "Tidak ada jenjang approval formulasi yang tertunda." } };
+      }
+
+      const currentVer = pkg.docVersions.find((v) => v.stage === "FORMULASI" && v.outcome === "PENDING");
+
+      if (decision === "REVISION") {
+        currentStep.decision = "REVISION";
+        currentStep.decidedBy = session.id;
+        currentStep.decidedByName = session.fullName;
+        currentStep.notes = notes;
+        currentStep.decidedAt = now;
+
+        pkg.status = "REVISI_FORMULASI";
+        pkg.lastRevisionNotes = notes;
+        pkg.lastRevisionByName = session.fullName;
+        if (currentVer) {
+          currentVer.outcome = "REVISION";
+          currentVer.outcomeNotes = notes;
+          currentVer.outcomeByName = session.fullName;
+          currentVer.outcomeAt = now;
+        }
+
+        addProcurementHistory(
+          pkg,
+          session.fullName,
+          "REVISI_FORMULASI",
+          `Mengembalikan formulasi v${pkg.formulationVersion} ke Requestor. Catatan: ${notes}`,
+          now,
+        );
+
+        notifyRequestor(
+          data,
+          pkg,
+          `Revisi Formulasi Teknis & RKS/KAK (${pkg.packageNo})`,
+          `${session.fullName} meminta revisi atas RKS, KAK & Formulasi Teknis paket ${pkg.packageNo} (${pkg.title}). Catatan revisi: ${notes}`,
+          `/procurement`,
+        );
+
+        appendAuditLog(data, {
+          actorUserId: session.id,
+          actorUsername: session.username,
+          actorRole: session.roles.join(","),
+          ipAddress,
+          module: "APPROVAL",
+          action: "REVISE_PROCUREMENT_FORMULATION",
+          entityType: "PROCUREMENT_PACKAGE",
+          entityId: pkg.id,
+          newValues: { status: pkg.status, notes },
+          notes: `Meminta revisi formulasi teknis paket ${pkg.packageNo}.`,
+        });
+
+        return {
+          status: 200 as const,
+          body: { ok: true, message: `Formulasi paket ${pkg.packageNo} dikembalikan ke Requestor (status Revisi).` },
+        };
+      }
+
+      // APPROVED
+      currentStep.decision = "APPROVED";
+      currentStep.decidedBy = session.id;
+      currentStep.decidedByName = session.fullName;
+      currentStep.notes = notes || "Disetujui";
+      currentStep.decidedAt = now;
+
+      const nextStep = pkg.formulationSteps.find((s) => s.decision === "PENDING");
+      if (nextStep) {
+        addProcurementHistory(
+          pkg,
+          session.fullName,
+          "APPROVE_FORMULASI_LEVEL",
+          `Menyetujui formulasi v${pkg.formulationVersion} Level ${currentStep.levelOrder}. Diteruskan ke Level ${nextStep.levelOrder} (${nextStep.requiredJobLevel}).`,
+          now,
+        );
+        notifyApproversForLevel(
+          data,
+          nextStep,
+          `Approval Formulasi Teknis Level ${nextStep.levelOrder} (${pkg.packageNo})`,
+          `Formulasi teknis paket ${pkg.packageNo} (${pkg.title}) telah disetujui Level ${currentStep.levelOrder} oleh ${session.fullName}. Menunggu persetujuan Level ${nextStep.levelOrder}.`,
+        );
+        return {
+          status: 200 as const,
+          body: { ok: true, message: `Formulasi Level ${currentStep.levelOrder} disetujui. Diteruskan ke Level ${nextStep.levelOrder}.` },
+        };
+      }
+
+      // Final approval Bagian B -> Step 24: kunci versi formulasi, status Finalisasi Dokumen, notifikasi Tim E-Proc
+      pkg.formulationLocked = true;
+      pkg.status = "FINALISASI_DOKUMEN";
+      if (currentVer) {
+        currentVer.outcome = "APPROVED";
+        currentVer.outcomeNotes = notes || "Disetujui";
+        currentVer.outcomeByName = session.fullName;
+        currentVer.outcomeAt = now;
+      }
+
+      addProcurementHistory(
+        pkg,
+        session.fullName,
+        "APPROVE_FORMULASI_FINAL",
+        `Formulasi penilaian teknis v${pkg.formulationVersion} disetujui & dikunci. Paket masuk tahap Finalisasi Dokumen.`,
+        now,
+      );
+
+      notifyEprocTeam(
+        data,
+        `Formulasi Disetujui — Finalisasi Dokumen ${pkg.packageNo}`,
+        `Formulasi penilaian teknis serta RKS & KAK paket ${pkg.packageNo} (${pkg.title}) telah disetujui dan dikunci oleh ${session.fullName}. Silakan tunjuk Procurement Officer (setelah HPS disetujui).`,
+        `/procurement`,
+      );
+
+      appendAuditLog(data, {
+        actorUserId: session.id,
+        actorUsername: session.username,
+        actorRole: session.roles.join(","),
+        ipAddress,
+        module: "APPROVAL",
+        action: "APPROVE_PROCUREMENT_FORMULATION",
+        entityType: "PROCUREMENT_PACKAGE",
+        entityId: pkg.id,
+        newValues: { status: pkg.status, formulationLocked: true },
+        notes: `Menyetujui & mengunci formulasi teknis paket ${pkg.packageNo}.`,
+      });
+
+      return {
+        status: 200 as const,
+        body: {
+          ok: true,
+          message: `Formulasi teknis ${pkg.packageNo} disetujui & dikunci. Status kini Finalisasi Dokumen (Tim E-Proc telah dinotifikasi).`,
+        },
+      };
+    }
+
+    // -------------------------------------------------------------------------
+    // 7. PROCUREMENT_USER_REVIEW (Bagian C: Step 32-34 — Requestor)
+    // -------------------------------------------------------------------------
+    if (entityType === "PROCUREMENT_USER_REVIEW") {
+      if (decision === "REJECTED") {
+        return {
+          status: 400 as const,
+          body: { ok: false, error: "Konfirmasi User menggunakan keputusan Approve (Sesuai) atau Minta Revisi." },
+        };
+      }
+      const pkg = data.procurementPackages.find((p) => p.id === id);
+      if (!pkg) {
+        return { status: 404 as const, body: { ok: false, error: "Paket pengadaan tidak ditemukan." } };
+      }
+      if (!session.roles.includes("SUPER_ADMIN") && pkg.requestorUserId !== session.id) {
+        return {
+          status: 403 as const,
+          body: { ok: false, error: "Hanya Requestor pemilik paket yang dapat mengonfirmasi dokumen ini." },
+        };
+      }
+      if (pkg.status !== "MENUNGGU_APPROVAL_USER") {
+        return { status: 400 as const, body: { ok: false, error: "Paket tidak sedang menunggu konfirmasi User." } };
+      }
+
+      const currentVer = pkg.docVersions.find((v) => v.stage === "FINALISASI" && v.outcome === "PENDING");
+
+      if (decision === "REVISION") {
+        pkg.userReview = {
+          decision: "REVISION",
+          decidedBy: session.id,
+          decidedByName: session.fullName,
+          decidedAt: now,
+          notes,
+        };
+        pkg.status = "REVISI_DOKUMEN";
+        pkg.lastRevisionNotes = notes;
+        pkg.lastRevisionByName = session.fullName;
+        if (currentVer) {
+          currentVer.outcome = "REVISION";
+          currentVer.outcomeNotes = notes;
+          currentVer.outcomeByName = session.fullName;
+          currentVer.outcomeAt = now;
+        }
+
+        addProcurementHistory(
+          pkg,
+          session.fullName,
+          "REVISI_DOKUMEN_USER",
+          `Requestor meminta revisi dokumen final v${pkg.finalVersion}. Catatan: ${notes}`,
+          now,
+        );
+
+        notifyOfficer(
+          data,
+          pkg,
+          `Revisi Dokumen Persiapan ${pkg.packageNo} dari Requestor`,
+          `Requestor ${session.fullName} meminta revisi dokumen final v${pkg.finalVersion} paket ${pkg.packageNo} (${pkg.title}). Catatan: ${notes}`,
+          `/procurement`,
+        );
+
+        appendAuditLog(data, {
+          actorUserId: session.id,
+          actorUsername: session.username,
+          actorRole: session.roles.join(","),
+          ipAddress,
+          module: "APPROVAL",
+          action: "REVISE_PROCUREMENT_BY_USER",
+          entityType: "PROCUREMENT_PACKAGE",
+          entityId: pkg.id,
+          newValues: { status: pkg.status, notes },
+          notes: `Requestor meminta revisi dokumen persiapan paket ${pkg.packageNo}.`,
+        });
+
+        return {
+          status: 200 as const,
+          body: { ok: true, message: `Dokumen paket ${pkg.packageNo} dikembalikan ke PO (status Revisi Dokumen).` },
+        };
+      }
+
+      // APPROVED -> Step 34: Teruskan ke Approver (Menunggu Review Kelengkapan)
+      pkg.userReview = {
+        decision: "APPROVED",
+        decidedBy: session.id,
+        decidedByName: session.fullName,
+        decidedAt: now,
+        notes: notes || "Sesuai kebutuhan.",
+      };
+      pkg.completenessSteps = buildProcurementApprovalSteps(data);
+      pkg.status = "MENUNGGU_REVIEW_KELENGKAPAN";
+
+      addProcurementHistory(
+        pkg,
+        session.fullName,
+        "APPROVE_USER_REVIEW",
+        `Requestor mengonfirmasi RKS, KAK & matriks evaluasi v${pkg.finalVersion} sesuai kebutuhan. Diteruskan ke Review Kelengkapan.`,
+        now,
+      );
+
+      notifyApproversForLevel(
+        data,
+        pkg.completenessSteps[0],
+        `Review Kelengkapan Dokumen Persiapan ${pkg.packageNo}`,
+        `Requestor ${session.fullName} telah mengonfirmasi RKS, KAK & matriks evaluasi paket ${pkg.packageNo} (${pkg.title}). Silakan review kelengkapan di List Approval.`,
+      );
+
+      appendAuditLog(data, {
+        actorUserId: session.id,
+        actorUsername: session.username,
+        actorRole: session.roles.join(","),
+        ipAddress,
+        module: "APPROVAL",
+        action: "APPROVE_PROCUREMENT_BY_USER",
+        entityType: "PROCUREMENT_PACKAGE",
+        entityId: pkg.id,
+        newValues: { status: pkg.status },
+        notes: `Requestor menyetujui dokumen persiapan final paket ${pkg.packageNo}.`,
+      });
+
+      return {
+        status: 200 as const,
+        body: {
+          ok: true,
+          message: `Konfirmasi User tercatat. Paket ${pkg.packageNo} diteruskan ke Approver (Menunggu Review Kelengkapan).`,
+        },
+      };
+    }
+
+    // -------------------------------------------------------------------------
+    // 8. PROCUREMENT_COMPLETENESS (Bagian C: Step 35-37 — Approver)
+    // -------------------------------------------------------------------------
+    if (entityType === "PROCUREMENT_COMPLETENESS") {
+      if (decision === "REJECTED") {
+        return {
+          status: 400 as const,
+          body: { ok: false, error: "Review Kelengkapan menggunakan keputusan Approve (Lengkap & Sesuai) atau Minta Revisi." },
+        };
+      }
+      const pkg = data.procurementPackages.find((p) => p.id === id);
+      if (!pkg) {
+        return { status: 404 as const, body: { ok: false, error: "Paket pengadaan tidak ditemukan." } };
+      }
+      if (pkg.status !== "MENUNGGU_REVIEW_KELENGKAPAN") {
+        return { status: 400 as const, body: { ok: false, error: "Paket tidak sedang menunggu review kelengkapan." } };
+      }
+      const actorUser = data.users.find((u) => u.id === session.id);
+      const actorJobLevel = (actorUser?.jobLevel ?? "").toUpperCase();
+      const perm = evaluateStepPermission(pkg.completenessSteps, session, actorJobLevel);
+      if (!perm.canDecide) {
+        return {
+          status: 403 as const,
+          body: { ok: false, error: perm.blockedReason ?? "Anda tidak berwenang memproses jenjang ini." },
+        };
+      }
+      const currentStep = pkg.completenessSteps.find((s) => s.decision === "PENDING");
+      if (!currentStep) {
+        return { status: 400 as const, body: { ok: false, error: "Tidak ada jenjang review kelengkapan yang tertunda." } };
+      }
+
+      const currentVer = pkg.docVersions.find((v) => v.stage === "FINALISASI" && v.outcome === "PENDING");
+
+      if (decision === "REVISION") {
+        currentStep.decision = "REVISION";
+        currentStep.decidedBy = session.id;
+        currentStep.decidedByName = session.fullName;
+        currentStep.notes = notes;
+        currentStep.decidedAt = now;
+
+        pkg.status = "REVISI_DOKUMEN";
+        pkg.lastRevisionNotes = notes;
+        pkg.lastRevisionByName = session.fullName;
+        if (currentVer) {
+          currentVer.outcome = "REVISION";
+          currentVer.outcomeNotes = notes;
+          currentVer.outcomeByName = session.fullName;
+          currentVer.outcomeAt = now;
+        }
+
+        addProcurementHistory(
+          pkg,
+          session.fullName,
+          "REVISI_KELENGKAPAN",
+          `Approver meminta revisi kelengkapan dokumen final v${pkg.finalVersion}. Catatan: ${notes}`,
+          now,
+        );
+
+        notifyOfficer(
+          data,
+          pkg,
+          `Revisi Kelengkapan Dokumen ${pkg.packageNo}`,
+          `${session.fullName} meminta revisi kelengkapan dokumen persiapan paket ${pkg.packageNo} (${pkg.title}). Catatan: ${notes}`,
+          `/procurement`,
+        );
+
+        appendAuditLog(data, {
+          actorUserId: session.id,
+          actorUsername: session.username,
+          actorRole: session.roles.join(","),
+          ipAddress,
+          module: "APPROVAL",
+          action: "REVISE_PROCUREMENT_COMPLETENESS",
+          entityType: "PROCUREMENT_PACKAGE",
+          entityId: pkg.id,
+          newValues: { status: pkg.status, notes },
+          notes: `Approver meminta revisi kelengkapan dokumen persiapan paket ${pkg.packageNo}.`,
+        });
+
+        return {
+          status: 200 as const,
+          body: { ok: true, message: `Dokumen paket ${pkg.packageNo} dikembalikan ke PO (status Revisi Dokumen).` },
+        };
+      }
+
+      // APPROVED
+      currentStep.decision = "APPROVED";
+      currentStep.decidedBy = session.id;
+      currentStep.decidedByName = session.fullName;
+      currentStep.notes = notes || "Lengkap dan sesuai.";
+      currentStep.decidedAt = now;
+
+      const nextStep = pkg.completenessSteps.find((s) => s.decision === "PENDING");
+      if (nextStep) {
+        addProcurementHistory(
+          pkg,
+          session.fullName,
+          "APPROVE_KELENGKAPAN_LEVEL",
+          `Menyetujui review kelengkapan Level ${currentStep.levelOrder}. Diteruskan ke Level ${nextStep.levelOrder} (${nextStep.requiredJobLevel}).`,
+          now,
+        );
+        notifyApproversForLevel(
+          data,
+          nextStep,
+          `Review Kelengkapan Level ${nextStep.levelOrder} (${pkg.packageNo})`,
+          `Dokumen persiapan paket ${pkg.packageNo} (${pkg.title}) telah disetujui Level ${currentStep.levelOrder}. Menunggu persetujuan Level ${nextStep.levelOrder}.`,
+        );
+        return {
+          status: 200 as const,
+          body: { ok: true, message: `Review Kelengkapan Level ${currentStep.levelOrder} disetujui. Diteruskan ke Level ${nextStep.levelOrder}.` },
+        };
+      }
+
+      // Final approval Bagian C -> Step 37: Bubuhkan approval, kunci dokumen persiapan, status Siap Undang Vendor
+      pkg.documentsLocked = true;
+      pkg.documentsLockedAt = now;
+      pkg.status = "SIAP_UNDANG_VENDOR";
+      if (currentVer) {
+        currentVer.outcome = "APPROVED";
+        currentVer.outcomeNotes = notes || "Lengkap dan sesuai.";
+        currentVer.outcomeByName = session.fullName;
+        currentVer.outcomeAt = now;
+      }
+
+      addProcurementHistory(
+        pkg,
+        session.fullName,
+        "KUNCI_DOKUMEN_PERSIAPAN",
+        `Approval dibubuhkan dan dokumen persiapan dikunci. Status: Siap Undang Vendor.`,
+        now,
+      );
+
+      notifyEprocTeam(
+        data,
+        `Dokumen Persiapan Final — Siap Undang Vendor (${pkg.packageNo})`,
+        `Seluruh dokumen persiapan paket ${pkg.packageNo} (${pkg.title}) telah disetujui dan dikunci oleh ${session.fullName}. Paket kini berstatus Siap Undang Vendor.`,
+        `/procurement`,
+      );
+
+      appendAuditLog(data, {
+        actorUserId: session.id,
+        actorUsername: session.username,
+        actorRole: session.roles.join(","),
+        ipAddress,
+        module: "APPROVAL",
+        action: "LOCK_PROCUREMENT_DOCUMENTS",
+        entityType: "PROCUREMENT_PACKAGE",
+        entityId: pkg.id,
+        newValues: { status: pkg.status, documentsLocked: true, documentsLockedAt: now },
+        notes: `Mengunci dokumen persiapan paket ${pkg.packageNo} — Siap Undang Vendor.`,
+      });
+
+      return {
+        status: 200 as const,
+        body: {
+          ok: true,
+          message: `Dokumen persiapan ${pkg.packageNo} disetujui & dikunci. Status kini Siap Undang Vendor.`,
+        },
+      };
+    }
+
+    // -------------------------------------------------------------------------
+    // 4d. PROCUREMENT_ADDENDUM (Bagian D Step 46b-46c: Approval Addendum RKS/KAK)
+    // -------------------------------------------------------------------------
+    if (entityType === "PROCUREMENT_ADDENDUM") {
+      if (decision === "REJECTED") {
+        return {
+          status: 400 as const,
+          body: { ok: false, error: "Gunakan keputusan Setujui atau Minta Revisi untuk Addendum RKS/KAK." },
+        };
+      }
+      const pkg = data.procurementPackages.find((p) => p.id === id);
+      if (!pkg) {
+        return { status: 404 as const, body: { ok: false, error: "Paket pengadaan tidak ditemukan." } };
+      }
+      if (pkg.status !== "MENUNGGU_APPROVAL_ADDENDUM") {
+        return { status: 409 as const, body: { ok: false, error: "Paket tidak sedang menunggu approval Addendum." } };
+      }
+
+      const addSteps = pkg.addendumSteps ?? [];
+      const actorUser = data.users.find((u) => u.id === session.id);
+      const perm = evaluateStepPermission(addSteps, session, (actorUser?.jobLevel ?? "").toUpperCase());
+      if (!perm.canDecide) {
+        return {
+          status: 403 as const,
+          body: { ok: false, error: perm.blockedReason ?? "Anda tidak berwenang memproses approval Addendum ini." },
+        };
+      }
+
+      const currentStep = addSteps.find((s) => s.decision === "PENDING")!;
+      const currentVer = pkg.docVersions.find(
+        (v) => v.stage === "ADDENDUM" && v.versionNo === (pkg.addendumVersion ?? 1),
+      );
+
+      if (decision === "REVISION") {
+        if (notes.trim().length < 5) {
+          return {
+            status: 400 as const,
+            body: { ok: false, error: "Catatan revisi Addendum wajib diisi minimal 5 karakter." },
+          };
+        }
+        currentStep.decision = "REVISION";
+        currentStep.decidedBy = session.id;
+        currentStep.decidedByName = session.fullName;
+        currentStep.notes = notes;
+        currentStep.decidedAt = now;
+        pkg.status = "REVISI_ADDENDUM";
+        pkg.lastRevisionNotes = notes;
+        pkg.lastRevisionByName = session.fullName;
+        if (currentVer) {
+          currentVer.outcome = "REVISION";
+          currentVer.outcomeNotes = notes;
+          currentVer.outcomeByName = session.fullName;
+          currentVer.outcomeAt = now;
+        }
+        addProcurementHistory(
+          pkg,
+          session.fullName,
+          "REVISI_ADDENDUM",
+          `Approver meminta revisi Addendum v${pkg.addendumVersion ?? 1}. Catatan: ${notes}`,
+          now,
+        );
+        notifyEprocTeam(
+          data,
+          `Revisi Addendum RKS/KAK ${pkg.packageNo}`,
+          `${session.fullName} meminta revisi Addendum RKS/KAK paket ${pkg.packageNo} (${pkg.title}). Catatan: ${notes}`,
+          "/procurement",
+        );
+        appendAuditLog(data, {
+          actorUserId: session.id,
+          actorUsername: session.username,
+          actorRole: session.roles.join(","),
+          ipAddress,
+          module: "APPROVAL",
+          action: "REVISE_PROCUREMENT_ADDENDUM",
+          entityType: "PROCUREMENT_PACKAGE",
+          entityId: pkg.id,
+          newValues: { status: pkg.status, notes },
+          notes: `Approver meminta revisi Addendum paket ${pkg.packageNo}.`,
+        });
+        return {
+          status: 200 as const,
+          body: { ok: true, message: `Addendum ${pkg.packageNo} dikembalikan ke Tim E-Proc untuk revisi.` },
+        };
+      }
+
+      // APPROVED
+      currentStep.decision = "APPROVED";
+      currentStep.decidedBy = session.id;
+      currentStep.decidedByName = session.fullName;
+      currentStep.notes = notes || "Addendum disetujui.";
+      currentStep.decidedAt = now;
+
+      const nextStep = addSteps.find((s) => s.decision === "PENDING");
+      if (nextStep) {
+        addProcurementHistory(
+          pkg,
+          session.fullName,
+          "APPROVE_ADDENDUM_LEVEL",
+          `Menyetujui Addendum v${pkg.addendumVersion ?? 1} Level ${currentStep.levelOrder}. Diteruskan ke Level ${nextStep.levelOrder} (${nextStep.requiredJobLevel}).`,
+          now,
+        );
+        notifyApproversForLevel(
+          data,
+          nextStep,
+          `Approval Addendum Level ${nextStep.levelOrder} (${pkg.packageNo})`,
+          `Addendum RKS/KAK paket ${pkg.packageNo} (${pkg.title}) telah disetujui Level ${currentStep.levelOrder}. Menunggu persetujuan Level ${nextStep.levelOrder}.`,
+        );
+        return {
+          status: 200 as const,
+          body: { ok: true, message: `Approval Addendum Level ${currentStep.levelOrder} disetujui. Diteruskan ke Level ${nextStep.levelOrder}.` },
+        };
+      }
+
+      // Step 46c: Kunci versi baru, sesuaikan jadwal, kirim addendum ke vendor -> lanjut Penerimaan Penawaran (Step 47)
+      if (pkg.addendumRksFile) pkg.finalRksFile = pkg.addendumRksFile;
+      if (pkg.addendumKakFile) pkg.finalKakFile = pkg.addendumKakFile;
+      if (pkg.addendumProposedSchedule && pkg.invitationSchedule) {
+        pkg.invitationSchedule.bidDeadline = pkg.addendumProposedSchedule.bidDeadline;
+        pkg.invitationSchedule.adminOpenAt = pkg.addendumProposedSchedule.adminOpenAt;
+        pkg.invitationSchedule.techOpenAt = pkg.addendumProposedSchedule.techOpenAt;
+        pkg.invitationSchedule.priceOpenAt = pkg.addendumProposedSchedule.priceOpenAt;
+      }
+      pkg.addendumApprovedAt = now;
+      pkg.bidClosedAt = null;
+      pkg.status = "PENERIMAAN_PENAWARAN";
+      if (currentVer) {
+        currentVer.outcome = "APPROVED";
+        currentVer.outcomeNotes = notes || "Addendum disetujui.";
+        currentVer.outcomeByName = session.fullName;
+        currentVer.outcomeAt = now;
+      }
+
+      for (const inv of getCurrentCycleInvitations(pkg)) {
+        if (inv.interestStatus === "TIDAK_BERPARTISIPASI") continue;
+        notifyVendor(
+          data,
+          inv.email,
+          `Addendum RKS/KAK & Penerimaan Penawaran ${pkg.packageNo}`,
+          `Addendum RKS/KAK v${pkg.addendumVersion ?? 1} untuk paket ${pkg.packageNo} (${pkg.title}) telah disetujui dan jadwal disesuaikan. Silakan unduh versi terbaru dan unggah penawaran Admin, Teknis & Harga di Portal Vendor sebelum batas waktu.`,
+        );
+      }
+
+      addProcurementHistory(
+        pkg,
+        session.fullName,
+        "KUNCI_ADDENDUM_KIRIM_VENDOR",
+        `Addendum RKS/KAK v${pkg.addendumVersion ?? 1} disetujui & dikunci, jadwal disesuaikan, dikirim ke vendor. Status: Penerimaan Penawaran.`,
+        now,
+      );
+
+      notifyEprocTeam(
+        data,
+        `Addendum Disetujui — Penerimaan Penawaran Dibuka (${pkg.packageNo})`,
+        `Addendum RKS/KAK paket ${pkg.packageNo} (${pkg.title}) telah disetujui oleh ${session.fullName} dan dikirim ke vendor. Tahap Penerimaan Penawaran kini dibuka.`,
+        "/procurement",
+      );
+
+      appendAuditLog(data, {
+        actorUserId: session.id,
+        actorUsername: session.username,
+        actorRole: session.roles.join(","),
+        ipAddress,
+        module: "APPROVAL",
+        action: "APPROVE_PROCUREMENT_ADDENDUM",
+        entityType: "PROCUREMENT_PACKAGE",
+        entityId: pkg.id,
+        newValues: { status: pkg.status, addendumVersion: pkg.addendumVersion, addendumApprovedAt: now },
+        notes: `Menyetujui & mengunci Addendum RKS/KAK v${pkg.addendumVersion ?? 1} paket ${pkg.packageNo}.`,
+      });
+
+      return {
+        status: 200 as const,
+        body: {
+          ok: true,
+          message: `Addendum ${pkg.packageNo} disetujui & dikunci. Addendum dikirim ke vendor dan tahap Penerimaan Penawaran dibuka.`,
         },
       };
     }
