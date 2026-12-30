@@ -5093,10 +5093,12 @@ export function BudgetingConsole() {
               return "Draft PR";
             case "WAIT_INTERNAL_APPR":
               return "Menunggu Approval Internal";
+            case "WAIT_EPROC_REV":
             case "WAIT_EPROC_REVIEW":
-              return "Review Tim E-Proc";
+              return "Menunggu Review Tim E-Proc";
             case "WAIT_MATRIX_APPR":
               return "Menunggu Approval Matrix";
+            case "NEED_REVISION":
             case "REVISION":
               return "Perlu Revisi PR";
             case "APPROVED":
