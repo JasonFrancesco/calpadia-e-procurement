@@ -53,18 +53,83 @@ interface CatalogItem {
   statusHistories: StatusHistory[];
 }
 
-const CATALOG_CATEGORIES = [
-  "IT & Infrastruktur",
-  "Perangkat Keras (Hardware)",
-  "Perangkat Lunak & Lisensi",
-  "Perlengkapan & ATK Kantor",
-  "Furnitur & Interior",
-  "Kendaraan & Transportasi",
-  "Pemeliharaan & Perbaikan",
-  "Jasa Konsultasi & Profesional",
-  "Jasa Konstruksi & Renovasi",
-  "Operasional & Umum",
-] as const;
+const INAPROC_CATEGORY_GROUPS: { group: string; items: readonly string[] }[] = [
+  {
+    group: "Elektronik, TI & Produk Digital (INAPROC)",
+    items: [
+      "IT & Infrastruktur",
+      "Perangkat Keras (Hardware)",
+      "Perangkat Lunak & Lisensi",
+      "Peralatan Elektronik",
+      "Komputer, Laptop & Perangkat Jaringan",
+      "Produk Digital & Layanan Cloud",
+      "Telekomunikasi & Perangkat Komunikasi",
+    ],
+  },
+  {
+    group: "Kantor, Furnitur & Rumah Tangga (INAPROC)",
+    items: [
+      "Perlengkapan & ATK Kantor",
+      "Peralatan & Perlengkapan Kantor",
+      "Furnitur & Interior",
+      "Peralatan Dapur & Rumah Tangga",
+      "Peralatan Kebersihan & Sanitasi",
+      "Perkakas & Peralatan Bengkel",
+    ],
+  },
+  {
+    group: "Konstruksi, Infrastruktur & Energi (INAPROC)",
+    items: [
+      "Jasa Konstruksi & Renovasi",
+      "Material & Bahan Bangunan Konstruksi",
+      "Alat Berat, Pesawat Angkat & Angkut",
+      "Peralatan Kelistrikan & Energi",
+      "Pemeliharaan & Perbaikan",
+    ],
+  },
+  {
+    group: "Kendaraan, Transportasi & Logistik (INAPROC)",
+    items: [
+      "Kendaraan & Transportasi",
+      "Jasa Sewa Alat Transportasi",
+      "Jasa Sewa Peralatan Elektronik & Konstruksi",
+      "Jasa Pengiriman, Kurir & Logistik",
+      "Akomodasi, Perjalanan Dinas & Event (MICE)",
+    ],
+  },
+  {
+    group: "Kesehatan, Pendidikan & Sektor Khusus (INAPROC)",
+    items: [
+      "Kesehatan, Alat Kesehatan & Laboratorium",
+      "Obat & Farmasi",
+      "Peralatan Pendidikan & Pelatihan",
+      "Peralatan Olahraga & Rekreasi",
+      "Pertanian, Peternakan & Perikanan",
+      "Peralatan Keamanan & Keselamatan Kerja (K3)",
+    ],
+  },
+  {
+    group: "Konsumsi, Pakaian & Promosi (INAPROC)",
+    items: [
+      "Makanan, Minuman & Katering",
+      "Pakaian, Seragam & Aksesoris",
+      "Percetakan, Publikasi & Souvenir / Hadiah",
+      "Perawatan Tubuh & Kesehatan Diri",
+    ],
+  },
+  {
+    group: "Jasa Layanan & Operasional (INAPROC)",
+    items: [
+      "Jasa Konsultasi & Profesional",
+      "Jasa Layanan & Alih Daya (Outsourcing)",
+      "Jasa Keamanan & Kebersihan Gedung",
+      "Jasa Pelatihan & Sertifikasi",
+      "Jasa Asuransi & Keuangan",
+      "Jasa Kreatif, Desain & Multimedia",
+      "Operasional & Umum",
+    ],
+  },
+];
 
 const CATALOG_UOM_OPTIONS = [
   "Unit",
@@ -818,7 +883,9 @@ export function CatalogConsole() {
                   <input id="ci-name" type="text" required value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Nama barang atau jasa" className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 text-sm text-ink" />
                 </div>
                 <div>
-                  <label htmlFor="ci-cat" className="mb-1 block text-xs font-semibold text-ink">Kategori</label>
+                  <label htmlFor="ci-cat" className="mb-1 block text-xs font-semibold text-ink">
+                    Kategori <span className="font-normal text-ink-muted">(Standar INAPROC)</span>
+                  </label>
                   <select
                     id="ci-cat"
                     required
@@ -826,10 +893,14 @@ export function CatalogConsole() {
                     onChange={(e) => setNewCat(e.target.value)}
                     className="h-9 w-full rounded-[4px] border border-border-strong bg-panel px-3 text-xs text-ink"
                   >
-                    {CATALOG_CATEGORIES.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
+                    {INAPROC_CATEGORY_GROUPS.map((grp) => (
+                      <optgroup key={grp.group} label={grp.group}>
+                        {grp.items.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                      </optgroup>
                     ))}
                   </select>
                 </div>
