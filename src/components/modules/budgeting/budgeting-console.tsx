@@ -97,6 +97,8 @@ interface BudgetPlan {
   title: string;
   estimatedAmount: number;
   initialHoldAmount?: number;
+  plannedAdhocAmount?: number;
+  holdActivated?: boolean;
   regularHoldAmount?: number;
   adhocAllocationId?: string | null;
   adhocHoldAmount?: number;
@@ -107,7 +109,18 @@ interface BudgetPlan {
   plannedYear: number;
   status: string;
   cancelReason: string | null;
+  createdByName?: string;
   createdAt: string;
+  linkedPr?: {
+    id: string;
+    prNumber: string | null;
+    title: string;
+    status: string;
+    estimatedAmount: number;
+    createdByName: string;
+    deliveryLocation?: string;
+    businessJustification?: string;
+  } | null;
 }
 
 interface BudgetBatch {
@@ -4965,14 +4978,65 @@ export function BudgetingConsole() {
           );
         });
 
+        const getPlanPortionOnAlloc = (p: BudgetPlan): number => {
+          if (p.holdActivated === false || p.status === "CANCELLED" || p.status === "RELEASED") {
+            return 0;
+          }
+          if (isAdhocDetail) {
+            return (
+              p.adhocHoldBreakdown?.find((b) => b.allocationId === budgetDetailTarget.id)?.amount ??
+              (p.adhocHoldAmount ?? 0)
+            );
+          }
+          return typeof p.regularHoldAmount === "number" ? p.regularHoldAmount : p.estimatedAmount;
+        };
+
+        const getPrStageBadge = (prStatus?: string | null): string => {
+          if (!prStatus) return "Dalam Proses PR";
+          switch (prStatus) {
+            case "DRAFT":
+              return "Draft PR";
+            case "WAIT_INTERNAL_APPR":
+              return "Menunggu Approval Internal";
+            case "WAIT_EPROC_REVIEW":
+              return "Review Tim E-Proc";
+            case "WAIT_MATRIX_APPR":
+              return "Menunggu Approval Matrix";
+            case "REVISION":
+              return "Perlu Revisi PR";
+            case "APPROVED":
+              return "PR Disetujui";
+            case "REJECTED":
+              return "PR Ditolak";
+            default:
+              return prStatus;
+          }
+        };
+
+        const activeOnHoldPlans = relatedPlans
+          .map((p) => ({ plan: p, portion: getPlanPortionOnAlloc(p) }))
+          .filter(
+            ({ plan, portion }) =>
+              plan.status !== "PR_APPROVED" &&
+              plan.status !== "CANCELLED" &&
+              plan.status !== "RELEASED" &&
+              plan.holdActivated !== false &&
+              portion > 0,
+          );
+        const hasBudgetOnHold = budgetDetailTarget.heldAmount > 0 || activeOnHoldPlans.length > 0;
+
         return (
           <div
             className="calpadia-modal-backdrop fixed inset-0 z-[60] flex items-center justify-center bg-ink/45 p-4"
             role="dialog"
             aria-modal="true"
             aria-label="Detail Anggaran Cost Center"
+            onClick={() => setBudgetDetailTarget(null)}
           >
-            <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[8px] border border-border bg-panel p-6 shadow-lg">
+            <div
+              className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[8px] border border-border bg-panel p-6 shadow-lg"
+              onClick={(e) => e.stopPropagation()}
+            >
               <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
                 <div>
                   <p className="font-mono text-xs font-semibold text-brand">
@@ -5000,7 +5064,7 @@ export function BudgetingConsole() {
                   baseUsedAmount={budgetDetailTarget.realizedAmount}
                   heldAmount={budgetDetailTarget.heldAmount}
                   baseLabel="Budget Hold : PR Disetujui"
-                  heldLabel="Budget Hold : Dalam Pengajuan Budget"
+                  heldLabel="Budget On Hold"
                   limitLabel="Total Alokasi"
                 />
 
@@ -5019,12 +5083,19 @@ export function BudgetingConsole() {
                       {formatIDR(budgetDetailTarget.allocatedAmount)}
                     </dd>
                   </div>
-                  <div className="flex items-center justify-between py-2.5">
-                    <dt className="text-ink-secondary">Budget Hold : Dalam Pengajuan Budget</dt>
-                    <dd className="font-mono font-semibold text-warning tabular-nums-strict">
-                      {formatIDR(budgetDetailTarget.heldAmount)}
-                    </dd>
-                  </div>
+                  {hasBudgetOnHold && (
+                    <div className="flex items-center justify-between py-2.5">
+                      <dt className="flex items-center gap-2 text-ink-secondary">
+                        <span>Budget On Hold</span>
+                        <span className="rounded-full bg-warning-bg px-2 py-0.5 text-[10px] font-semibold text-warning">
+                          Sedang dipakai user
+                        </span>
+                      </dt>
+                      <dd className="font-mono font-semibold text-warning tabular-nums-strict">
+                        {formatIDR(budgetDetailTarget.heldAmount)}
+                      </dd>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between py-2.5">
                     <dt className="text-ink-secondary">Budget Hold : PR Disetujui</dt>
                     <dd className="font-mono font-semibold text-brand tabular-nums-strict">
@@ -5042,6 +5113,86 @@ export function BudgetingConsole() {
                     </dd>
                   </div>
                 </dl>
+
+                {hasBudgetOnHold && (
+                  <div className="rounded-[8px] border border-warning/45 bg-warning-bg/35 p-4 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-warning/25 pb-2.5">
+                      <div className="flex items-center gap-2">
+                        <span className="inline-flex h-2 w-2 rounded-full bg-warning" aria-hidden="true" />
+                        <h3 className="font-semibold text-ink">
+                          Budget On Hold ({activeOnHoldPlans.length} Pengajuan Aktif)
+                        </h3>
+                      </div>
+                      <span className="font-mono text-xs font-bold text-warning tabular-nums-strict">
+                        Total On Hold: {formatIDR(budgetDetailTarget.heldAmount)}
+                      </span>
+                    </div>
+
+                    {activeOnHoldPlans.length === 0 ? (
+                      <p className="mt-2.5 text-ink-secondary">
+                        Terdapat dana sebesar{" "}
+                        <strong className="font-mono text-ink">
+                          {formatIDR(budgetDetailTarget.heldAmount)}
+                        </strong>{" "}
+                        yang sedang ditahan (On Hold) oleh pengajuan PR aktif.
+                      </p>
+                    ) : (
+                      <div className="mt-3 space-y-2.5">
+                        {activeOnHoldPlans.map(({ plan: p, portion }) => {
+                          const purposeTitle = p.linkedPr?.title?.trim() || p.title;
+                          const justification = p.linkedPr?.businessJustification?.trim();
+                          const requestorName = p.linkedPr?.createdByName || p.createdByName || "Requestor";
+                          const stageText = getPrStageBadge(p.linkedPr?.status);
+
+                          return (
+                            <div
+                              key={p.id}
+                              className="rounded-[6px] border border-warning/30 bg-panel p-3"
+                            >
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="font-mono text-[11px] font-semibold text-brand">
+                                      {p.linkedPr?.prNumber ?? p.planCode}
+                                    </span>
+                                    {p.linkedPr?.prNumber && (
+                                      <span className="font-mono text-[10px] text-ink-muted">
+                                        ({p.planCode})
+                                      </span>
+                                    )}
+                                    <span className="rounded-[4px] bg-warning-bg px-1.5 py-0.5 text-[10px] font-semibold text-warning">
+                                      {stageText}
+                                    </span>
+                                  </div>
+                                  <p className="mt-1 font-semibold text-ink">
+                                    Dipakai untuk: {purposeTitle}
+                                  </p>
+                                  {justification && (
+                                    <p className="mt-0.5 line-clamp-2 text-[11px] text-ink-secondary">
+                                      Keterangan: {justification}
+                                    </p>
+                                  )}
+                                  <p className="mt-1 text-[10px] text-ink-muted">
+                                    Diajukan oleh <strong className="text-ink-secondary">{requestorName}</strong>
+                                    {p.linkedPr?.deliveryLocation ? ` · Lokasi: ${p.linkedPr.deliveryLocation}` : ""}
+                                  </p>
+                                </div>
+                                <div className="text-right whitespace-nowrap">
+                                  <p className="text-[10px] font-medium uppercase tracking-wide text-ink-muted">
+                                    On Hold
+                                  </p>
+                                  <p className="font-mono text-sm font-bold text-warning tabular-nums-strict">
+                                    {formatIDR(portion)}
+                                  </p>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {relatedImportItems.length > 0 && (
                   <div>
@@ -5077,11 +5228,11 @@ export function BudgetingConsole() {
 
                 <div>
                   <h3 className="mb-2 text-xs font-semibold text-ink">
-                    Daftar Pengajuan Budget Hold ({relatedPlans.length})
+                    Riwayat Penggunaan Anggaran ({relatedPlans.length})
                   </h3>
                   {relatedPlans.length === 0 ? (
                     <p className="rounded-[6px] border border-border bg-subtle/40 px-3 py-3 text-xs text-ink-muted">
-                      Belum ada pengajuan Budget Hold pada Cost Center dan tipe anggaran ini.
+                      Belum ada penggunaan atau pengajuan pada mata anggaran ini.
                     </p>
                   ) : (
                     <div className="overflow-x-auto rounded-[6px] border border-border">
@@ -5089,51 +5240,103 @@ export function BudgetingConsole() {
                         <thead>
                           <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
                             <th className="px-3 py-2">Kode</th>
-                            <th className="px-3 py-2">Judul Rencana Belanja</th>
+                            <th className="px-3 py-2">Keterangan Pemakaian</th>
                             <th className="px-3 py-2">Status</th>
                             <th className="px-3 py-2 text-right">Nominal</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-border">
                           {relatedPlans.map((p) => {
-                            const adhocPortion = isAdhocDetail
-                              ? (p.adhocHoldBreakdown?.find(
-                                  (b) => b.allocationId === budgetDetailTarget.id,
-                                )?.amount ??
-                                (p.adhocHoldAmount ?? p.estimatedAmount))
-                              : typeof p.regularHoldAmount === "number"
-                                ? p.regularHoldAmount
-                                : p.estimatedAmount;
-                            const statusLabel =
-                              p.status === "HOLD_BUDGET_SUBMITTED"
-                                ? "Dalam Pengajuan Budget"
-                                : p.status === "USED_IN_PR"
-                                  ? "Digunakan di PR"
-                                  : p.status === "PR_APPROVED"
-                                    ? "PR Disetujui"
-                                    : p.status === "CANCELLED"
-                                      ? "Dibatalkan"
-                                      : p.status === "RELEASED"
-                                        ? "Dilepas (PR Ditolak)"
-                                        : p.status;
+                            const usedPortion = getPlanPortionOnAlloc(p);
+                            const isPlanOnHold =
+                              p.status !== "PR_APPROVED" &&
+                              p.status !== "CANCELLED" &&
+                              p.status !== "RELEASED" &&
+                              p.holdActivated !== false &&
+                              usedPortion > 0;
+                            const isDeferredOnly =
+                              p.holdActivated === false &&
+                              p.status === "HOLD_BUDGET_SUBMITTED";
+                            const purposeTitle = p.linkedPr?.title?.trim() || p.title;
+                            const justification = p.linkedPr?.businessJustification?.trim();
+                            const requestorName = p.linkedPr?.createdByName || p.createdByName;
+
+                            const statusBadge = isPlanOnHold ? (
+                              <span className="inline-flex rounded-[4px] bg-warning-bg px-1.5 py-0.5 text-[10px] font-semibold text-warning">
+                                Budget On Hold
+                              </span>
+                            ) : isDeferredOnly ? (
+                              <span className="inline-flex rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-secondary">
+                                Rencana Tersimpan
+                              </span>
+                            ) : p.status === "PR_APPROVED" ? (
+                              <span className="inline-flex rounded-[4px] bg-brand-subtle px-1.5 py-0.5 text-[10px] font-semibold text-brand">
+                                PR Disetujui
+                              </span>
+                            ) : p.status === "CANCELLED" ? (
+                              <span className="inline-flex rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+                                Dibatalkan
+                              </span>
+                            ) : p.status === "RELEASED" ? (
+                              <span className="inline-flex rounded-[4px] bg-danger-bg px-1.5 py-0.5 text-[10px] font-semibold text-danger">
+                                Dilepas (PR Ditolak)
+                              </span>
+                            ) : (
+                              <span className="inline-flex rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-secondary">
+                                {p.status}
+                              </span>
+                            );
+
                             return (
                               <tr key={p.id}>
-                                <td className="px-3 py-2 font-mono font-semibold text-brand whitespace-nowrap">
-                                  {p.planCode}
+                                <td className="px-3 py-2.5 align-top whitespace-nowrap">
+                                  <p className="font-mono font-semibold text-brand">
+                                    {p.linkedPr?.prNumber ?? p.planCode}
+                                  </p>
+                                  {p.linkedPr?.prNumber && (
+                                    <p className="font-mono text-[10px] text-ink-muted">
+                                      {p.planCode}
+                                    </p>
+                                  )}
                                 </td>
-                                <td className="px-3 py-2 text-ink">{p.title}</td>
-                                <td className="px-3 py-2 whitespace-nowrap text-ink-secondary">
-                                  {statusLabel}
+                                <td className="px-3 py-2.5 align-top text-ink">
+                                  <p className="font-medium text-ink">{purposeTitle}</p>
+                                  {justification && (
+                                    <p className="mt-0.5 line-clamp-2 text-[10px] text-ink-secondary">
+                                      {justification}
+                                    </p>
+                                  )}
+                                  {requestorName && (
+                                    <p className="mt-0.5 text-[10px] text-ink-muted">
+                                      Oleh: {requestorName}
+                                    </p>
+                                  )}
                                 </td>
-                                <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict whitespace-nowrap">
-                                  <div>{formatIDR(adhocPortion)}</div>
-                                  {!isAdhocDetail &&
-                                    typeof p.initialHoldAmount === "number" &&
-                                    p.initialHoldAmount !== p.estimatedAmount && (
-                                      <div className="text-[10px] font-normal text-ink-muted">
-                                        Hold awal: {formatIDR(p.initialHoldAmount)}
-                                      </div>
-                                    )}
+                                <td className="px-3 py-2.5 align-top whitespace-nowrap">
+                                  <div>{statusBadge}</div>
+                                  {isPlanOnHold && p.linkedPr?.status && (
+                                    <p className="mt-0.5 text-[10px] text-ink-muted">
+                                      {getPrStageBadge(p.linkedPr.status)}
+                                    </p>
+                                  )}
+                                </td>
+                                <td className="px-3 py-2.5 align-top text-right font-mono font-semibold tabular-nums-strict whitespace-nowrap">
+                                  <div
+                                    className={
+                                      isPlanOnHold
+                                        ? "text-warning"
+                                        : p.status === "PR_APPROVED"
+                                          ? "text-brand"
+                                          : "text-ink-muted"
+                                    }
+                                  >
+                                    {formatIDR(usedPortion)}
+                                  </div>
+                                  {isDeferredOnly && (
+                                    <div className="text-[10px] font-normal text-ink-muted">
+                                      Belum memotong saldo
+                                    </div>
+                                  )}
                                 </td>
                               </tr>
                             );

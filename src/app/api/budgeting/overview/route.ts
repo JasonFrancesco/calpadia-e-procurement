@@ -69,6 +69,27 @@ export async function GET() {
     data.costCenters.map((c) => c.code),
   );
 
+  const prByPlanId = new Map(
+    data.purchaseRequisitions.map((pr) => [
+      pr.budgetPlanId,
+      {
+        id: pr.id,
+        prNumber: pr.prNumber ?? null,
+        title: pr.title,
+        status: pr.status,
+        estimatedAmount: pr.estimatedAmount,
+        createdByName: pr.createdByName,
+        deliveryLocation: pr.deliveryLocation ?? "",
+        businessJustification: pr.userRequirement?.businessJustification ?? "",
+      },
+    ]),
+  );
+
+  const enrichedBudgetPlans = data.budgetPlans.map((plan) => ({
+    ...plan,
+    linkedPr: prByPlanId.get(plan.id) ?? null,
+  }));
+
   return NextResponse.json(
     {
       ok: true,
@@ -81,7 +102,7 @@ export async function GET() {
       budgetImportBatches: data.budgetImportBatches,
       budgetReallocations: data.budgetReallocations ?? [],
       budgetAllocations: data.budgetAllocations,
-      budgetPlans: data.budgetPlans,
+      budgetPlans: enrichedBudgetPlans,
       budgetLedgerHistories: data.budgetLedgerHistories.slice(0, 100),
       meta: {
         nextCostCenterCode,
