@@ -1979,45 +1979,63 @@ export async function mutateStore<T>(
   if (isPostgresPersistenceEnabled()) {
     await ensurePersistenceTables();
     const pool = getPgPool();
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN");
-      let res = await client.query<{ data: Partial<EprocStoreData> }>(
-        `SELECT data FROM eproc_app_state WHERE id = 'primary' FOR UPDATE`,
-      );
-      if (res.rows.length === 0) {
-        const initial = await createInitialStore();
-        await ensureRoleAccounts(initial.users, initial.organizationUnits[0]?.id ?? null);
-        await ensureDemoVendorAccounts(initial.users, initial.vendors);
-        await client.query(
-          `INSERT INTO eproc_app_state (id, data, updated_at)
-           VALUES ('primary', $1::jsonb, NOW())
-           ON CONFLICT (id) DO NOTHING`,
-          [JSON.stringify(initial)],
-        );
-        res = await client.query<{ data: Partial<EprocStoreData> }>(
+    const maxAttempts = 2;
+    let lastError: unknown;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        // Proteksi anti zombie-lock pada serverless (Vercel + PgBouncer):
+        // otomatis melepas lock bila koneksi terputus / macet di tengah transaksi.
+        await client.query("SET LOCAL lock_timeout = '8000'");
+        await client.query("SET LOCAL statement_timeout = '20000'");
+        await client.query("SET LOCAL idle_in_transaction_session_timeout = '15000'");
+
+        let res = await client.query<{ data: Partial<EprocStoreData> }>(
           `SELECT data FROM eproc_app_state WHERE id = 'primary' FOR UPDATE`,
         );
+        if (res.rows.length === 0) {
+          const initial = await createInitialStore();
+          await ensureRoleAccounts(initial.users, initial.organizationUnits[0]?.id ?? null);
+          await ensureDemoVendorAccounts(initial.users, initial.vendors);
+          await client.query(
+            `INSERT INTO eproc_app_state (id, data, updated_at)
+             VALUES ('primary', $1::jsonb, NOW())
+             ON CONFLICT (id) DO NOTHING`,
+            [JSON.stringify(initial)],
+          );
+          res = await client.query<{ data: Partial<EprocStoreData> }>(
+            `SELECT data FROM eproc_app_state WHERE id = 'primary' FOR UPDATE`,
+          );
+        }
+        const { normalized } = await normalizeLoadedStore(res.rows[0]?.data ?? {});
+        const result = await mutator(normalized);
+        if (normalized.auditLogs.length > 1000) normalized.auditLogs.length = 1000;
+        if (normalized.emailOutbox.length > 500) normalized.emailOutbox.length = 500;
+        if (normalized.budgetLedgerHistories.length > 1000) {
+          normalized.budgetLedgerHistories.length = 1000;
+        }
+        await client.query(
+          `UPDATE eproc_app_state SET data = $1::jsonb, updated_at = NOW() WHERE id = 'primary'`,
+          [JSON.stringify(normalized)],
+        );
+        await client.query("COMMIT");
+        return result;
+      } catch (err) {
+        await client.query("ROLLBACK").catch(() => {});
+        lastError = err;
+        const pgCode = (err as { code?: string } | null)?.code;
+        if (pgCode === "55P03" && attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 300));
+          continue;
+        }
+        throw err;
+      } finally {
+        client.release();
       }
-      const { normalized } = await normalizeLoadedStore(res.rows[0]?.data ?? {});
-      const result = await mutator(normalized);
-      if (normalized.auditLogs.length > 1000) normalized.auditLogs.length = 1000;
-      if (normalized.emailOutbox.length > 500) normalized.emailOutbox.length = 500;
-      if (normalized.budgetLedgerHistories.length > 1000) {
-        normalized.budgetLedgerHistories.length = 1000;
-      }
-      await client.query(
-        `UPDATE eproc_app_state SET data = $1::jsonb, updated_at = NOW() WHERE id = 'primary'`,
-        [JSON.stringify(normalized)],
-      );
-      await client.query("COMMIT");
-      return result;
-    } catch (err) {
-      await client.query("ROLLBACK").catch(() => {});
-      throw err;
-    } finally {
-      client.release();
     }
+    throw lastError;
   }
 
   let result!: T;

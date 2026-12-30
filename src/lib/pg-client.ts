@@ -10,16 +10,29 @@ export function isPostgresPersistenceEnabled(): boolean {
   return url.startsWith("postgres://") || url.startsWith("postgresql://");
 }
 
+function resolveServerlessPoolerUrl(rawUrl: string): string {
+  // Supabase Session Pooler (port 5432) memiliki batas ketat 15 koneksi total untuk seluruh
+  // instance Vercel Serverless (rawan error EMAXCONNSESSION saat multi-tab / polling).
+  // Port 6543 (Transaction Pooler) pada host yang sama mendukung ratusan koneksi concurrent.
+  if (rawUrl.includes("pooler.supabase.com:5432/")) {
+    return rawUrl.replace("pooler.supabase.com:5432/", "pooler.supabase.com:6543/");
+  }
+  return rawUrl;
+}
+
 export function getPgPool(): Pool {
   if (!globalThis.__calpadiaPgPool) {
-    const connectionString = (process.env.DATABASE_URL ?? "").trim();
+    const rawUrl = (process.env.DATABASE_URL ?? "").trim();
+    const connectionString = resolveServerlessPoolerUrl(rawUrl);
     const isLocal =
       connectionString.includes("localhost") || connectionString.includes("127.0.0.1");
     globalThis.__calpadiaPgPool = new Pool({
       connectionString,
-      max: 5,
-      idleTimeoutMillis: 30_000,
+      max: isLocal ? 5 : 2,
+      idleTimeoutMillis: 3_000,
       connectionTimeoutMillis: 10_000,
+      query_timeout: 25_000,
+      allowExitOnIdle: true,
       keepAlive: true,
       ssl: isLocal ? undefined : { rejectUnauthorized: false },
     });
