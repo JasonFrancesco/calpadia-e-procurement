@@ -61,7 +61,7 @@ export function TabSessionBootstrap() {
       if (document.hidden) return;
       const token = getTabSessionToken();
       if (token) {
-        void syncTabSessionToCookie(token);
+        void syncTabSessionToCookie(token, true);
       }
     };
 

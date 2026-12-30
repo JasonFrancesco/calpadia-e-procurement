@@ -9,6 +9,7 @@ import {
   getParamInt,
   hashToken,
   mutateStore,
+  readStore,
 } from "@/lib/store";
 import type { SessionUser } from "@/types/common";
 
@@ -47,30 +48,56 @@ export async function POST(request: Request) {
   const ipAddress =
     request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "127.0.0.1";
 
+  // Verifikasi awal + argon2.verify() dilakukan di luar transaksi FOR UPDATE
+  // agar tidak menahan row lock database selama CPU hashing (~100ms).
+  const snapshot = await readStore();
+  const preUser = snapshot.users.find(
+    (u) => u.username.toLowerCase() === username.toLowerCase(),
+  );
+  const isDemoVendorAccount =
+    preUser?.username === "vendor.nusantara" ||
+    preUser?.username === "vendor.prima";
+  const requiresCaptcha =
+    !preUser || (preUser.accountType === "VENDOR" && !isDemoVendorAccount);
+  if (requiresCaptcha) {
+    if (!captchaInput || !captchaToken || !verifyCaptchaChallenge(captchaToken, captchaInput)) {
+      return NextResponse.json(
+        {
+          ok: false,
+          code: "INVALID_CAPTCHA",
+          error: "Kode captcha salah atau kadaluarsa. Silakan masukkan kode baru.",
+          fieldErrors: { captchaInput: ["Kode captcha wajib diisi dengan benar untuk akun Vendor."] },
+        },
+        { status: 400 },
+      );
+    }
+  }
+
+  if (preUser && preUser.status === "LOCKED") {
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          "Akun terkunci karena batas percobaan gagal login terlampaui. Hubungi Super Admin.",
+      },
+      { status: 423 },
+    );
+  }
+  if (preUser && preUser.status === "INACTIVE") {
+    return NextResponse.json(
+      { ok: false, error: "Akun tidak aktif. Hubungi administrator sistem." },
+      { status: 403 },
+    );
+  }
+
+  const prePasswordMatch = preUser
+    ? await argon2.verify(preUser.passwordHash, password)
+    : false;
+
   const outcome = await mutateStore(async (data) => {
     const foundUser = data.users.find(
       (u) => u.username.toLowerCase() === username.toLowerCase(),
     );
-
-    // Captcha wajib untuk akun VENDOR publik (bypass untuk role internal & akun vendor demo siap-akses)
-    const isDemoVendorAccount =
-      foundUser?.username === "vendor.nusantara" ||
-      foundUser?.username === "vendor.prima";
-    const requiresCaptcha =
-      !foundUser || (foundUser.accountType === "VENDOR" && !isDemoVendorAccount);
-    if (requiresCaptcha) {
-      if (!captchaInput || !captchaToken || !verifyCaptchaChallenge(captchaToken, captchaInput)) {
-        return {
-          status: 400 as const,
-          body: {
-            ok: false,
-            code: "INVALID_CAPTCHA",
-            error: "Kode captcha salah atau kadaluarsa. Silakan masukkan kode baru.",
-            fieldErrors: { captchaInput: ["Kode captcha wajib diisi dengan benar untuk akun Vendor."] },
-          },
-        };
-      }
-    }
 
     if (!foundUser) {
       appendAuditLog(data, {
@@ -111,7 +138,10 @@ export async function POST(request: Request) {
       };
     }
 
-    const passwordMatch = await argon2.verify(foundUser.passwordHash, password);
+    const passwordMatch =
+      preUser && foundUser.passwordHash === preUser.passwordHash
+        ? prePasswordMatch
+        : await argon2.verify(foundUser.passwordHash, password);
     if (!passwordMatch) {
       const maxAttempts = getParamInt(data, "failed_login_limit", 5);
       foundUser.failedLoginCount += 1;

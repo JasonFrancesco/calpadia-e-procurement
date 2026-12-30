@@ -99,11 +99,13 @@ export async function GET() {
       companyBudgetCeilings: data.companyBudgetCeilings ?? {},
       costCenterBatches: data.costCenterBatches,
       costCenterChangeRequests: data.costCenterChangeRequests,
-      budgetImportBatches: data.budgetImportBatches,
+      budgetImportBatches: data.budgetImportBatches.map((b) =>
+        b.status === "REJECTED" ? { ...b, items: [] } : b,
+      ),
       budgetReallocations: data.budgetReallocations ?? [],
       budgetAllocations: data.budgetAllocations,
       budgetPlans: enrichedBudgetPlans,
-      budgetLedgerHistories: data.budgetLedgerHistories.slice(0, 100),
+      budgetLedgerHistories: data.budgetLedgerHistories.slice(0, 60),
       meta: {
         nextCostCenterCode,
         pendingEditIds,

@@ -64,7 +64,7 @@ export function LoginTransitionOverlay() {
         setPhase("idle");
         setPayload(null);
         setStepIndex(0);
-      }, 560);
+      }, 220);
       timersRef.current.push(doneTimer);
       return "exiting";
     });
@@ -89,25 +89,25 @@ export function LoginTransitionOverlay() {
       if (reducedMotion) {
         setStepIndex(BOOT_STEPS.length);
         minElapsedRef.current = true;
-        const quickTimer = window.setTimeout(() => beginExit(), 350);
+        const quickTimer = window.setTimeout(() => beginExit(), 150);
         timersRef.current.push(quickTimer);
         return;
       }
 
       timersRef.current.push(
-        window.setTimeout(() => setStepIndex(1), 320),
-        window.setTimeout(() => setStepIndex(2), 680),
-        window.setTimeout(() => setStepIndex(3), 1020),
+        window.setTimeout(() => setStepIndex(1), 80),
+        window.setTimeout(() => setStepIndex(2), 160),
+        window.setTimeout(() => setStepIndex(3), 240),
         window.setTimeout(() => {
           minElapsedRef.current = true;
           if (routeChangedRef.current) {
             beginExit();
           }
-        }, 1220),
+        }, 280),
         // Safety guard: never stay stuck even if navigation is slow or same route
         window.setTimeout(() => {
           beginExit();
-        }, 2600),
+        }, 1200),
       );
     };
 

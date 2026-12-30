@@ -1924,20 +1924,60 @@ async function normalizeLoadedStore(
   };
 }
 
+declare global {
+  var __calpadiaStoreCache:
+    | { updatedAtIso: string; data: EprocStoreData }
+    | undefined;
+}
+
 async function readStoreFromPostgres(): Promise<EprocStoreData> {
   await ensurePersistenceTables();
   const pool = getPgPool();
-  const res = await pool.query<{ data: Partial<EprocStoreData> }>(
-    `SELECT data FROM eproc_app_state WHERE id = 'primary' LIMIT 1`,
+  const cached = globalThis.__calpadiaStoreCache;
+
+  if (cached) {
+    const res = await pool.query<{
+      updated_at: string;
+      data: Partial<EprocStoreData> | null;
+    }>(
+      `SELECT updated_at::text AS updated_at,
+              CASE WHEN updated_at > $1::timestamptz THEN data ELSE NULL END AS data
+       FROM eproc_app_state WHERE id = 'primary' LIMIT 1`,
+      [cached.updatedAtIso],
+    );
+    if (res.rows.length > 0) {
+      const row = res.rows[0];
+      if (row.data === null) {
+        return cached.data;
+      }
+      const { normalized, changed } = await normalizeLoadedStore(row.data);
+      let effectiveUpdatedAt = row.updated_at;
+      if (changed) {
+        const upd = await pool.query<{ updated_at: string }>(
+          `UPDATE eproc_app_state SET data = $1::jsonb, updated_at = NOW() WHERE id = 'primary' RETURNING updated_at::text AS updated_at`,
+          [JSON.stringify(normalized)],
+        );
+        if (upd.rows[0]?.updated_at) effectiveUpdatedAt = upd.rows[0].updated_at;
+      }
+      globalThis.__calpadiaStoreCache = { updatedAtIso: effectiveUpdatedAt, data: normalized };
+      return normalized;
+    }
+  }
+
+  const res = await pool.query<{ updated_at: string; data: Partial<EprocStoreData> }>(
+    `SELECT updated_at::text AS updated_at, data FROM eproc_app_state WHERE id = 'primary' LIMIT 1`,
   );
   if (res.rows.length > 0 && res.rows[0].data) {
     const { normalized, changed } = await normalizeLoadedStore(res.rows[0].data);
+    let effectiveUpdatedAt = res.rows[0].updated_at;
     if (changed) {
-      await pool.query(
-        `UPDATE eproc_app_state SET data = $1::jsonb, updated_at = NOW() WHERE id = 'primary'`,
+      const upd = await pool.query<{ updated_at: string }>(
+        `UPDATE eproc_app_state SET data = $1::jsonb, updated_at = NOW() WHERE id = 'primary' RETURNING updated_at::text AS updated_at`,
         [JSON.stringify(normalized)],
       );
+      if (upd.rows[0]?.updated_at) effectiveUpdatedAt = upd.rows[0].updated_at;
     }
+    globalThis.__calpadiaStoreCache = { updatedAtIso: effectiveUpdatedAt, data: normalized };
     return normalized;
   }
 
@@ -1950,11 +1990,15 @@ async function readStoreFromPostgres(): Promise<EprocStoreData> {
      ON CONFLICT (id) DO NOTHING`,
     [JSON.stringify(initial)],
   );
-  const recheck = await pool.query<{ data: Partial<EprocStoreData> }>(
-    `SELECT data FROM eproc_app_state WHERE id = 'primary' LIMIT 1`,
+  const recheck = await pool.query<{ updated_at: string; data: Partial<EprocStoreData> }>(
+    `SELECT updated_at::text AS updated_at, data FROM eproc_app_state WHERE id = 'primary' LIMIT 1`,
   );
   if (recheck.rows.length > 0 && recheck.rows[0].data) {
     const { normalized } = await normalizeLoadedStore(recheck.rows[0].data);
+    globalThis.__calpadiaStoreCache = {
+      updatedAtIso: recheck.rows[0].updated_at,
+      data: normalized,
+    };
     return normalized;
   }
   return initial;
@@ -1995,12 +2039,10 @@ export async function mutateStore<T>(
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const client = await pool.connect();
       try {
-        await client.query("BEGIN");
-        // Proteksi anti zombie-lock pada serverless (Vercel + PgBouncer):
-        // otomatis melepas lock bila koneksi terputus / macet di tengah transaksi.
-        await client.query("SET LOCAL lock_timeout = '8000'");
-        await client.query("SET LOCAL statement_timeout = '20000'");
-        await client.query("SET LOCAL idle_in_transaction_session_timeout = '15000'");
+        // Gabungkan BEGIN + seluruh SET LOCAL dalam 1 round-trip jaringan (hemat 3 RTT per mutasi)
+        await client.query(
+          "BEGIN; SET LOCAL lock_timeout = '8000'; SET LOCAL statement_timeout = '20000'; SET LOCAL idle_in_transaction_session_timeout = '15000';",
+        );
 
         let res = await client.query<{ data: Partial<EprocStoreData> }>(
           `SELECT data FROM eproc_app_state WHERE id = 'primary' FOR UPDATE`,
@@ -2021,19 +2063,28 @@ export async function mutateStore<T>(
         }
         const { normalized } = await normalizeLoadedStore(res.rows[0]?.data ?? {});
         const result = await mutator(normalized);
-        if (normalized.auditLogs.length > 1000) normalized.auditLogs.length = 1000;
-        if (normalized.emailOutbox.length > 500) normalized.emailOutbox.length = 500;
-        if (normalized.budgetLedgerHistories.length > 1000) {
-          normalized.budgetLedgerHistories.length = 1000;
+        if (normalized.auditLogs.length > 500) normalized.auditLogs.length = 500;
+        if (normalized.emailOutbox.length > 200) normalized.emailOutbox.length = 200;
+        if (normalized.budgetLedgerHistories.length > 500) {
+          normalized.budgetLedgerHistories.length = 500;
         }
-        await client.query(
-          `UPDATE eproc_app_state SET data = $1::jsonb, updated_at = NOW() WHERE id = 'primary'`,
+        const upd = await client.query<{ updated_at: string }>(
+          `UPDATE eproc_app_state SET data = $1::jsonb, updated_at = NOW() WHERE id = 'primary' RETURNING updated_at::text AS updated_at`,
           [JSON.stringify(normalized)],
         );
         await client.query("COMMIT");
+        if (upd.rows[0]?.updated_at) {
+          globalThis.__calpadiaStoreCache = {
+            updatedAtIso: upd.rows[0].updated_at,
+            data: normalized,
+          };
+        } else {
+          globalThis.__calpadiaStoreCache = undefined;
+        }
         return result;
       } catch (err) {
         await client.query("ROLLBACK").catch(() => {});
+        globalThis.__calpadiaStoreCache = undefined;
         lastError = err;
         const pgCode = (err as { code?: string } | null)?.code;
         if (pgCode === "55P03" && attempt < maxAttempts) {

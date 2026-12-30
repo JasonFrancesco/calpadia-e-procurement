@@ -22,8 +22,13 @@ export function saveTabSessionToken(token: string | null | undefined): void {
   }
 }
 
+let lastSyncedToken: string | null = null;
+let lastSyncedAt = 0;
+
 export function clearTabSessionToken(): void {
   if (typeof window === "undefined") return;
+  lastSyncedToken = null;
+  lastSyncedAt = 0;
   try {
     window.sessionStorage.removeItem(TAB_SESSION_STORAGE_KEY);
   } catch {
@@ -31,9 +36,19 @@ export function clearTabSessionToken(): void {
   }
 }
 
-export async function syncTabSessionToCookie(token?: string | null): Promise<void> {
+export async function syncTabSessionToCookie(
+  token?: string | null,
+  force = false,
+): Promise<void> {
   const effective = token ?? getTabSessionToken();
   if (!effective) return;
+  const now = Date.now();
+  // Hindari request POST /api/auth/tab-session berulang pada navigasi di dalam tab yang sama
+  if (!force && lastSyncedToken === effective && now - lastSyncedAt < 8_000) {
+    return;
+  }
+  lastSyncedToken = effective;
+  lastSyncedAt = now;
   try {
     await fetch("/api/auth/tab-session", {
       method: "POST",
