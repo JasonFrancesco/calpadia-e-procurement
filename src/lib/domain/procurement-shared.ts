@@ -82,7 +82,7 @@ export function buildCombinedEvaluationMatrix(params: {
       category: "ADMIN",
       categoryWeight: weightComposition.adminWeight,
       criterionName: "Evaluasi Kelengkapan & Legalitas Administrasi",
-      subCriterionName: weightComposition.adminWeight === 0 ? "Sistem Gugur (Pass / Fail)" : null,
+      subCriterionName: null,
       internalWeight: 100,
       effectiveWeight: r2(weightComposition.adminWeight),
       scaleMin: 0,

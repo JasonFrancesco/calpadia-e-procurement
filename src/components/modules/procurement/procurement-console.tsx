@@ -178,6 +178,86 @@ function clientBuildMatrix(f: ProcurementFormulationRecord): ProcurementEvalMatr
   return rows;
 }
 
+function CleanNumberInput({
+  id,
+  value,
+  onChange,
+  disabled,
+  min = 0,
+  max,
+  placeholder = "0",
+  className = "field-control-sm font-mono",
+}: {
+  id?: string;
+  value: number;
+  onChange: (next: number) => void;
+  disabled?: boolean;
+  min?: number;
+  max?: number;
+  placeholder?: string;
+  className?: string;
+}) {
+  const [focused, setFocused] = useState(false);
+  const [draft, setDraft] = useState(String(value));
+
+  useEffect(() => {
+    if (!focused) {
+      setDraft(String(value));
+    }
+  }, [value, focused]);
+
+  return (
+    <input
+      id={id}
+      type="text"
+      inputMode="decimal"
+      disabled={disabled}
+      placeholder={placeholder}
+      value={focused ? draft : String(value)}
+      onFocus={() => {
+        setFocused(true);
+        setDraft(value === 0 ? "" : String(value));
+      }}
+      onBlur={() => {
+        setFocused(false);
+        const trimmed = draft.trim();
+        if (trimmed === "") {
+          onChange(0);
+          setDraft("0");
+          return;
+        }
+        let num = Number(trimmed);
+        if (!Number.isFinite(num)) num = 0;
+        if (typeof min === "number" && num < min) num = min;
+        if (typeof max === "number" && num > max) num = max;
+        onChange(num);
+        setDraft(String(num));
+      }}
+      onChange={(e) => {
+        let raw = e.target.value.replace(",", ".").replace(/[^0-9.]/g, "");
+        const dotIdx = raw.indexOf(".");
+        if (dotIdx !== -1) {
+          raw = raw.slice(0, dotIdx + 1) + raw.slice(dotIdx + 1).replace(/\./g, "");
+        }
+        // Hilangkan angka 0 di depan saat user mengetik angka (mis. "05" -> "5"), tetap izinkan "0" atau "0.5"
+        if (/^0\d/.test(raw)) {
+          raw = raw.replace(/^0+/, "") || "0";
+        }
+        setDraft(raw);
+        if (raw === "" || raw === ".") {
+          onChange(0);
+          return;
+        }
+        const num = Number(raw);
+        if (Number.isFinite(num)) {
+          onChange(num);
+        }
+      }}
+      className={className}
+    />
+  );
+}
+
 export function ProcurementConsole() {
   const [packages, setPackages] = useState<EnrichedPackage[]>([]);
   const [eligiblePrs, setEligiblePrs] = useState<EligiblePr[]>([]);
@@ -1936,15 +2016,13 @@ export function ProcurementConsole() {
                               <label htmlFor="b-weight-admin" className="field-label">
                                 Bobot Administrasi (%)
                               </label>
-                              <input
+                              <CleanNumberInput
                                 id="b-weight-admin"
-                                type="number"
                                 min={0}
                                 max={100}
-                                step="1"
                                 disabled={!canEditBagianB}
                                 value={weightAdminPct}
-                                onChange={(e) => setWeightAdminPct(Number(e.target.value))}
+                                onChange={setWeightAdminPct}
                                 className="field-control-sm font-mono font-semibold"
                               />
                             </div>
@@ -1952,15 +2030,13 @@ export function ProcurementConsole() {
                               <label htmlFor="b-weight-tech" className="field-label">
                                 Bobot Teknis (%)
                               </label>
-                              <input
+                              <CleanNumberInput
                                 id="b-weight-tech"
-                                type="number"
                                 min={0}
                                 max={100}
-                                step="1"
                                 disabled={!canEditBagianB}
                                 value={weightTechPct}
-                                onChange={(e) => setWeightTechPct(Number(e.target.value))}
+                                onChange={setWeightTechPct}
                                 className="field-control-sm font-mono font-semibold"
                               />
                             </div>
@@ -1968,15 +2044,13 @@ export function ProcurementConsole() {
                               <label htmlFor="b-weight-price" className="field-label">
                                 Bobot Harga (%)
                               </label>
-                              <input
+                              <CleanNumberInput
                                 id="b-weight-price"
-                                type="number"
                                 min={0}
                                 max={100}
-                                step="1"
                                 disabled={!canEditBagianB}
                                 value={weightPricePct}
-                                onChange={(e) => setWeightPricePct(Number(e.target.value))}
+                                onChange={setWeightPricePct}
                                 className="field-control-sm font-mono font-semibold"
                               />
                             </div>
@@ -1988,7 +2062,7 @@ export function ProcurementConsole() {
                               {[
                                 { label: "20 / 50 / 30", a: 20, t: 50, p: 30 },
                                 { label: "10 / 60 / 30", a: 10, t: 60, p: 30 },
-                                { label: "0 (Gugur) / 70 / 30", a: 0, t: 70, p: 30 },
+                                { label: "0 / 70 / 30", a: 0, t: 70, p: 30 },
                                 { label: "15 / 55 / 30", a: 15, t: 55, p: 30 },
                               ].map((pr) => (
                                 <button
@@ -2030,12 +2104,13 @@ export function ProcurementConsole() {
                               <label htmlFor="admin-scale-min" className="field-label">
                                 Skala Min Admin
                               </label>
-                              <input
+                              <CleanNumberInput
                                 id="admin-scale-min"
-                                type="number"
+                                min={0}
+                                max={100}
                                 disabled={!canEditBagianB}
                                 value={adminScaleMin}
-                                onChange={(e) => setAdminScaleMin(Number(e.target.value))}
+                                onChange={setAdminScaleMin}
                                 className="field-control-sm font-mono"
                               />
                             </div>
@@ -2043,12 +2118,13 @@ export function ProcurementConsole() {
                               <label htmlFor="admin-scale-max" className="field-label">
                                 Skala Maks Admin
                               </label>
-                              <input
+                              <CleanNumberInput
                                 id="admin-scale-max"
-                                type="number"
+                                min={0}
+                                max={100}
                                 disabled={!canEditBagianB}
                                 value={adminScaleMax}
-                                onChange={(e) => setAdminScaleMax(Number(e.target.value))}
+                                onChange={setAdminScaleMax}
                                 className="field-control-sm font-mono"
                               />
                             </div>
@@ -2085,14 +2161,14 @@ export function ProcurementConsole() {
                                   />
                                 </div>
                                 <div className="flex items-center gap-1.5 sm:col-span-3">
-                                  <input
-                                    type="number"
-                                    step="0.5"
+                                  <CleanNumberInput
+                                    min={0}
+                                    max={100}
                                     disabled={!canEditBagianB}
                                     value={c.weight}
-                                    onChange={(e) =>
+                                    onChange={(val) =>
                                       updateAdminCriterion(c.id, {
-                                        weight: Number(e.target.value),
+                                        weight: val,
                                       })
                                     }
                                     className="field-control-sm font-mono"
@@ -2145,12 +2221,13 @@ export function ProcurementConsole() {
                               <label htmlFor="scale-min" className="field-label">
                                 Skala Minimum
                               </label>
-                              <input
+                              <CleanNumberInput
                                 id="scale-min"
-                                type="number"
+                                min={0}
+                                max={100}
                                 disabled={!canEditBagianB}
                                 value={scaleMin}
-                                onChange={(e) => setScaleMin(Number(e.target.value))}
+                                onChange={setScaleMin}
                                 className="field-control-sm font-mono"
                               />
                             </div>
@@ -2158,12 +2235,13 @@ export function ProcurementConsole() {
                               <label htmlFor="scale-max" className="field-label">
                                 Skala Maksimum
                               </label>
-                              <input
+                              <CleanNumberInput
                                 id="scale-max"
-                                type="number"
+                                min={0}
+                                max={100}
                                 disabled={!canEditBagianB}
                                 value={scaleMax}
-                                onChange={(e) => setScaleMax(Number(e.target.value))}
+                                onChange={setScaleMax}
                                 className="field-control-sm font-mono"
                               />
                             </div>
@@ -2203,12 +2281,13 @@ export function ProcurementConsole() {
                                       className="field-control-sm sm:col-span-4"
                                     />
                                     <div className="flex items-center gap-1.5 sm:col-span-3">
-                                      <input
-                                        type="number"
+                                      <CleanNumberInput
+                                        min={0}
+                                        max={100}
                                         disabled={!canEditBagianB}
                                         value={c.weight}
-                                        onChange={(e) =>
-                                          updateCriterion(c.id, { weight: Number(e.target.value) })
+                                        onChange={(val) =>
+                                          updateCriterion(c.id, { weight: val })
                                         }
                                         className="field-control-sm font-mono text-right"
                                       />
@@ -2257,13 +2336,14 @@ export function ProcurementConsole() {
                                             placeholder="Nama sub-kriteria"
                                             className="field-control-sm flex-1"
                                           />
-                                          <input
-                                            type="number"
+                                          <CleanNumberInput
+                                            min={0}
+                                            max={100}
                                             disabled={!canEditBagianB}
                                             value={s.weight}
-                                            onChange={(e) =>
+                                            onChange={(val) =>
                                               updateSubCriterion(c.id, s.id, {
-                                                weight: Number(e.target.value),
+                                                weight: val,
                                               })
                                             }
                                             className="field-control-sm w-20 font-mono text-right"
@@ -2624,15 +2704,13 @@ export function ProcurementConsole() {
                                   <label htmlFor="c-weight-admin" className="field-label">
                                     Bobot Administrasi (%)
                                   </label>
-                                  <input
+                                  <CleanNumberInput
                                     id="c-weight-admin"
-                                    type="number"
                                     min={0}
                                     max={100}
-                                    step="1"
                                     disabled={!canEditBagianC}
                                     value={weightAdminPct}
-                                    onChange={(e) => setWeightAdminPct(Number(e.target.value))}
+                                    onChange={setWeightAdminPct}
                                     className="field-control-sm font-mono font-semibold"
                                   />
                                 </div>
@@ -2640,15 +2718,13 @@ export function ProcurementConsole() {
                                   <label htmlFor="c-weight-tech" className="field-label">
                                     Bobot Teknis (%)
                                   </label>
-                                  <input
+                                  <CleanNumberInput
                                     id="c-weight-tech"
-                                    type="number"
                                     min={0}
                                     max={100}
-                                    step="1"
                                     disabled={!canEditBagianC}
                                     value={weightTechPct}
-                                    onChange={(e) => setWeightTechPct(Number(e.target.value))}
+                                    onChange={setWeightTechPct}
                                     className="field-control-sm font-mono font-semibold"
                                   />
                                 </div>
@@ -2656,15 +2732,13 @@ export function ProcurementConsole() {
                                   <label htmlFor="c-weight-price" className="field-label">
                                     Bobot Harga (%)
                                   </label>
-                                  <input
+                                  <CleanNumberInput
                                     id="c-weight-price"
-                                    type="number"
                                     min={0}
                                     max={100}
-                                    step="1"
                                     disabled={!canEditBagianC}
                                     value={weightPricePct}
-                                    onChange={(e) => setWeightPricePct(Number(e.target.value))}
+                                    onChange={setWeightPricePct}
                                     className="field-control-sm font-mono font-semibold"
                                   />
                                 </div>
