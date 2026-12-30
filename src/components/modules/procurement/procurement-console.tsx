@@ -20,7 +20,7 @@ import {
   PREQUAL_REQUIREMENT_PRESETS,
   PROCUREMENT_STATUS_LABEL,
   getProcurementSection,
-} from "@/lib/domain/procurement";
+} from "@/lib/domain/procurement-shared";
 import { ProcurementPhase2Panel } from "@/components/modules/procurement/procurement-phase2-panel";
 import { formatDateTimeID, formatIDR } from "@/lib/format";
 import type {
