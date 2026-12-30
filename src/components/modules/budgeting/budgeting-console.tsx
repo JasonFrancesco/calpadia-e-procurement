@@ -147,6 +147,7 @@ interface BudgetBatch {
 
 interface LedgerRow {
   id: string;
+  budgetAllocationId?: string;
   costCenterCode: string;
   budgetType: string;
   movementType: string;
@@ -495,6 +496,10 @@ export function BudgetingConsole() {
   const [impTypeFilter, setImpTypeFilter] = useState<"ALL" | "CAPEX" | "OPEX" | "ADHOC">("ALL");
   const [ccDetailTargetId, setCcDetailTargetId] = useState<string | null>(null);
   const [budgetDetailTarget, setBudgetDetailTarget] = useState<BudgetAllocation | null>(null);
+  const [budgetDetailTab, setBudgetDetailTab] = useState<"usage" | "mutations">("usage");
+  const [budgetDetailUsageFilter, setBudgetDetailUsageFilter] = useState<
+    "ALL" | "ON_HOLD" | "APPROVED" | "CANCELLED"
+  >("ALL");
   const [openAllocMenu, setOpenAllocMenu] = useState<{
     alloc: BudgetAllocation;
     top: number;
@@ -5063,7 +5068,7 @@ export function BudgetingConsole() {
                   limitAmount={budgetDetailTarget.allocatedAmount}
                   baseUsedAmount={budgetDetailTarget.realizedAmount}
                   heldAmount={budgetDetailTarget.heldAmount}
-                  baseLabel="Budget Hold : PR Disetujui"
+                  baseLabel="Anggaran Terpakai (PR Disetujui)"
                   heldLabel="Budget On Hold"
                   limitLabel="Total Alokasi"
                 />
@@ -5097,7 +5102,7 @@ export function BudgetingConsole() {
                     </div>
                   )}
                   <div className="flex items-center justify-between py-2.5">
-                    <dt className="text-ink-secondary">Budget Hold : PR Disetujui</dt>
+                    <dt className="text-ink-secondary">Anggaran Terpakai (PR Disetujui)</dt>
                     <dd className="font-mono font-semibold text-brand tabular-nums-strict">
                       {formatIDR(budgetDetailTarget.realizedAmount)}
                     </dd>
@@ -5194,158 +5199,378 @@ export function BudgetingConsole() {
                   </div>
                 )}
 
-                {relatedImportItems.length > 0 && (
-                  <div>
-                    <h3 className="mb-2 text-xs font-semibold text-ink">
-                      Rincian Mata Anggaran (Hasil Import Disetujui)
-                    </h3>
-                    <div className="overflow-x-auto rounded-[6px] border border-border">
-                      <table className="w-full border-collapse text-left text-xs">
-                        <thead>
-                          <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
-                            <th className="px-3 py-2">Nama Anggaran</th>
-                            <th className="px-3 py-2">Sumber File</th>
-                            <th className="px-3 py-2 text-right">Nominal</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-border">
-                          {relatedImportItems.map((it, idx) => (
-                            <tr key={idx}>
-                              <td className="px-3 py-2 font-medium text-ink">{it.itemName}</td>
-                              <td className="px-3 py-2 font-mono text-[11px] text-ink-muted">
-                                {it.fileName}
-                              </td>
-                              <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict">
-                                {formatIDR(it.allocatedBudget)}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                {(() => {
+                  const relatedLedgers = data.budgetLedgerHistories.filter(
+                    (l) =>
+                      l.budgetAllocationId === budgetDetailTarget.id ||
+                      (!l.budgetAllocationId &&
+                        cc &&
+                        l.costCenterCode === cc.code &&
+                        l.budgetType === budgetDetailTarget.budgetType),
+                  );
+
+                  const classifiedPlans = relatedPlans
+                    .map((p) => {
+                      const usedPortion = getPlanPortionOnAlloc(p);
+                      const isPlanOnHold =
+                        p.status !== "PR_APPROVED" &&
+                        p.status !== "CANCELLED" &&
+                        p.status !== "RELEASED" &&
+                        p.holdActivated !== false &&
+                        usedPortion > 0;
+                      const isDeferredOnly =
+                        p.holdActivated === false && p.status === "HOLD_BUDGET_SUBMITTED";
+                      const isApproved = p.status === "PR_APPROVED";
+                      const isCancelledOrReleased =
+                        p.status === "CANCELLED" || p.status === "RELEASED";
+                      return {
+                        plan: p,
+                        usedPortion,
+                        isPlanOnHold,
+                        isDeferredOnly,
+                        isApproved,
+                        isCancelledOrReleased,
+                      };
+                    })
+                    .sort((a, b) => {
+                      if (a.isPlanOnHold !== b.isPlanOnHold) return a.isPlanOnHold ? -1 : 1;
+                      return b.plan.createdAt.localeCompare(a.plan.createdAt);
+                    });
+
+                  const onHoldCount = classifiedPlans.filter((x) => x.isPlanOnHold).length;
+                  const approvedCount = classifiedPlans.filter((x) => x.isApproved).length;
+                  const cancelledCount = classifiedPlans.filter(
+                    (x) => x.isCancelledOrReleased || x.isDeferredOnly,
+                  ).length;
+
+                  const filteredPlans = classifiedPlans.filter((x) => {
+                    if (budgetDetailUsageFilter === "ON_HOLD") return x.isPlanOnHold;
+                    if (budgetDetailUsageFilter === "APPROVED") return x.isApproved;
+                    if (budgetDetailUsageFilter === "CANCELLED") {
+                      return x.isCancelledOrReleased || x.isDeferredOnly;
+                    }
+                    return true;
+                  });
+
+                  const totalMutationCount = relatedImportItems.length + relatedLedgers.length;
+
+                  return (
+                    <div className="space-y-3">
+                      <div className="flex items-center gap-1 border-b border-border">
+                        <button
+                          type="button"
+                          onClick={() => setBudgetDetailTab("usage")}
+                          className={`border-b-2 px-3 py-2 text-xs font-semibold transition-colors ${
+                            budgetDetailTab === "usage"
+                              ? "border-brand text-brand"
+                              : "border-transparent text-ink-secondary hover:text-ink"
+                          }`}
+                        >
+                          Penggunaan PR ({classifiedPlans.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setBudgetDetailTab("mutations")}
+                          className={`border-b-2 px-3 py-2 text-xs font-semibold transition-colors ${
+                            budgetDetailTab === "mutations"
+                              ? "border-brand text-brand"
+                              : "border-transparent text-ink-secondary hover:text-ink"
+                          }`}
+                        >
+                          Riwayat Import &amp; Mutasi ({totalMutationCount})
+                        </button>
+                      </div>
+
+                      {budgetDetailTab === "usage" ? (
+                        <div className="space-y-2.5">
+                          {classifiedPlans.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                              <button
+                                type="button"
+                                onClick={() => setBudgetDetailUsageFilter("ALL")}
+                                className={`rounded-[5px] border px-2.5 py-1 font-semibold transition-colors ${
+                                  budgetDetailUsageFilter === "ALL"
+                                    ? "border-brand bg-brand-subtle text-brand"
+                                    : "border-border bg-panel text-ink-secondary hover:bg-subtle"
+                                }`}
+                              >
+                                Semua ({classifiedPlans.length})
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setBudgetDetailUsageFilter("ON_HOLD")}
+                                className={`rounded-[5px] border px-2.5 py-1 font-semibold transition-colors ${
+                                  budgetDetailUsageFilter === "ON_HOLD"
+                                    ? "border-warning bg-warning-bg text-warning"
+                                    : "border-border bg-panel text-ink-secondary hover:bg-subtle"
+                                }`}
+                              >
+                                On Hold ({onHoldCount})
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setBudgetDetailUsageFilter("APPROVED")}
+                                className={`rounded-[5px] border px-2.5 py-1 font-semibold transition-colors ${
+                                  budgetDetailUsageFilter === "APPROVED"
+                                    ? "border-brand bg-brand-subtle text-brand"
+                                    : "border-border bg-panel text-ink-secondary hover:bg-subtle"
+                                }`}
+                              >
+                                PR Disetujui ({approvedCount})
+                              </button>
+                              {cancelledCount > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setBudgetDetailUsageFilter("CANCELLED")}
+                                  className={`rounded-[5px] border px-2.5 py-1 font-semibold transition-colors ${
+                                    budgetDetailUsageFilter === "CANCELLED"
+                                      ? "border-border-strong bg-subtle text-ink"
+                                      : "border-border bg-panel text-ink-secondary hover:bg-subtle"
+                                  }`}
+                                >
+                                  Lainnya / Batal ({cancelledCount})
+                                </button>
+                              )}
+                            </div>
+                          )}
+
+                          {filteredPlans.length === 0 ? (
+                            <p className="rounded-[6px] border border-border bg-subtle/40 px-3 py-4 text-center text-xs text-ink-muted">
+                              {classifiedPlans.length === 0
+                                ? "Belum ada penggunaan atau pengajuan PR pada mata anggaran ini."
+                                : "Tidak ada data penggunaan PR untuk filter status ini."}
+                            </p>
+                          ) : (
+                            <div className="overflow-x-auto rounded-[6px] border border-border">
+                              <table className="w-full border-collapse text-left text-xs">
+                                <thead>
+                                  <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                                    <th className="px-3 py-2">No. PR &amp; Tanggal</th>
+                                    <th className="px-3 py-2">Keperluan &amp; Pengaju</th>
+                                    <th className="px-3 py-2">Status</th>
+                                    <th className="px-3 py-2 text-right">Nominal</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-border">
+                                  {filteredPlans.map(
+                                    ({
+                                      plan: p,
+                                      usedPortion,
+                                      isPlanOnHold,
+                                      isDeferredOnly,
+                                      isApproved,
+                                      isCancelledOrReleased,
+                                    }) => {
+                                      const purposeTitle = p.linkedPr?.title?.trim() || p.title;
+                                      const justification =
+                                        p.linkedPr?.businessJustification?.trim();
+                                      const requestorName =
+                                        p.linkedPr?.createdByName || p.createdByName;
+
+                                      const statusBadge = isPlanOnHold ? (
+                                        <span className="inline-flex rounded-[4px] bg-warning-bg px-1.5 py-0.5 text-[10px] font-semibold text-warning">
+                                          Budget On Hold
+                                        </span>
+                                      ) : isDeferredOnly ? (
+                                        <span className="inline-flex rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-secondary">
+                                          Rencana Tersimpan
+                                        </span>
+                                      ) : isApproved ? (
+                                        <span className="inline-flex rounded-[4px] bg-brand-subtle px-1.5 py-0.5 text-[10px] font-semibold text-brand">
+                                          PR Disetujui
+                                        </span>
+                                      ) : p.status === "CANCELLED" ? (
+                                        <span className="inline-flex rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+                                          Dibatalkan
+                                        </span>
+                                      ) : p.status === "RELEASED" ? (
+                                        <span className="inline-flex rounded-[4px] bg-danger-bg px-1.5 py-0.5 text-[10px] font-semibold text-danger">
+                                          Dilepas (PR Ditolak)
+                                        </span>
+                                      ) : (
+                                        <span className="inline-flex rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-secondary">
+                                          {p.status}
+                                        </span>
+                                      );
+
+                                      return (
+                                        <tr
+                                          key={p.id}
+                                          className={isPlanOnHold ? "bg-warning-bg/20" : "bg-panel"}
+                                        >
+                                          <td className="px-3 py-2.5 align-top whitespace-nowrap">
+                                            <p className="font-mono font-semibold text-brand">
+                                              {p.linkedPr?.prNumber ?? p.planCode}
+                                            </p>
+                                            {p.linkedPr?.prNumber && (
+                                              <p className="font-mono text-[10px] text-ink-muted">
+                                                {p.planCode}
+                                              </p>
+                                            )}
+                                            <p className="mt-0.5 text-[10px] text-ink-muted">
+                                              {formatDateTimeID(p.createdAt)}
+                                            </p>
+                                          </td>
+                                          <td className="px-3 py-2.5 align-top text-ink">
+                                            <p className="font-medium text-ink">{purposeTitle}</p>
+                                            {justification && (
+                                              <p className="mt-0.5 line-clamp-2 text-[10px] text-ink-secondary">
+                                                {justification}
+                                              </p>
+                                            )}
+                                            {requestorName && (
+                                              <p className="mt-0.5 text-[10px] text-ink-muted">
+                                                Oleh: {requestorName}
+                                              </p>
+                                            )}
+                                          </td>
+                                          <td className="px-3 py-2.5 align-top whitespace-nowrap">
+                                            <div>{statusBadge}</div>
+                                            {isPlanOnHold && p.linkedPr?.status && (
+                                              <p className="mt-0.5 text-[10px] text-ink-muted">
+                                                {getPrStageBadge(p.linkedPr.status)}
+                                              </p>
+                                            )}
+                                          </td>
+                                          <td className="px-3 py-2.5 align-top text-right font-mono font-semibold tabular-nums-strict whitespace-nowrap">
+                                            {isCancelledOrReleased ? (
+                                              <div className="text-ink-muted line-through">
+                                                {formatIDR(p.linkedPr?.estimatedAmount ?? p.estimatedAmount)}
+                                              </div>
+                                            ) : (
+                                              <div
+                                                className={
+                                                  isPlanOnHold
+                                                    ? "text-warning"
+                                                    : isApproved
+                                                      ? "text-brand"
+                                                      : "text-ink-muted"
+                                                }
+                                              >
+                                                {(isPlanOnHold || isApproved) && usedPortion > 0
+                                                  ? `-${formatIDR(usedPortion)}`
+                                                  : formatIDR(usedPortion)}
+                                              </div>
+                                            )}
+                                            {isDeferredOnly && (
+                                              <div className="text-[10px] font-normal text-ink-muted">
+                                                Belum memotong saldo
+                                              </div>
+                                            )}
+                                          </td>
+                                        </tr>
+                                      );
+                                    },
+                                  )}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="space-y-4">
+                          {relatedLedgers.length > 0 && (
+                            <div>
+                              <h4 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-ink-secondary">
+                                Log Mutasi Saldo ({relatedLedgers.length})
+                              </h4>
+                              <div className="overflow-x-auto rounded-[6px] border border-border">
+                                <table className="w-full border-collapse text-left text-xs">
+                                  <thead>
+                                    <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                                      <th className="px-3 py-2">Waktu</th>
+                                      <th className="px-3 py-2">Keterangan Mutasi</th>
+                                      <th className="px-3 py-2 text-right">Delta</th>
+                                      <th className="px-3 py-2 text-right">Saldo Akhir</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-border">
+                                    {relatedLedgers.slice(0, 20).map((lg) => (
+                                      <tr key={lg.id} className="bg-panel">
+                                        <td className="px-3 py-2 align-top text-[10px] text-ink-muted whitespace-nowrap">
+                                          <div>{formatDateTimeID(lg.createdAt)}</div>
+                                          <div className="font-mono text-ink-secondary">
+                                            @{lg.actorUsername}
+                                          </div>
+                                        </td>
+                                        <td className="px-3 py-2 align-top text-ink">
+                                          <span className="mr-1.5 inline-flex rounded-[3px] bg-subtle px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink-secondary">
+                                            {lg.movementType}
+                                          </span>
+                                          <span className="text-[11px] text-ink-secondary">
+                                            {lg.notes}
+                                          </span>
+                                        </td>
+                                        <td
+                                          className={`px-3 py-2 align-top text-right font-mono font-semibold tabular-nums-strict whitespace-nowrap ${
+                                            lg.amountDelta > 0
+                                              ? "text-success"
+                                              : lg.amountDelta < 0
+                                                ? "text-warning"
+                                                : "text-ink-muted"
+                                          }`}
+                                        >
+                                          {lg.amountDelta > 0
+                                            ? `+${formatIDR(lg.amountDelta)}`
+                                            : lg.amountDelta < 0
+                                              ? `-${formatIDR(Math.abs(lg.amountDelta))}`
+                                              : formatIDR(0)}
+                                        </td>
+                                        <td className="px-3 py-2 align-top text-right font-mono text-ink tabular-nums-strict whitespace-nowrap">
+                                          {formatIDR(lg.balanceAfter)}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </div>
+                          )}
+
+                          {relatedImportItems.length > 0 && (
+                            <div>
+                              <h4 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-ink-secondary">
+                                Rincian Mata Anggaran (Hasil Import Disetujui)
+                              </h4>
+                              <div className="overflow-x-auto rounded-[6px] border border-border">
+                                <table className="w-full border-collapse text-left text-xs">
+                                  <thead>
+                                    <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                                      <th className="px-3 py-2">Nama Anggaran</th>
+                                      <th className="px-3 py-2">Sumber File</th>
+                                      <th className="px-3 py-2 text-right">Nominal</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-border">
+                                    {relatedImportItems.map((it, idx) => (
+                                      <tr key={idx}>
+                                        <td className="px-3 py-2 font-medium text-ink">
+                                          {it.itemName}
+                                        </td>
+                                        <td className="px-3 py-2 font-mono text-[11px] text-ink-muted">
+                                          {it.fileName}
+                                        </td>
+                                        <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums-strict">
+                                          {formatIDR(it.allocatedBudget)}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </div>
+                          )}
+
+                          {relatedLedgers.length === 0 && relatedImportItems.length === 0 && (
+                            <p className="rounded-[6px] border border-border bg-subtle/40 px-3 py-4 text-center text-xs text-ink-muted">
+                              Belum ada riwayat import atau mutasi saldo pada mata anggaran ini.
+                            </p>
+                          )}
+                        </div>
+                      )}
                     </div>
-                  </div>
-                )}
-
-                <div>
-                  <h3 className="mb-2 text-xs font-semibold text-ink">
-                    Riwayat Penggunaan Anggaran ({relatedPlans.length})
-                  </h3>
-                  {relatedPlans.length === 0 ? (
-                    <p className="rounded-[6px] border border-border bg-subtle/40 px-3 py-3 text-xs text-ink-muted">
-                      Belum ada penggunaan atau pengajuan pada mata anggaran ini.
-                    </p>
-                  ) : (
-                    <div className="overflow-x-auto rounded-[6px] border border-border">
-                      <table className="w-full border-collapse text-left text-xs">
-                        <thead>
-                          <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
-                            <th className="px-3 py-2">Kode</th>
-                            <th className="px-3 py-2">Keterangan Pemakaian</th>
-                            <th className="px-3 py-2">Status</th>
-                            <th className="px-3 py-2 text-right">Nominal</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-border">
-                          {relatedPlans.map((p) => {
-                            const usedPortion = getPlanPortionOnAlloc(p);
-                            const isPlanOnHold =
-                              p.status !== "PR_APPROVED" &&
-                              p.status !== "CANCELLED" &&
-                              p.status !== "RELEASED" &&
-                              p.holdActivated !== false &&
-                              usedPortion > 0;
-                            const isDeferredOnly =
-                              p.holdActivated === false &&
-                              p.status === "HOLD_BUDGET_SUBMITTED";
-                            const purposeTitle = p.linkedPr?.title?.trim() || p.title;
-                            const justification = p.linkedPr?.businessJustification?.trim();
-                            const requestorName = p.linkedPr?.createdByName || p.createdByName;
-
-                            const statusBadge = isPlanOnHold ? (
-                              <span className="inline-flex rounded-[4px] bg-warning-bg px-1.5 py-0.5 text-[10px] font-semibold text-warning">
-                                Budget On Hold
-                              </span>
-                            ) : isDeferredOnly ? (
-                              <span className="inline-flex rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-secondary">
-                                Rencana Tersimpan
-                              </span>
-                            ) : p.status === "PR_APPROVED" ? (
-                              <span className="inline-flex rounded-[4px] bg-brand-subtle px-1.5 py-0.5 text-[10px] font-semibold text-brand">
-                                PR Disetujui
-                              </span>
-                            ) : p.status === "CANCELLED" ? (
-                              <span className="inline-flex rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
-                                Dibatalkan
-                              </span>
-                            ) : p.status === "RELEASED" ? (
-                              <span className="inline-flex rounded-[4px] bg-danger-bg px-1.5 py-0.5 text-[10px] font-semibold text-danger">
-                                Dilepas (PR Ditolak)
-                              </span>
-                            ) : (
-                              <span className="inline-flex rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-secondary">
-                                {p.status}
-                              </span>
-                            );
-
-                            return (
-                              <tr key={p.id}>
-                                <td className="px-3 py-2.5 align-top whitespace-nowrap">
-                                  <p className="font-mono font-semibold text-brand">
-                                    {p.linkedPr?.prNumber ?? p.planCode}
-                                  </p>
-                                  {p.linkedPr?.prNumber && (
-                                    <p className="font-mono text-[10px] text-ink-muted">
-                                      {p.planCode}
-                                    </p>
-                                  )}
-                                </td>
-                                <td className="px-3 py-2.5 align-top text-ink">
-                                  <p className="font-medium text-ink">{purposeTitle}</p>
-                                  {justification && (
-                                    <p className="mt-0.5 line-clamp-2 text-[10px] text-ink-secondary">
-                                      {justification}
-                                    </p>
-                                  )}
-                                  {requestorName && (
-                                    <p className="mt-0.5 text-[10px] text-ink-muted">
-                                      Oleh: {requestorName}
-                                    </p>
-                                  )}
-                                </td>
-                                <td className="px-3 py-2.5 align-top whitespace-nowrap">
-                                  <div>{statusBadge}</div>
-                                  {isPlanOnHold && p.linkedPr?.status && (
-                                    <p className="mt-0.5 text-[10px] text-ink-muted">
-                                      {getPrStageBadge(p.linkedPr.status)}
-                                    </p>
-                                  )}
-                                </td>
-                                <td className="px-3 py-2.5 align-top text-right font-mono font-semibold tabular-nums-strict whitespace-nowrap">
-                                  <div
-                                    className={
-                                      isPlanOnHold
-                                        ? "text-warning"
-                                        : p.status === "PR_APPROVED"
-                                          ? "text-brand"
-                                          : "text-ink-muted"
-                                    }
-                                  >
-                                    {formatIDR(usedPortion)}
-                                  </div>
-                                  {isDeferredOnly && (
-                                    <div className="text-[10px] font-normal text-ink-muted">
-                                      Belum memotong saldo
-                                    </div>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
+                  );
+                })()}
 
                 <div className="flex justify-end border-t border-border pt-3">
                   <button
@@ -5390,6 +5615,8 @@ export function BudgetingConsole() {
               onClick={() => {
                 const target = openAllocMenu.alloc;
                 setOpenAllocMenu(null);
+                setBudgetDetailTab("usage");
+                setBudgetDetailUsageFilter("ALL");
                 setBudgetDetailTarget(target);
               }}
               className="flex w-full items-center gap-2 rounded-[5px] px-3 py-2 text-left text-xs font-medium text-ink transition-colors hover:bg-subtle"
