@@ -246,6 +246,8 @@ export function PrConsole() {
   const [existingAttachments, setExistingAttachments] = useState<PrAttachmentRow[]>([]);
   const [revisionBanner, setRevisionBanner] = useState<string | null>(null);
   const [wizardError, setWizardError] = useState<string | null>(null);
+  const [wizardFieldErrors, setWizardFieldErrors] = useState<Record<string, string>>({});
+  const [floatingError, setFloatingError] = useState<string | null>(null);
 
   // Form fields UR & PR
   const [orgUnitId, setOrgUnitId] = useState("");
@@ -380,18 +382,48 @@ export function PrConsole() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [catalogPickerTargetIdx, showSubmitConfirm]);
 
+  useEffect(() => {
+    if (!floatingError) return;
+    const timer = window.setTimeout(() => setFloatingError(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [floatingError]);
+
+  const reportWizardFieldError = (
+    message: string,
+    fieldKey?: string,
+    elementId?: string,
+  ) => {
+    setWizardError(message);
+    setFloatingError(message);
+    setWizardFieldErrors(fieldKey ? { [fieldKey]: message } : {});
+    if (elementId) {
+      window.setTimeout(() => {
+        const el = document.getElementById(elementId);
+        if (el) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+          if ("focus" in el && typeof (el as HTMLElement).focus === "function") {
+            (el as HTMLElement).focus();
+          }
+        }
+      }, 30);
+    }
+  };
+
+  const clearWizardFieldError = (fieldKey: string) => {
+    setWizardFieldErrors((prev) => {
+      if (!(fieldKey in prev)) return prev;
+      const next = { ...prev };
+      delete next[fieldKey];
+      return next;
+    });
+  };
+
   const startNewPrFromPlan = (plan: EligiblePlan) => {
     setShowPlanPicker(false);
     setShowSubmitConfirm(false);
     setEditingPrId(null);
     const resolvedDiv =
-      plan.defaultDivisionLabel ||
-      (() => {
-        const divNode = ccHierarchy.find((c) => c.id === plan.defaultDivisionId);
-        return divNode
-          ? `${divNode.code} — ${divNode.ownName}`
-          : `${plan.costCenterCode} — ${plan.costCenterName}`;
-      })();
+      plan.defaultDivisionLabel || `${plan.costCenterCode} — ${plan.costCenterName}`;
     setActivePlan({
       id: plan.id,
       code: plan.planCode,
@@ -417,6 +449,8 @@ export function PrConsole() {
     setSuppFiles([]);
     setRevisionBanner(null);
     setWizardError(null);
+    setWizardFieldErrors({});
+    setFloatingError(null);
     setWizardStep(1);
     setWizardOpen(true);
   };
@@ -425,19 +459,15 @@ export function PrConsole() {
     setShowSubmitConfirm(false);
     setEditingPrId(pr.id);
     const resolvedDiv =
-      pr.divisionName ||
-      (() => {
-        const divNode = ccHierarchy.find((c) => c.id === pr.divisionCostCenterId);
-        return divNode
-          ? `${divNode.code} — ${divNode.ownName}`
-          : `${pr.costCenterCode} — ${pr.costCenterName}`;
-      })();
+      pr.costCenterCode && pr.costCenterName && pr.costCenterName !== "-"
+        ? `${pr.costCenterCode} — ${pr.costCenterName}`
+        : (pr.divisionName || `${pr.costCenterCode} — ${pr.costCenterName}`);
     setActivePlan({
       id: pr.budgetPlanId,
       code: pr.budgetPlanCode,
       title: pr.budgetPlanTitle,
       budgetName: pr.budgetName || pr.budgetPlanTitle,
-      holdAmount: pr.budgetHoldAmount,
+      holdAmount: pr.budgetModalAmount ?? pr.budgetHoldAmount,
       remainingBudget: pr.remainingBudget ?? 0,
       budgetType: pr.budgetType,
       costCenterLabel: `${pr.costCenterCode} - ${pr.costCenterName}`,
@@ -495,6 +525,8 @@ export function PrConsole() {
         : null,
     );
     setWizardError(null);
+    setWizardFieldErrors({});
+    setFloatingError(null);
     setWizardStep(1);
     setWizardOpen(true);
   };
@@ -618,47 +650,68 @@ export function PrConsole() {
 
   const handleProceedToPr = () => {
     if (!isUrComplete) {
-      setWizardError(urValidationError);
+      reportWizardFieldError(urValidationError ?? "Lengkapi seluruh field wajib UR terlebih dahulu.");
       return;
     }
     setWizardError(null);
+    setWizardFieldErrors({});
+    setFloatingError(null);
     setWizardStep(2);
   };
 
   const handleRequestSubmitConfirm = () => {
     if (!activePlan) return;
     if (!isUrComplete) {
-      setWizardError(urValidationError);
+      setWizardStep(1);
+      reportWizardFieldError(urValidationError ?? "Lengkapi seluruh field wajib UR terlebih dahulu.");
       return;
     }
     if (title.trim().length < 3) {
-      setWizardError("Judul PR wajib diisi minimal 3 karakter.");
+      reportWizardFieldError(
+        "Judul PR wajib diisi minimal 3 karakter.",
+        "title",
+        "pr-title",
+      );
       return;
     }
     if (deliveryLocation.trim().length < 3) {
-      setWizardError("Lokasi Pengiriman / Pelaksanaan wajib diisi minimal 3 karakter.");
+      reportWizardFieldError(
+        "Lokasi Pengiriman / Pelaksanaan wajib diisi minimal 3 karakter.",
+        "deliveryLocation",
+        "pr-location",
+      );
       return;
     }
     for (let i = 0; i < urItems.length; i++) {
       const price = Number(urItems[i].unitPriceText);
       if (!Number.isFinite(price) || price <= 0) {
-        setWizardError(
+        reportWizardFieldError(
           `${urItems.length > 1 ? `Item #${i + 1}: ` : ""}Estimasi Harga Satuan wajib diisi dan lebih dari Rp 0.`,
+          `itemPrice-${i}`,
+          `pr-item-price-${i}`,
         );
         return;
       }
     }
     if (effectiveEstimate <= 0) {
-      setWizardError("Total Estimasi Nilai PR harus lebih besar dari Rp 0.");
+      reportWizardFieldError(
+        "Total Estimasi Nilai PR harus lebih besar dari Rp 0.",
+        "itemPrice-0",
+        "pr-item-price-0",
+      );
       return;
     }
     if (exceedsHold) {
-      setWizardError(
+      reportWizardFieldError(
         `HARD BLOCK ANGGARAN: Estimasi PR (${formatIDR(effectiveEstimate)}) melebihi Budget Hold (${formatIDR(activePlan.holdAmount)}).`,
+        "estimate",
+        "pr-manual-est",
       );
       return;
     }
     setWizardError(null);
+    setWizardFieldErrors({});
+    setFloatingError(null);
     setShowSubmitConfirm(true);
   };
 
@@ -722,7 +775,9 @@ export function PrConsole() {
       };
       if (!res.ok || !json.ok) {
         setShowSubmitConfirm(false);
-        setWizardError(json.error ?? "Gagal memproses PR.");
+        const errMsg = json.error ?? "Gagal memproses PR.";
+        setWizardError(errMsg);
+        setFloatingError(errMsg);
         return;
       }
       setNotice({
@@ -730,6 +785,8 @@ export function PrConsole() {
         text: json.budgetWarning ?? json.message ?? "PR berhasil diproses.",
       });
       setShowSubmitConfirm(false);
+      setFloatingError(null);
+      setWizardFieldErrors({});
       setWizardOpen(false);
       await loadData();
     } finally {
@@ -2037,10 +2094,22 @@ export function PrConsole() {
                         id="pr-title"
                         type="text"
                         value={title}
-                        onChange={(e) => setTitle(e.target.value)}
+                        onChange={(e) => {
+                          setTitle(e.target.value);
+                          clearWizardFieldError("title");
+                        }}
                         placeholder="Masukkan judul pengadaan / PR"
-                        className="field-control-sm"
+                        className={
+                          wizardFieldErrors.title
+                            ? "field-control-sm border-danger ring-2 ring-danger/20"
+                            : "field-control-sm"
+                        }
                       />
+                      {wizardFieldErrors.title && (
+                        <p className="mt-1 text-xs font-semibold text-danger">
+                          {wizardFieldErrors.title}
+                        </p>
+                      )}
                     </div>
 
                     {/* Lokasi Pengiriman / Pelaksanaan (Wajib diisi) */}
@@ -2053,10 +2122,22 @@ export function PrConsole() {
                         type="text"
                         required
                         value={deliveryLocation}
-                        onChange={(e) => setDeliveryLocation(e.target.value)}
+                        onChange={(e) => {
+                          setDeliveryLocation(e.target.value);
+                          clearWizardFieldError("deliveryLocation");
+                        }}
                         placeholder="Contoh: Gedung Head Office Lt. 5, Jakarta Selatan"
-                        className="field-control-sm"
+                        className={
+                          wizardFieldErrors.deliveryLocation
+                            ? "field-control-sm border-danger ring-2 ring-danger/20"
+                            : "field-control-sm"
+                        }
                       />
+                      {wizardFieldErrors.deliveryLocation && (
+                        <p className="mt-1 text-xs font-semibold text-danger">
+                          {wizardFieldErrors.deliveryLocation}
+                        </p>
+                      )}
                     </div>
 
                     {/* Estimasi Nilai PR - Otomatis dari Total Estimasi Nilai seluruh item */}
@@ -2133,17 +2214,28 @@ export function PrConsole() {
                               </td>
                               <td className="px-3 py-2">
                                 <NominalInput
+                                  id={`pr-item-price-${idx}`}
                                   aria-label={`Estimasi harga satuan item ${idx + 1}`}
                                   value={it.unitPriceText}
-                                  onValueChange={(v) =>
+                                  onValueChange={(v) => {
                                     updateUrItem(idx, {
                                       unitPriceText: v,
                                       unitPrice: Number(v || 0),
-                                    })
-                                  }
+                                    });
+                                    clearWizardFieldError(`itemPrice-${idx}`);
+                                  }}
                                   placeholder="Contoh: 15.000.000"
-                                  className="field-control-sm font-mono"
+                                  className={
+                                    wizardFieldErrors[`itemPrice-${idx}`]
+                                      ? "field-control-sm border-danger font-mono ring-2 ring-danger/20"
+                                      : "field-control-sm font-mono"
+                                  }
                                 />
+                                {wizardFieldErrors[`itemPrice-${idx}`] && (
+                                  <p className="mt-1 text-[11px] font-semibold text-danger">
+                                    {wizardFieldErrors[`itemPrice-${idx}`]}
+                                  </p>
+                                )}
                                 {it.source === "CATALOG" && it.catalogUnitPrice > 0 && (
                                   <p className="mt-1 font-mono text-[10px] text-ink-muted">
                                     Harga Katalog: {formatIDR(it.catalogUnitPrice)}
@@ -2199,6 +2291,16 @@ export function PrConsole() {
                   </p>
                 )}
 
+                {wizardError && (
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2 rounded-[6px] border border-danger/50 bg-danger-bg px-3.5 py-2.5 text-xs font-semibold text-danger"
+                  >
+                    <WarningCircle size={16} weight="fill" className="mt-0.5 shrink-0" aria-hidden="true" />
+                    <span>{wizardError}</span>
+                  </div>
+                )}
+
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
                   <button
                     type="button"
@@ -2230,6 +2332,26 @@ export function PrConsole() {
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* FLOATING ERROR TOAST (selalu terlihat tanpa perlu scroll ke atas) */}
+      {floatingError && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="calpadia-toast-in fixed top-5 right-5 z-[80] flex max-w-md items-start gap-2.5 rounded-[8px] border border-danger/60 bg-danger-bg px-4 py-3 text-xs font-semibold text-danger shadow-2xl"
+        >
+          <WarningCircle size={18} weight="fill" className="mt-0.5 shrink-0" aria-hidden="true" />
+          <div className="flex-1 leading-relaxed">{floatingError}</div>
+          <button
+            type="button"
+            aria-label="Tutup notifikasi error"
+            onClick={() => setFloatingError(null)}
+            className="shrink-0 rounded-[4px] p-0.5 text-danger/80 hover:bg-danger/10 hover:text-danger"
+          >
+            <X size={15} weight="bold" aria-hidden="true" />
+          </button>
         </div>
       )}
 

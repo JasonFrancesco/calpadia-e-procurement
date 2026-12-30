@@ -88,10 +88,12 @@ export async function GET() {
         costCenterName: cc?.name ?? "-",
         remainingBudget,
         defaultOrgUnitId: cc?.subSubUnitId ?? cc?.subUnitId ?? cc?.unitId ?? "",
-        defaultDivisionId: divCc?.id ?? "",
-        defaultDivisionLabel: divCc
-          ? `${divCc.code} — ${divCc.ownName}`
-          : (cc?.unitName ?? "-"),
+        defaultDivisionId: cc?.id ?? divCc?.id ?? "",
+        defaultDivisionLabel: cc
+          ? `${cc.code} — ${cc.name}`
+          : divCc
+            ? `${divCc.code} — ${divCc.name}`
+            : "-",
         defaultDepartmentId: cc && cc.levelType !== "UNIT" ? cc.id : "",
       };
     });
@@ -112,10 +114,10 @@ export async function GET() {
     const linkedHps = hpsByPr.get(pr.id);
     return {
       ...pr,
-      divisionCostCenterId: pr.divisionCostCenterId ?? divCc?.id ?? null,
-      divisionName:
-        pr.divisionName ??
-        (divCc ? `${divCc.code} — ${divCc.ownName}` : (cc?.unitName ?? null)),
+      divisionCostCenterId: cc?.id ?? pr.divisionCostCenterId ?? divCc?.id ?? null,
+      divisionName: cc
+        ? `${cc.code} — ${cc.name}`
+        : (pr.divisionName ?? (divCc ? `${divCc.code} — ${divCc.name}` : null)),
       budgetPlanCode: plan?.planCode ?? "-",
       budgetPlanTitle: plan?.title ?? "-",
       budgetName: plan?.budgetName || alloc?.budgetName || plan?.title || "-",
@@ -412,10 +414,12 @@ export async function POST(request: Request) {
       if (divisionCc.levelType === "UNIT" || !divisionCc.parentCostCenterId) break;
       divisionCc = ccLookup.get(divisionCc.parentCostCenterId);
     }
-    const resolvedDivisionId = divisionCc?.id ?? null;
-    const resolvedDivisionName = divisionCc
-      ? `${divisionCc.code} — ${divisionCc.ownName}`
-      : (planCc?.unitName ?? null);
+    const resolvedDivisionId = planCc?.id ?? divisionCc?.id ?? null;
+    const resolvedDivisionName = planCc
+      ? `${planCc.code} — ${planCc.name}`
+      : divisionCc
+        ? `${divisionCc.code} — ${divisionCc.name}`
+        : null;
 
     const nonEmptyItems = parsedItems.filter(
       (it) =>

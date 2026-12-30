@@ -194,10 +194,16 @@ export function settleBudgetHoldOnPrApproved(params: {
     };
   }
 
-  // Realisasi mengikuti nominal PR: prioritaskan Reguler dulu, baru Ad-hoc untuk kekurangannya
-  const realizedRegular = Math.min(heldRegular, finalPrAmount);
+  // Realisasi mengikuti nominal PR: jika Requestor mengajukan Nominal Ad-hoc, pertahankan pemakaian Ad-hoc yang sudah di-hold dulu
+  const preferAdhocFirst =
+    typeof plan.plannedAdhocAmount === "number" && plan.plannedAdhocAmount > 0 && heldAdhocTotal > 0;
+  const realizedAdhocTarget = preferAdhocFirst
+    ? Math.min(heldAdhocTotal, finalPrAmount)
+    : Math.max(0, finalPrAmount - Math.min(heldRegular, finalPrAmount));
+  const realizedRegular = preferAdhocFirst
+    ? Math.max(0, finalPrAmount - realizedAdhocTarget)
+    : Math.min(heldRegular, finalPrAmount);
   const surplusRegular = Math.max(0, heldRegular - realizedRegular);
-  const realizedAdhocTarget = Math.max(0, finalPrAmount - realizedRegular);
   const surplusAdhocTotal = Math.max(0, heldAdhocTotal - realizedAdhocTarget);
   const releasedSurplus = surplusRegular + surplusAdhocTotal;
 
@@ -426,8 +432,17 @@ export function applyOrUpdateBudgetHoldOnPrSubmit(params: {
     }
   }
 
-  // 2) Kunci hold baru tepat sebesar targetAmount (prioritas Mata Anggaran reguler dulu, sisanya Ad-hoc)
-  const needRegular = Math.min(effectiveRegularAvail, targetAmount);
+  // 2) Kunci hold baru tepat sebesar targetAmount.
+  // Jika Requestor mengisi Nominal Ad-hoc pada form Ajukan Budget, Ad-hoc tersebut dipakai & dikurangi real-time lebih dulu,
+  // lalu sisanya mengambil dari Mata Anggaran reguler (sehingga saldo Ad-hoc langsung berkurang real-time saat Submit PR).
+  const requestedAdhocToUse =
+    typeof plan.plannedAdhocAmount === "number" && plan.plannedAdhocAmount > 0
+      ? Math.min(usableAdhoc, targetAmount)
+      : 0;
+  const needRegular = Math.min(
+    effectiveRegularAvail,
+    Math.max(0, targetAmount - requestedAdhocToUse),
+  );
   const needAdhoc = Math.max(0, targetAmount - needRegular);
 
   if (regularAlloc && needRegular > 0) {
