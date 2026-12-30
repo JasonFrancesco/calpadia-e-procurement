@@ -480,6 +480,7 @@ export function BudgetingConsole() {
   const [impFormError, setImpFormError] = useState<string | null>(null);
   const [impSubmitting, setImpSubmitting] = useState(false);
   const [impTypeFilter, setImpTypeFilter] = useState<"ALL" | "CAPEX" | "OPEX" | "ADHOC">("ALL");
+  const [ccDetailTargetId, setCcDetailTargetId] = useState<string | null>(null);
   const [budgetDetailTarget, setBudgetDetailTarget] = useState<BudgetAllocation | null>(null);
   const [openAllocMenu, setOpenAllocMenu] = useState<{
     alloc: BudgetAllocation;
@@ -586,6 +587,7 @@ export function BudgetingConsole() {
         setOpenAllocMenu(null);
         setEditAllocTarget(null);
         setDeleteAllocTarget(null);
+        setCcDetailTargetId(null);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -2810,8 +2812,7 @@ export function BudgetingConsole() {
               const visibleKids = (importChildrenByParent.get(cc.id) ?? []).filter((k) =>
                 isCcVisibleInImport(k.id),
               );
-              const ccAllocs = allocsByCc.get(cc.id) ?? [];
-              if (visibleKids.length > 0 || ccAllocs.length > 1) {
+              if (visibleKids.length > 0) {
                 expandableImportIds.push(cc.id);
               }
             }
@@ -2837,22 +2838,14 @@ export function BudgetingConsole() {
               }
             };
 
-            type ImportTreeRow =
-              | {
-                  kind: "CC";
-                  cc: CostCenter;
-                  depth: number;
-                  childCcCount: number;
-                  directAllocs: BudgetAllocation[];
-                  hasExpandable: boolean;
-                  isExpanded: boolean;
-                }
-              | {
-                  kind: "ALLOC";
-                  cc: CostCenter;
-                  alloc: BudgetAllocation;
-                  depth: number;
-                };
+            type ImportTreeRow = {
+              cc: CostCenter;
+              depth: number;
+              childCcCount: number;
+              directAllocs: BudgetAllocation[];
+              hasExpandable: boolean;
+              isExpanded: boolean;
+            };
 
             const importTreeRows: ImportTreeRow[] = [];
             const visitedImport = new Set<string>();
@@ -2864,12 +2857,11 @@ export function BudgetingConsole() {
                 .filter((k) => isCcVisibleInImport(k.id))
                 .sort((a, b) => a.code.localeCompare(b.code));
               const directAllocs = allocsByCc.get(cc.id) ?? [];
-              const hasExpandable = visibleKids.length > 0 || directAllocs.length > 1;
+              const hasExpandable = visibleKids.length > 0;
               const isExpanded =
                 hasExpandable && (impTypeFilter !== "ALL" || expandedImportCcIds.has(cc.id));
 
               importTreeRows.push({
-                kind: "CC",
                 cc,
                 depth,
                 childCcCount: visibleKids.length,
@@ -2879,16 +2871,6 @@ export function BudgetingConsole() {
               });
 
               if (isExpanded) {
-                if (directAllocs.length > 1) {
-                  for (const alloc of directAllocs) {
-                    importTreeRows.push({
-                      kind: "ALLOC",
-                      cc,
-                      alloc,
-                      depth: depth + 1,
-                    });
-                  }
-                }
                 for (const kid of visibleKids) {
                   walkImportTree(kid, depth + 1);
                 }
@@ -2915,7 +2897,7 @@ export function BudgetingConsole() {
                         Data Anggaran per Cost Center ({impYear})
                       </h2>
                       <p className="mt-0.5 text-xs text-ink-secondary">
-                        Gabungan pagu Cost Center (Pagu, Bawahan, Total Pagu, Sisa Tersedia) dengan rincian Mata Anggaran aktif dalam tampilan folder. Klik ikon <strong className="text-ink">titik tiga (⋮)</strong> untuk Lihat Detail, Edit, atau Delete.
+                        Ringkasan pagu per Cost Center dalam tampilan folder. Klik tombol <strong className="text-ink">Detail</strong> untuk melihat rincian Tipe Anggaran, Nama Anggaran, Kuartal, Nilai Mata Anggaran, serta aksi Edit/Delete.
                       </p>
                     </div>
                     <div className="flex shrink-0 flex-wrap items-center gap-5 lg:justify-end">
@@ -3138,122 +3120,39 @@ export function BudgetingConsole() {
                   )}
                 </div>
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[1220px] border-collapse text-left text-xs">
+                  <table className="w-full min-w-[780px] border-collapse text-left text-xs">
                     <thead>
                       <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
-                        <th className="px-4 py-2.5 align-top">Kode CC</th>
-                        <th className="px-4 py-2.5 align-top">Nama Unit</th>
-                        <th className="px-4 py-2.5 text-right align-top">
+                        <th className="px-4 py-3 align-top">Kode CC</th>
+                        <th className="px-4 py-3 align-top">Nama Unit</th>
+                        <th className="px-4 py-3 text-right align-top">
                           <div>Pagu Sendiri</div>
                           <div className="text-[10px] font-normal text-ink-muted">Khusus level ini</div>
                         </th>
-                        <th className="px-4 py-2.5 text-right align-top">
+                        <th className="px-4 py-3 text-right align-top">
                           <div>Total dari Bawahan</div>
-                          <div className="text-[10px] font-normal text-ink-muted">Sub unit dan sub sub unit dibawahnya</div>
+                          <div className="text-[10px] font-normal text-ink-muted">Sub unit &amp; sub sub unit di bawahnya</div>
                         </th>
-                        <th className="px-4 py-2.5 text-right align-top">
+                        <th className="px-4 py-3 text-right align-top">
                           <div>Total Pagu</div>
                           <div className="text-[10px] font-normal text-ink-muted">Sendiri + Bawahan</div>
                         </th>
-                        <th className="px-4 py-2.5 text-right align-top">
+                        <th className="px-4 py-3 text-right align-top">
                           <div>Sisa Tersedia</div>
                           <div className="text-[10px] font-normal text-ink-muted">Belum terpakai / di-hold</div>
                         </th>
-                        <th className="px-4 py-2.5 align-top">Tipe Anggaran</th>
-                        <th className="px-4 py-2.5 align-top">Nama Anggaran</th>
-                        <th className="px-4 py-2.5 align-top">Kuartal</th>
-                        <th className="px-4 py-2.5 text-right align-top">
-                          <div>Nilai Mata Anggaran</div>
-                          <div className="text-[10px] font-normal text-ink-muted">Nominal pos ini</div>
-                        </th>
-                        <th className="px-4 py-2.5 text-right align-top">Detail</th>
+                        <th className="px-4 py-3 text-right align-top">Detail</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
                       {importTreeRows.length === 0 ? (
                         <tr>
-                          <td colSpan={11} className="px-4 py-8 text-center text-ink-secondary">
+                          <td colSpan={7} className="px-4 py-8 text-center text-ink-secondary">
                             Belum ada data Cost Center atau anggaran aktif untuk tahun {impYear}.
                           </td>
                         </tr>
                       ) : (
                         importTreeRows.map((row) => {
-                          if (row.kind === "ALLOC") {
-                            const { alloc } = row;
-                            const remaining = Math.max(
-                              0,
-                              alloc.allocatedAmount - alloc.realizedAmount - alloc.heldAmount,
-                            );
-                            const isPureAdhoc = alloc.budgetType === "ADHOC";
-                            const namaAnggaranSummary = isPureAdhoc
-                              ? "Ad-hoc"
-                              : alloc.budgetName || `Anggaran ${alloc.budgetType} ${alloc.fiscalYear}`;
-
-                            return (
-                              <tr key={`alloc:${alloc.id}`} className="bg-subtle/15 hover:bg-subtle/40">
-                                <td className="px-4 py-2 whitespace-nowrap" />
-                                <td className="px-4 py-2 text-ink-muted">
-                                  <div
-                                    style={{ paddingLeft: `${row.depth * 20}px` }}
-                                    className="flex items-center gap-1.5 text-[11px]"
-                                  >
-                                    <span aria-hidden="true">↳</span>
-                                    <span>Mata Anggaran</span>
-                                  </div>
-                                </td>
-                                <td className="px-4 py-2" />
-                                <td className="px-4 py-2" />
-                                <td className="px-4 py-2" />
-                                <td className="px-4 py-2" />
-                                <td className="px-4 py-2 whitespace-nowrap">
-                                  {isPureAdhoc ? (
-                                    <span className="inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 font-mono font-semibold text-warning">
-                                      AD-HOC
-                                    </span>
-                                  ) : (
-                                    <span className="inline-flex rounded-[4px] bg-brand-subtle px-2 py-0.5 font-mono font-semibold text-brand">
-                                      {alloc.budgetType}
-                                    </span>
-                                  )}
-                                </td>
-                                <td className="px-4 py-2 text-ink max-w-[240px]" title={namaAnggaranSummary}>
-                                  <p className="truncate font-medium text-ink">{namaAnggaranSummary}</p>
-                                  {alloc.uid && (
-                                    <p className="font-mono text-[10px] text-ink-muted">{alloc.uid}</p>
-                                  )}
-                                </td>
-                                <td className="px-4 py-2 font-mono font-semibold text-ink-secondary whitespace-nowrap">
-                                  {isPureAdhoc ? "—" : (alloc.implementationQuarter ?? "Q1")}
-                                </td>
-                                <td className="px-4 py-2 text-right whitespace-nowrap">
-                                  <p className="font-mono font-semibold text-ink tabular-nums-strict">
-                                    {formatIDR(alloc.allocatedAmount)}
-                                  </p>
-                                  {(alloc.heldAmount > 0 || alloc.realizedAmount > 0) && (
-                                    <p className="font-mono text-[10px] text-ink-muted tabular-nums-strict">
-                                      Sisa Anggaran: {formatIDR(remaining)}
-                                    </p>
-                                  )}
-                                </td>
-                                <td className="px-4 py-2 text-right whitespace-nowrap">
-                                  <button
-                                    type="button"
-                                    aria-label="Menu aksi mata anggaran"
-                                    aria-haspopup="menu"
-                                    aria-expanded={openAllocMenu?.alloc.id === alloc.id}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      toggleAllocMenu(alloc, e.currentTarget);
-                                    }}
-                                    className="inline-flex h-7 w-7 items-center justify-center rounded-[5px] border border-border bg-panel text-ink-secondary transition-colors hover:border-border-strong hover:bg-subtle hover:text-ink"
-                                  >
-                                    <DotsThreeVertical size={16} weight="bold" aria-hidden="true" />
-                                  </button>
-                                </td>
-                              </tr>
-                            );
-                          }
-
                           const { cc, depth, childCcCount, directAllocs, hasExpandable, isExpanded } = row;
                           const ccNode = importRollupById.get(cc.id);
                           const ccOwnPagu =
@@ -3261,23 +3160,8 @@ export function BudgetingConsole() {
                           const ccChildrenPagu = ccNode?.childrenEffectivePagu ?? 0;
                           const ccRollupPagu = ccNode?.rollupEffectivePagu ?? ccOwnPagu;
                           const ccAvailable = ccNode?.rollupEffectiveRemaining ?? 0;
-                          const singleAlloc = directAllocs.length === 1 ? directAllocs[0] : null;
-                          const singleRemaining = singleAlloc
-                            ? Math.max(
-                                0,
-                                singleAlloc.allocatedAmount -
-                                  singleAlloc.realizedAmount -
-                                  singleAlloc.heldAmount,
-                              )
-                            : 0;
-                          const singleIsAdhoc = singleAlloc?.budgetType === "ADHOC";
-                          const singleName = singleAlloc
-                            ? singleIsAdhoc
-                              ? "Ad-hoc"
-                              : singleAlloc.budgetName ||
-                                `Anggaran ${singleAlloc.budgetType} ${singleAlloc.fiscalYear}`
-                            : null;
-                          const directMataSum = directAllocs.reduce((s, a) => s + a.allocatedAmount, 0);
+                          const allDirectCount = yearAllocs.filter((a) => a.costCenterId === cc.id).length;
+                          const badgeCount = impTypeFilter === "ALL" ? allDirectCount : directAllocs.length;
 
                           return (
                             <tr
@@ -3285,18 +3169,18 @@ export function BudgetingConsole() {
                               onClick={hasExpandable ? () => toggleImportFolder(cc.id) : undefined}
                               className={`${
                                 depth === 0
-                                  ? "bg-subtle/30 font-semibold"
+                                  ? "bg-subtle/35 font-semibold"
                                   : depth === 1
                                     ? "bg-panel"
                                     : "bg-panel text-ink-secondary"
-                              } ${hasExpandable ? "cursor-pointer transition-colors hover:bg-subtle/60" : ""}`}
+                              } ${hasExpandable ? "cursor-pointer transition-colors hover:bg-subtle/60" : "transition-colors hover:bg-subtle/40"}`}
                             >
-                              <td className="px-4 py-2.5 font-mono text-[11px] font-semibold text-brand whitespace-nowrap">
+                              <td className="px-4 py-3 font-mono text-[11px] font-semibold text-brand whitespace-nowrap">
                                 {cc.code}
                               </td>
-                              <td className="px-4 py-2.5">
+                              <td className="px-4 py-3">
                                 <div
-                                  style={{ paddingLeft: `${depth * 20}px` }}
+                                  style={{ paddingLeft: `${depth * 22}px` }}
                                   className="flex items-center gap-2"
                                 >
                                   <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center text-ink-muted">
@@ -3326,17 +3210,17 @@ export function BudgetingConsole() {
                                   <span className="text-ink">{cc.ownName}</span>
                                 </div>
                               </td>
-                              <td className="px-4 py-2.5 text-right font-mono tabular-nums-strict whitespace-nowrap">
+                              <td className="px-4 py-3 text-right font-mono tabular-nums-strict whitespace-nowrap">
                                 {formatIDR(ccOwnPagu)}
                               </td>
-                              <td className="px-4 py-2.5 text-right font-mono tabular-nums-strict text-ink-secondary whitespace-nowrap">
+                              <td className="px-4 py-3 text-right font-mono tabular-nums-strict text-ink-secondary whitespace-nowrap">
                                 {childCcCount > 0 ? formatIDR(ccChildrenPagu) : "-"}
                               </td>
-                              <td className="px-4 py-2.5 text-right font-mono font-semibold text-ink tabular-nums-strict whitespace-nowrap">
+                              <td className="px-4 py-3 text-right font-mono font-semibold text-ink tabular-nums-strict whitespace-nowrap">
                                 {formatIDR(ccRollupPagu)}
                               </td>
                               <td
-                                className={`px-4 py-2.5 text-right font-mono font-semibold tabular-nums-strict whitespace-nowrap ${
+                                className={`px-4 py-3 text-right font-mono font-semibold tabular-nums-strict whitespace-nowrap ${
                                   ccAvailable > 0
                                     ? "text-success"
                                     : ccAvailable < 0
@@ -3346,80 +3230,24 @@ export function BudgetingConsole() {
                               >
                                 {formatIDR(ccAvailable)}
                               </td>
-                              {singleAlloc ? (
-                                <>
-                                  <td className="px-4 py-2.5 whitespace-nowrap">
-                                    {singleIsAdhoc ? (
-                                      <span className="inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 font-mono font-semibold text-warning">
-                                        AD-HOC
-                                      </span>
-                                    ) : (
-                                      <span className="inline-flex rounded-[4px] bg-brand-subtle px-2 py-0.5 font-mono font-semibold text-brand">
-                                        {singleAlloc.budgetType}
-                                      </span>
-                                    )}
-                                  </td>
-                                  <td className="px-4 py-2.5 text-ink max-w-[240px]" title={singleName ?? ""}>
-                                    <p className="truncate text-ink">{singleName}</p>
-                                    {singleAlloc.uid && (
-                                      <p className="font-mono text-[10px] font-normal text-ink-muted">
-                                        {singleAlloc.uid}
-                                      </p>
-                                    )}
-                                  </td>
-                                  <td className="px-4 py-2.5 font-mono font-semibold text-ink-secondary whitespace-nowrap">
-                                    {singleIsAdhoc ? "—" : (singleAlloc.implementationQuarter ?? "Q1")}
-                                  </td>
-                                  <td className="px-4 py-2.5 text-right whitespace-nowrap">
-                                    <p className="font-mono font-semibold text-ink tabular-nums-strict">
-                                      {formatIDR(singleAlloc.allocatedAmount)}
-                                    </p>
-                                    {(singleAlloc.heldAmount > 0 || singleAlloc.realizedAmount > 0) && (
-                                      <p className="font-mono text-[10px] text-ink-muted tabular-nums-strict">
-                                        Sisa Anggaran: {formatIDR(singleRemaining)}
-                                      </p>
-                                    )}
-                                  </td>
-                                  <td
-                                    className="px-4 py-2.5 text-right whitespace-nowrap"
-                                    onClick={(e) => e.stopPropagation()}
-                                  >
-                                    <button
-                                      type="button"
-                                      aria-label="Menu aksi mata anggaran"
-                                      aria-haspopup="menu"
-                                      aria-expanded={openAllocMenu?.alloc.id === singleAlloc.id}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        toggleAllocMenu(singleAlloc, e.currentTarget);
-                                      }}
-                                      className="inline-flex h-7 w-7 items-center justify-center rounded-[5px] border border-border bg-panel text-ink-secondary transition-colors hover:border-border-strong hover:bg-subtle hover:text-ink"
-                                    >
-                                      <DotsThreeVertical size={16} weight="bold" aria-hidden="true" />
-                                    </button>
-                                  </td>
-                                </>
-                              ) : directAllocs.length > 1 ? (
-                                <>
-                                  <td className="px-4 py-2.5 text-ink-muted">—</td>
-                                  <td className="px-4 py-2.5 text-ink-secondary font-normal">
-                                    {directAllocs.length} mata anggaran
-                                  </td>
-                                  <td className="px-4 py-2.5 text-ink-muted">—</td>
-                                  <td className="px-4 py-2.5 text-right font-mono font-semibold text-ink tabular-nums-strict whitespace-nowrap">
-                                    {formatIDR(directMataSum)}
-                                  </td>
-                                  <td className="px-4 py-2.5 text-right text-ink-muted">—</td>
-                                </>
-                              ) : (
-                                <>
-                                  <td className="px-4 py-2.5 text-ink-muted">—</td>
-                                  <td className="px-4 py-2.5 text-ink-muted">—</td>
-                                  <td className="px-4 py-2.5 text-ink-muted">—</td>
-                                  <td className="px-4 py-2.5 text-right text-ink-muted">—</td>
-                                  <td className="px-4 py-2.5 text-right text-ink-muted">—</td>
-                                </>
-                              )}
+                              <td
+                                className="px-4 py-3 text-right whitespace-nowrap"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => setCcDetailTargetId(cc.id)}
+                                  className="inline-flex h-7 items-center gap-1.5 rounded-[5px] border border-brand/35 bg-brand-subtle/60 px-2.5 text-[11px] font-semibold text-brand transition-colors hover:border-brand hover:bg-brand hover:text-brand-fg"
+                                >
+                                  <Eye size={13} weight="bold" aria-hidden="true" />
+                                  <span>Detail</span>
+                                  {badgeCount > 0 && (
+                                    <span className="rounded-full bg-panel/80 px-1.5 py-0.2 font-mono text-[10px] font-bold text-brand">
+                                      {badgeCount}
+                                    </span>
+                                  )}
+                                </button>
+                              </td>
                             </tr>
                           );
                         })
@@ -4813,6 +4641,272 @@ export function BudgetingConsole() {
         </div>
       )}
 
+      {/* MODAL DETAIL MATA ANGGARAN PER COST CENTER */}
+      {ccDetailTargetId && (() => {
+        const cc = ccMap.get(ccDetailTargetId);
+        if (!cc) return null;
+
+        const ccRollup = computeBudgetRollupSummary({
+          costCenters: data.costCenters as unknown as Parameters<
+            typeof computeBudgetRollupSummary
+          >[0]["costCenters"],
+          budgetAllocations: data.budgetAllocations as unknown as Parameters<
+            typeof computeBudgetRollupSummary
+          >[0]["budgetAllocations"],
+          fiscalYear: impYear,
+        });
+        let ccNode: BudgetRollupNode | null = null;
+        const findNode = (nodes: BudgetRollupNode[]) => {
+          for (const n of nodes) {
+            if (n.costCenterId === cc.id) {
+              ccNode = n;
+              return;
+            }
+            if (n.children.length > 0) findNode(n.children);
+            if (ccNode) return;
+          }
+        };
+        findNode(ccRollup.units);
+
+        const resolvedNode = ccNode as BudgetRollupNode | null;
+        const ccOwnPagu = resolvedNode?.ownEffectivePagu ?? Math.max(0, Number(cc.paguAmount ?? 0));
+        const ccChildrenPagu = resolvedNode?.childrenEffectivePagu ?? 0;
+        const ccRollupPagu = resolvedNode?.rollupEffectivePagu ?? ccOwnPagu;
+        const ccAvailable = resolvedNode?.rollupEffectiveRemaining ?? 0;
+
+        const ccAllocs = data.budgetAllocations
+          .filter((a) => a.costCenterId === cc.id && a.fiscalYear === impYear)
+          .sort((a, b) => {
+            const rank = (t: string) => (t === "ADHOC" ? 0 : t === "CAPEX" ? 1 : 2);
+            const r = rank(a.budgetType) - rank(b.budgetType);
+            if (r !== 0) return r;
+            return (a.budgetName || "").localeCompare(b.budgetName || "");
+          });
+        const totalMataAnggaran = ccAllocs.reduce((s, a) => s + a.allocatedAmount, 0);
+        const totalSisaOwn = ccAllocs.reduce(
+          (s, a) => s + Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount),
+          0,
+        );
+        const hasPendingImportLock = data.budgetImportBatches.some(
+          (b) => b.status === "PENDING_APPROVAL" && b.fiscalYear === impYear,
+        );
+        const levelLabel =
+          cc.levelType === "UNIT"
+            ? "Unit"
+            : cc.levelType === "SUB_UNIT"
+              ? "Sub-Unit"
+              : "Sub Sub-Unit";
+
+        return (
+          <div
+            className="calpadia-modal-backdrop fixed inset-0 z-40 flex items-center justify-center bg-ink/45 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Detail Mata Anggaran ${cc.code}`}
+            onClick={() => setCcDetailTargetId(null)}
+          >
+            <div
+              className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-[8px] border border-border bg-panel shadow-xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-3 border-b border-border bg-subtle/40 px-6 py-4">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-xs font-semibold text-brand">
+                      {cc.code}
+                    </span>
+                    <span className="rounded-[4px] border border-border bg-panel px-1.5 py-0.5 text-[10px] font-semibold text-ink-secondary">
+                      {levelLabel}
+                    </span>
+                    <span className="text-xs text-ink-muted">· Tahun {impYear}</span>
+                  </div>
+                  <h2 className="mt-1 text-base font-semibold text-ink">{cc.name}</h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCcDetailTargetId(null)}
+                  aria-label="Tutup detail Cost Center"
+                  className="rounded-[5px] p-1.5 text-ink-secondary hover:bg-subtle hover:text-ink"
+                >
+                  <X size={18} aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5 text-xs">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <div className="rounded-[6px] border border-border bg-subtle/50 p-3">
+                    <p className="text-[11px] text-ink-secondary">Pagu Sendiri</p>
+                    <p className="mt-1 font-mono text-sm font-bold text-ink tabular-nums-strict">
+                      {formatIDR(ccOwnPagu)}
+                    </p>
+                  </div>
+                  <div className="rounded-[6px] border border-border bg-subtle/50 p-3">
+                    <p className="text-[11px] text-ink-secondary">Total dari Bawahan</p>
+                    <p className="mt-1 font-mono text-sm font-bold text-ink-secondary tabular-nums-strict">
+                      {ccChildrenPagu > 0 ? formatIDR(ccChildrenPagu) : "-"}
+                    </p>
+                  </div>
+                  <div className="rounded-[6px] border border-border bg-subtle/50 p-3">
+                    <p className="text-[11px] text-ink-secondary">Total Pagu</p>
+                    <p className="mt-1 font-mono text-sm font-bold text-ink tabular-nums-strict">
+                      {formatIDR(ccRollupPagu)}
+                    </p>
+                  </div>
+                  <div className="rounded-[6px] border border-border bg-subtle/50 p-3">
+                    <p className="text-[11px] text-ink-secondary">Sisa Tersedia</p>
+                    <p
+                      className={`mt-1 font-mono text-sm font-bold tabular-nums-strict ${
+                        ccAvailable > 0
+                          ? "text-success"
+                          : ccAvailable < 0
+                            ? "text-danger"
+                            : "text-ink-muted"
+                      }`}
+                    >
+                      {formatIDR(ccAvailable)}
+                    </p>
+                  </div>
+                </div>
+
+                {hasPendingImportLock && (
+                  <div className="flex items-center gap-2 rounded-[6px] border border-warning/40 bg-warning-bg px-3 py-2 text-xs text-warning">
+                    <WarningCircle size={15} weight="fill" className="shrink-0" aria-hidden="true" />
+                    <span>
+                      Aksi <strong>Edit</strong> dan <strong>Delete</strong> sementara dikunci karena ada pengajuan Import/Update tahun {impYear} yang menunggu approval Finance Head.
+                    </span>
+                  </div>
+                )}
+
+                <div>
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-secondary">
+                      Daftar Mata Anggaran ({ccAllocs.length})
+                    </h3>
+                    <p className="text-[11px] text-ink-muted">
+                      Klik ikon <strong className="text-ink">titik tiga (⋮)</strong> untuk Lihat Detail, Edit, atau Delete.
+                    </p>
+                  </div>
+
+                  {ccAllocs.length === 0 ? (
+                    <div className="rounded-[6px] border border-dashed border-border bg-subtle/30 px-4 py-8 text-center text-ink-secondary">
+                      Belum ada mata anggaran langsung pada Cost Center ini untuk tahun {impYear}.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto rounded-[6px] border border-border">
+                      <table className="w-full border-collapse text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                            <th className="px-4 py-2.5">Tipe Anggaran</th>
+                            <th className="px-4 py-2.5">Nama Anggaran</th>
+                            <th className="px-4 py-2.5">Kuartal</th>
+                            <th className="px-4 py-2.5 text-right">Nilai Mata Anggaran</th>
+                            <th className="px-4 py-2.5 text-right">Aksi</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          {ccAllocs.map((alloc) => {
+                            const remaining = Math.max(
+                              0,
+                              alloc.allocatedAmount - alloc.realizedAmount - alloc.heldAmount,
+                            );
+                            const isPureAdhoc = alloc.budgetType === "ADHOC";
+                            const namaAnggaran = isPureAdhoc
+                              ? "Ad-hoc"
+                              : alloc.budgetName || `Anggaran ${alloc.budgetType} ${alloc.fiscalYear}`;
+
+                            return (
+                              <tr key={alloc.id} className="bg-panel transition-colors hover:bg-subtle/40">
+                                <td className="px-4 py-3 whitespace-nowrap">
+                                  {isPureAdhoc ? (
+                                    <span className="inline-flex rounded-[4px] bg-warning-bg px-2 py-0.5 font-mono font-semibold text-warning">
+                                      AD-HOC
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex rounded-[4px] bg-brand-subtle px-2 py-0.5 font-mono font-semibold text-brand">
+                                      {alloc.budgetType}
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3 text-ink">
+                                  <p className="font-medium text-ink">{namaAnggaran}</p>
+                                  {alloc.uid && (
+                                    <p className="mt-0.5 font-mono text-[10px] text-ink-muted">
+                                      {alloc.uid}
+                                    </p>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3 font-mono font-semibold text-ink-secondary whitespace-nowrap">
+                                  {isPureAdhoc ? "—" : (alloc.implementationQuarter ?? "Q1")}
+                                </td>
+                                <td className="px-4 py-3 text-right whitespace-nowrap">
+                                  <p className="font-mono font-semibold text-ink tabular-nums-strict">
+                                    {formatIDR(alloc.allocatedAmount)}
+                                  </p>
+                                  <p
+                                    className={`mt-0.5 font-mono text-[10px] tabular-nums-strict ${
+                                      alloc.heldAmount > 0 || alloc.realizedAmount > 0
+                                        ? "font-medium text-success"
+                                        : "text-ink-muted"
+                                    }`}
+                                  >
+                                    Sisa Anggaran: {formatIDR(remaining)}
+                                  </p>
+                                </td>
+                                <td className="px-4 py-3 text-right whitespace-nowrap">
+                                  <button
+                                    type="button"
+                                    aria-label="Menu aksi mata anggaran"
+                                    aria-haspopup="menu"
+                                    aria-expanded={openAllocMenu?.alloc.id === alloc.id}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      toggleAllocMenu(alloc, e.currentTarget);
+                                    }}
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded-[5px] border border-border bg-panel text-ink-secondary transition-colors hover:border-border-strong hover:bg-subtle hover:text-ink"
+                                  >
+                                    <DotsThreeVertical size={16} weight="bold" aria-hidden="true" />
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                        <tfoot>
+                          <tr className="border-t border-border bg-subtle/40 font-semibold">
+                            <td colSpan={3} className="px-4 py-2.5 text-ink-secondary">
+                              Total Mata Anggaran Sendiri ({ccAllocs.length} pos)
+                            </td>
+                            <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                              <p className="font-mono text-ink tabular-nums-strict">
+                                {formatIDR(totalMataAnggaran)}
+                              </p>
+                              <p className="font-mono text-[10px] font-medium text-success tabular-nums-strict">
+                                Sisa Anggaran: {formatIDR(totalSisaOwn)}
+                              </p>
+                            </td>
+                            <td className="px-4 py-2.5" />
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end border-t border-border bg-subtle/30 px-6 py-3">
+                <button
+                  type="button"
+                  onClick={() => setCcDetailTargetId(null)}
+                  className="h-9 rounded-[6px] border border-border-strong bg-panel px-4 text-xs font-semibold text-ink hover:bg-subtle"
+                >
+                  Tutup
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* MODAL DETAIL ANGGARAN PER COST CENTER */}
       {budgetDetailTarget && (() => {
         const cc = ccMap.get(budgetDetailTarget.costCenterId);
@@ -4873,7 +4967,7 @@ export function BudgetingConsole() {
 
         return (
           <div
-            className="calpadia-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
+            className="calpadia-modal-backdrop fixed inset-0 z-[60] flex items-center justify-center bg-ink/45 p-4"
             role="dialog"
             aria-modal="true"
             aria-label="Detail Anggaran Cost Center"
@@ -5073,7 +5167,7 @@ export function BudgetingConsole() {
         return (
         <>
           <div
-            className="fixed inset-0 z-40"
+            className="fixed inset-0 z-50"
             onClick={() => setOpenAllocMenu(null)}
             aria-hidden="true"
           />
@@ -5085,7 +5179,7 @@ export function BudgetingConsole() {
               right: openAllocMenu.right,
               transform: openAllocMenu.openUp ? "translateY(-100%)" : undefined,
             }}
-            className="fixed z-50 w-52 rounded-[8px] border border-border bg-panel p-1 shadow-xl"
+            className="fixed z-[60] w-52 rounded-[8px] border border-border bg-panel p-1 shadow-xl"
           >
             <button
               type="button"
@@ -5162,7 +5256,7 @@ export function BudgetingConsole() {
 
         return (
           <div
-            className="calpadia-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
+            className="calpadia-modal-backdrop fixed inset-0 z-[60] flex items-center justify-center bg-ink/45 p-4"
             role="dialog"
             aria-modal="true"
             aria-label="Edit Mata Anggaran"
@@ -5301,7 +5395,7 @@ export function BudgetingConsole() {
 
         return (
           <div
-            className="calpadia-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
+            className="calpadia-modal-backdrop fixed inset-0 z-[60] flex items-center justify-center bg-ink/45 p-4"
             role="dialog"
             aria-modal="true"
             aria-label="Hapus Mata Anggaran"
