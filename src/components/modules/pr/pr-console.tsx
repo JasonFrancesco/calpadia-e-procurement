@@ -139,7 +139,10 @@ interface PrRow {
   budgetModalAmount?: number;
   budgetHoldAmount: number;
   plannedAdhocAmount?: number;
+  prRegularHoldAmount?: number;
+  prAdhocHoldAmount?: number;
   remainingBudget: number;
+  realTimeAdhocRemaining?: number;
   budgetType: "CAPEX" | "OPEX";
   costCenterCode: string;
   costCenterName: string;
@@ -1372,17 +1375,24 @@ export function PrConsole() {
                     </dd>
                   </div>
                   <div className="flex justify-between py-2">
-                    <dt className="text-ink-secondary">Sisa Anggaran</dt>
+                    <dt className="text-ink-secondary">Sisa Anggaran (Real-Time)</dt>
                     <dd className="font-mono font-semibold text-success tabular-nums-strict">
                       {formatIDR(
-                        Math.max(
-                          0,
-                          (selectedPr.budgetModalAmount ?? selectedPr.budgetHoldAmount) -
-                            selectedPr.estimatedAmount,
-                        ),
+                        selectedPr.status === "DRAFT"
+                          ? Math.max(0, selectedPr.remainingBudget - selectedPr.estimatedAmount)
+                          : selectedPr.remainingBudget,
                       )}
                     </dd>
                   </div>
+                  {(selectedPr.realTimeAdhocRemaining !== undefined ||
+                    (selectedPr.prAdhocHoldAmount ?? 0) > 0) && (
+                    <div className="flex justify-between py-2">
+                      <dt className="text-ink-secondary">Sisa Ad-hoc (Real-Time)</dt>
+                      <dd className="font-mono font-semibold text-warning tabular-nums-strict">
+                        {formatIDR(selectedPr.realTimeAdhocRemaining ?? 0)}
+                      </dd>
+                    </div>
+                  )}
                   <div className="flex justify-between py-2">
                     <dt className="text-ink-secondary">Approval Internal</dt>
                     <dd className="text-ink">{selectedPr.internalApprovedByName ?? "Menunggu"}</dd>

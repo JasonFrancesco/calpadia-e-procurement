@@ -1,4 +1,9 @@
 import { NextResponse } from "next/server";
+import {
+  computeRemainingBudget,
+  getScopedAdhocAllocationsByPriority,
+} from "@/lib/domain/budgeting-rules";
+import { evaluateStepPermission } from "@/lib/domain/procurement";
 import { getCurrentSession, hasAnyRole } from "@/lib/session";
 import { readStore } from "@/lib/store";
 
@@ -6,15 +11,16 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   const session = await getCurrentSession();
-  if (!session || !hasAnyRole(session, ["FINANCE_HEAD", "APPROVER", "SUPER_ADMIN"])) {
+  if (!session || !hasAnyRole(session, ["FINANCE_HEAD", "APPROVER", "REQUESTOR", "SUPER_ADMIN"])) {
     return NextResponse.json(
-      { ok: false, error: "Akses ditolak. Khusus Finance Head, Approver, atau Super Admin." },
+      { ok: false, error: "Akses ditolak. Khusus Finance Head, Approver, Requestor, atau Super Admin." },
       { status: 403 },
     );
   }
 
   const canFinanceApprove = hasAnyRole(session, ["FINANCE_HEAD", "SUPER_ADMIN"]);
   const canGeneralApprove = hasAnyRole(session, ["APPROVER", "SUPER_ADMIN"]);
+  const canRequestorReview = hasAnyRole(session, ["REQUESTOR", "SUPER_ADMIN"]);
   const isSuperAdmin = session.roles.includes("SUPER_ADMIN");
 
   const data = await readStore();
@@ -22,6 +28,7 @@ export async function GET() {
   const actorJobLevel = (actorUser?.jobLevel ?? "").toUpperCase();
   const orgMap = new Map(data.organizationUnits.map((o) => [o.id, o]));
   const ccMap = new Map(data.costCenters.map((c) => [c.id, c]));
+  const allocMap = new Map(data.budgetAllocations.map((a) => [a.id, a]));
   const planMap = new Map(data.budgetPlans.map((p) => [p.id, p]));
   const prMap = new Map(data.purchaseRequisitions.map((p) => [p.id, p]));
 
@@ -208,6 +215,25 @@ export async function GET() {
       const cc = ccMap.get(pr.costCenterId);
       const org = orgMap.get(pr.orgUnitId);
       const plan = planMap.get(pr.budgetPlanId);
+      const alloc = plan ? allocMap.get(plan.budgetAllocationId) : null;
+      const realTimeRegularAllocated = alloc?.allocatedAmount ?? 0;
+      const realTimeRegularRealized = alloc?.realizedAmount ?? 0;
+      const realTimeRegularHeld = alloc?.heldAmount ?? 0;
+      const realTimeRegularRemaining = alloc ? Math.max(0, computeRemainingBudget(alloc)) : 0;
+      const realTimeAdhocRemaining = cc
+        ? getScopedAdhocAllocationsByPriority({
+            costCenters: data.costCenters,
+            budgetAllocations: data.budgetAllocations,
+            targetCc: cc,
+            fiscalYear: plan?.plannedYear ?? new Date().getFullYear(),
+          }).totalRemaining
+        : 0;
+      const prRegularHoldAmount = plan?.regularHoldAmount ?? 0;
+      const prAdhocHoldAmount = plan?.adhocHoldAmount ?? 0;
+      const budgetNameLabel = plan?.budgetName ?? alloc?.budgetName ?? "-";
+      const fullDivisionLabel = cc
+        ? `${cc.code} — ${cc.name}`
+        : (pr.divisionName ?? (org ? `${org.code} - ${org.name}` : "-"));
 
       // 1) Tahap Approval Internal Rancangan PR
       const internalStatus =
@@ -245,10 +271,18 @@ export async function GET() {
           prNumber: pr.prNumber,
           currentVersion: pr.currentVersion,
           budgetType: pr.budgetType,
+          budgetName: budgetNameLabel,
           budgetPlanCode: plan?.planCode ?? "-",
           budgetHoldAmount: plan?.estimatedAmount ?? 0,
+          realTimeRegularAllocated,
+          realTimeRegularRealized,
+          realTimeRegularHeld,
+          realTimeRegularRemaining,
+          realTimeAdhocRemaining,
+          prRegularHoldAmount,
+          prAdhocHoldAmount,
           costCenterLabel: cc ? `${cc.code} - ${cc.name}` : "-",
-          orgUnitLabel: pr.divisionName ?? (org ? `${org.code} - ${org.name}` : "-"),
+          orgUnitLabel: fullDivisionLabel,
           deliveryLocation: pr.deliveryLocation ?? "",
           userRequirement: pr.userRequirement,
           prItems: pr.items,
@@ -345,14 +379,22 @@ export async function GET() {
             prNumber: pr.prNumber,
             currentVersion: pr.currentVersion,
             budgetType: pr.budgetType,
+            budgetName: budgetNameLabel,
             budgetPlanCode: plan?.planCode ?? "-",
             budgetHoldAmount: plan?.estimatedAmount ?? 0,
+            realTimeRegularAllocated,
+            realTimeRegularRealized,
+            realTimeRegularHeld,
+            realTimeRegularRemaining,
+            realTimeAdhocRemaining,
+            prRegularHoldAmount,
+            prAdhocHoldAmount,
             procurementMethod: pr.procurementMethod,
             eprocReviewedByName: pr.eprocReviewedByName,
             eprocReviewNotes: pr.eprocReviewNotes,
             internalApprovedByName: pr.internalApprovedByName,
             costCenterLabel: cc ? `${cc.code} - ${cc.name}` : "-",
-            orgUnitLabel: pr.divisionName ?? (org ? `${org.code} - ${org.name}` : "-"),
+            orgUnitLabel: fullDivisionLabel,
             deliveryLocation: pr.deliveryLocation ?? "",
             userRequirement: pr.userRequirement,
             prItems: pr.items,
@@ -443,6 +485,165 @@ export async function GET() {
           hpsItems: hps.items,
           hpsSteps: hps.approvalSteps,
           hpsVersions: hps.versions,
+        },
+      });
+    }
+
+    // 4) Modul Pengadaan — Bagian B: Approval Formulasi Penilaian Teknis, RKS & KAK (Step 22-24)
+    for (const pkg of data.procurementPackages) {
+      if (pkg.formulationVersion === 0 && pkg.formulationSteps.length === 0) continue;
+      const pr = prMap.get(pkg.prId);
+      const latestVer = pkg.docVersions.find((v) => v.stage === "FORMULASI");
+      const formStatus =
+        pkg.status === "MENUNGGU_APPROVAL_FORMULASI"
+          ? "PENDING_APPROVAL"
+          : pkg.formulationLocked
+            ? "APPROVED"
+            : "REVISION";
+      const perm = evaluateStepPermission(pkg.formulationSteps, session, actorJobLevel);
+      const nextStep = pkg.formulationSteps.find((s) => s.decision === "PENDING");
+      const lastDecided = [...pkg.formulationSteps].reverse().find((s) => s.decision !== "PENDING");
+
+      items.push({
+        queueKey: `PROCUREMENT_FORMULATION:${pkg.id}`,
+        id: pkg.id,
+        entityType: "PROCUREMENT_FORMULATION",
+        referenceNo: `${pkg.packageNo} (v${pkg.formulationVersion})`,
+        title: `Formulasi Teknis & RKS/KAK: ${pkg.title}`,
+        submittedByName: pkg.requestorName,
+        nominal: pr?.estimatedAmount ?? null,
+        status: formStatus,
+        canCurrentUserDecide: formStatus === "PENDING_APPROVAL" && perm.canDecide,
+        currentUserDecision: perm.userDecision,
+        actionBlockedReason: perm.blockedReason,
+        stageLabel: nextStep
+          ? `Approval Formulasi Lv ${nextStep.levelOrder} (${nextStep.requiredJobLevel})`
+          : pkg.formulationLocked
+            ? "Formulasi Disetujui & Terkunci"
+            : "Dikembalikan ke Requestor untuk Revisi",
+        createdAt: latestVer?.submittedAt ?? pkg.updatedAt,
+        decidedAt: lastDecided?.decidedAt ?? null,
+        decidedByName: lastDecided?.decidedByName ?? null,
+        decisionNotes: lastDecided?.notes ?? pkg.lastRevisionNotes,
+        detail: {
+          packageNo: pkg.packageNo,
+          prNumber: pkg.prNumber,
+          procurementMethod: pkg.isOpen ? "OPEN" : "CLOSED",
+          formulationVersion: pkg.formulationVersion,
+          formulationLocked: pkg.formulationLocked,
+          rksFile: pkg.rksFile,
+          kakFile: pkg.kakFile,
+          formulation: pkg.formulation,
+          procurementSteps: pkg.formulationSteps,
+          docVersions: pkg.docVersions.filter((v) => v.stage === "FORMULASI"),
+        },
+      });
+
+      // 5) Modul Pengadaan — Bagian C: Review Kelengkapan & Kesesuaian Dokumen Persiapan (Step 35-37)
+      if (pkg.completenessSteps.length > 0 || pkg.status === "MENUNGGU_REVIEW_KELENGKAPAN") {
+        const latestFinal = pkg.docVersions.find((v) => v.stage === "FINALISASI");
+        const compStatus =
+          pkg.status === "MENUNGGU_REVIEW_KELENGKAPAN"
+            ? "PENDING_APPROVAL"
+            : pkg.documentsLocked
+              ? "APPROVED"
+              : "REVISION";
+        const compPerm = evaluateStepPermission(pkg.completenessSteps, session, actorJobLevel);
+        const compNext = pkg.completenessSteps.find((s) => s.decision === "PENDING");
+        const compLast = [...pkg.completenessSteps].reverse().find((s) => s.decision !== "PENDING");
+
+        items.push({
+          queueKey: `PROCUREMENT_COMPLETENESS:${pkg.id}`,
+          id: pkg.id,
+          entityType: "PROCUREMENT_COMPLETENESS",
+          referenceNo: `${pkg.packageNo} (Final v${pkg.finalVersion})`,
+          title: `Review Kelengkapan Dokumen Persiapan: ${pkg.title}`,
+          submittedByName: pkg.procurementOfficerName ?? pkg.createdByName,
+          nominal: pr?.estimatedAmount ?? null,
+          status: compStatus,
+          canCurrentUserDecide: compStatus === "PENDING_APPROVAL" && compPerm.canDecide,
+          currentUserDecision: compPerm.userDecision,
+          actionBlockedReason: compPerm.blockedReason,
+          stageLabel: compNext
+            ? `Review Kelengkapan Lv ${compNext.levelOrder} (${compNext.requiredJobLevel})`
+            : pkg.documentsLocked
+              ? "Dokumen Persiapan Terkunci — Siap Undang Vendor"
+              : "Dikembalikan ke PO untuk Revisi",
+          createdAt: pkg.userReview?.decidedAt ?? latestFinal?.submittedAt ?? pkg.updatedAt,
+          decidedAt: pkg.documentsLockedAt ?? compLast?.decidedAt ?? null,
+          decidedByName: compLast?.decidedByName ?? null,
+          decisionNotes: compLast?.notes ?? pkg.lastRevisionNotes,
+          detail: {
+            packageNo: pkg.packageNo,
+            prNumber: pkg.prNumber,
+            procurementMethod: pkg.isOpen ? "OPEN" : "CLOSED",
+            finalVersion: pkg.finalVersion,
+            documentsLocked: pkg.documentsLocked,
+            documentsLockedAt: pkg.documentsLockedAt,
+            procurementOfficerName: pkg.procurementOfficerName,
+            rksFile: pkg.finalRksFile ?? pkg.rksFile,
+            kakFile: pkg.finalKakFile ?? pkg.kakFile,
+            formulation: pkg.formulation,
+            evaluationMatrix: pkg.evaluationMatrix,
+            minShortlistScore: pkg.minShortlistScore,
+            userReview: pkg.userReview,
+            procurementSteps: pkg.completenessSteps,
+            docVersions: pkg.docVersions.filter((v) => v.stage === "FINALISASI"),
+          },
+        });
+      }
+    }
+  }
+
+  // 6) Modul Pengadaan — Bagian C: Konfirmasi Requestor atas Dokumen Final PO (Step 32-34)
+  if (canRequestorReview) {
+    for (const pkg of data.procurementPackages) {
+      if (!pkg.userReview) continue;
+      if (!isSuperAdmin && pkg.requestorUserId !== session.id) continue;
+      const pr = prMap.get(pkg.prId);
+      const latestFinal = pkg.docVersions.find((v) => v.stage === "FINALISASI");
+      const reviewStatus =
+        pkg.status === "MENUNGGU_APPROVAL_USER"
+          ? "PENDING_APPROVAL"
+          : pkg.userReview.decision === "APPROVED"
+            ? "APPROVED"
+            : "REVISION";
+
+      items.push({
+        queueKey: `PROCUREMENT_USER_REVIEW:${pkg.id}`,
+        id: pkg.id,
+        entityType: "PROCUREMENT_USER_REVIEW",
+        referenceNo: `${pkg.packageNo} (Final v${pkg.finalVersion})`,
+        title: `Konfirmasi User RKS, KAK & Matriks: ${pkg.title}`,
+        submittedByName: pkg.procurementOfficerName ?? pkg.createdByName,
+        nominal: pr?.estimatedAmount ?? null,
+        status: reviewStatus,
+        canCurrentUserDecide: reviewStatus === "PENDING_APPROVAL",
+        currentUserDecision:
+          pkg.userReview.decision === "PENDING" ? null : pkg.userReview.decision,
+        actionBlockedReason: null,
+        stageLabel:
+          reviewStatus === "PENDING_APPROVAL"
+            ? "Konfirmasi Kesesuaian Kebutuhan oleh Requestor"
+            : pkg.userReview.decision === "APPROVED"
+              ? "Disetujui User — Diteruskan ke Review Kelengkapan"
+              : "Dikembalikan ke PO untuk Revisi",
+        createdAt: latestFinal?.submittedAt ?? pkg.updatedAt,
+        decidedAt: pkg.userReview.decidedAt,
+        decidedByName: pkg.userReview.decidedByName,
+        decisionNotes: pkg.userReview.notes,
+        detail: {
+          packageNo: pkg.packageNo,
+          prNumber: pkg.prNumber,
+          procurementMethod: pkg.isOpen ? "OPEN" : "CLOSED",
+          finalVersion: pkg.finalVersion,
+          procurementOfficerName: pkg.procurementOfficerName,
+          rksFile: pkg.finalRksFile ?? pkg.rksFile,
+          kakFile: pkg.finalKakFile ?? pkg.kakFile,
+          formulation: pkg.formulation,
+          evaluationMatrix: pkg.evaluationMatrix,
+          minShortlistScore: pkg.minShortlistScore,
+          docVersions: pkg.docVersions.filter((v) => v.stage === "FINALISASI"),
         },
       });
     }

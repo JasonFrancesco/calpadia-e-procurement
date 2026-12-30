@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
+import { getScopedAdhocAllocationsByPriority } from "@/lib/domain/budgeting-rules";
 import { applyOrUpdateBudgetHoldOnPrSubmit } from "@/lib/domain/budget-settlement";
 import { evaluatePrBudgetAgainstHold } from "@/lib/domain/pr-hps-rules";
 import { formatIDR } from "@/lib/format";
@@ -112,6 +113,14 @@ export async function GET() {
     const divCc = cc ? findDivisionForCc(cc.id) : null;
     const org = orgMap.get(pr.orgUnitId);
     const linkedHps = hpsByPr.get(pr.id);
+    const realTimeAdhocRemaining = cc
+      ? getScopedAdhocAllocationsByPriority({
+          costCenters: data.costCenters,
+          budgetAllocations: data.budgetAllocations,
+          targetCc: cc,
+          fiscalYear: plan?.plannedYear ?? new Date().getFullYear(),
+        }).totalRemaining
+      : 0;
     return {
       ...pr,
       divisionCostCenterId: cc?.id ?? pr.divisionCostCenterId ?? divCc?.id ?? null,
@@ -124,7 +133,10 @@ export async function GET() {
       budgetModalAmount: plan?.initialHoldAmount ?? plan?.estimatedAmount ?? 0,
       budgetHoldAmount: plan?.estimatedAmount ?? 0,
       plannedAdhocAmount: plan?.plannedAdhocAmount ?? 0,
-      remainingBudget,
+      prRegularHoldAmount: plan?.regularHoldAmount ?? 0,
+      prAdhocHoldAmount: plan?.adhocHoldAmount ?? 0,
+      remainingBudget: Math.max(0, remainingBudget),
+      realTimeAdhocRemaining,
       budgetPlanStatus: plan?.status ?? "-",
       costCenterCode: cc?.code ?? "-",
       costCenterName: cc?.name ?? "-",
