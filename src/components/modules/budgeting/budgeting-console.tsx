@@ -5068,7 +5068,7 @@ export function BudgetingConsole() {
                   limitAmount={budgetDetailTarget.allocatedAmount}
                   baseUsedAmount={budgetDetailTarget.realizedAmount}
                   heldAmount={budgetDetailTarget.heldAmount}
-                  baseLabel="Anggaran Terpakai (PR Disetujui)"
+                  baseLabel="Anggaran Terpakai"
                   heldLabel="Budget On Hold"
                   limitLabel="Total Alokasi"
                 />
@@ -5102,7 +5102,7 @@ export function BudgetingConsole() {
                     </div>
                   )}
                   <div className="flex items-center justify-between py-2.5">
-                    <dt className="text-ink-secondary">Anggaran Terpakai (PR Disetujui)</dt>
+                    <dt className="text-ink-secondary">Anggaran Terpakai</dt>
                     <dd className="font-mono font-semibold text-brand tabular-nums-strict">
                       {formatIDR(budgetDetailTarget.realizedAmount)}
                     </dd>
