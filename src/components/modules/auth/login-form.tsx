@@ -11,6 +11,7 @@ import {
   WarningCircle,
 } from "@phosphor-icons/react";
 import { triggerLoginTransition } from "@/components/shell/login-transition-overlay";
+import { saveTabSessionToken } from "@/lib/tab-session";
 
 interface CaptchaData {
   token: string;
@@ -98,6 +99,7 @@ export function LoginForm() {
         fieldErrors?: Record<string, string[]>;
         redirectTo?: string;
         requiresPasswordSetup?: boolean;
+        tabToken?: string;
         user?: {
           fullName: string;
           roles: string[];
@@ -110,6 +112,10 @@ export function LoginForm() {
         if (data.fieldErrors) setFieldErrors(data.fieldErrors);
         await loadCaptcha();
         return;
+      }
+
+      if (data.tabToken) {
+        saveTabSessionToken(data.tabToken);
       }
 
       if (!data.requiresPasswordSetup) {

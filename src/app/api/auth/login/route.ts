@@ -3,7 +3,7 @@ import argon2 from "argon2";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { verifyCaptchaChallenge } from "@/lib/captcha";
-import { setSessionCookie } from "@/lib/session";
+import { encodeSessionToken, setSessionCookie } from "@/lib/session";
 import {
   appendAuditLog,
   getParamInt,
@@ -232,6 +232,7 @@ export async function POST(request: Request) {
         ok: true,
         redirectTo,
         accountType: foundUser.accountType,
+        tabToken: encodeSessionToken(sessionUser),
         user: {
           fullName: foundUser.fullName,
           roles: foundUser.roles,

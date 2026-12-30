@@ -17,6 +17,7 @@ import {
 } from "@/config/navigation";
 import type { UserRoleCode } from "@/types/common";
 import { cn } from "@/lib/cn";
+import { clearTabSessionToken } from "@/lib/tab-session";
 import { BrandLogo } from "./brand-logo";
 import { NavIcon } from "./nav-icon";
 import { NotificationBell } from "./notification-bell";
@@ -78,6 +79,7 @@ export function InternalShell({
   const handleLogout = async () => {
     setLoggingOut(true);
     try {
+      clearTabSessionToken();
       await fetch("/api/auth/logout", { method: "POST" });
       // Hard navigation agar Next.js Client Router Cache & state user sebelumnya 100% bersih
       window.location.assign("/login");

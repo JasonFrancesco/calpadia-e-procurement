@@ -1,9 +1,10 @@
 import crypto from "node:crypto";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { env } from "@/config/env";
 import type { SessionUser } from "@/types/common";
 
 export const SESSION_COOKIE_NAME = "calpadia_eproc_session";
+export const TAB_SESSION_HEADER = "x-tab-session";
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 jam
 
 interface SessionPayload {
@@ -49,6 +50,17 @@ export function decodeSessionToken(token: string | undefined): SessionUser | nul
 }
 
 export async function getCurrentSession(): Promise<SessionUser | null> {
+  try {
+    const hdrs = await headers();
+    const tabToken = hdrs.get(TAB_SESSION_HEADER);
+    if (tabToken) {
+      const tabUser = decodeSessionToken(tabToken);
+      if (tabUser) return tabUser;
+    }
+  } catch {
+    // Fallback ke cookie jika dipanggil di konteks tanpa request headers
+  }
+
   const store = await cookies();
   return decodeSessionToken(store.get(SESSION_COOKIE_NAME)?.value);
 }
