@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildCombinedEvaluationMatrix,
+  validateWeightComposition,
+} from "@/lib/domain/procurement-shared";
+import {
   generateKakDocxBuffer,
   generateRksDocxBuffer,
 } from "@/lib/word-templates";
@@ -31,8 +35,8 @@ describe("Procurement domain rules (Bagian A-F)", () => {
       ],
     };
     const validTech: ProcurementFormulationRecord = {
-      scaleMin: 1,
-      scaleMax: 5,
+      scaleMin: 0,
+      scaleMax: 100,
       criteria: [
         {
           id: "c1",
@@ -60,6 +64,8 @@ describe("Procurement domain rules (Bagian A-F)", () => {
     const matrix = buildEvaluationMatrix(validTech);
     expect(matrix).toHaveLength(3);
     expect(matrix[0].effectiveWeight).toBe(42);
+    expect(matrix[0].scaleMin).toBe(0);
+    expect(matrix[0].scaleMax).toBe(100);
     expect(matrix[1].effectiveWeight).toBe(18);
     expect(matrix[2].effectiveWeight).toBe(40);
     expect(isMatrixConsistent(matrix, validTech)).toBe(true);
@@ -219,5 +225,40 @@ describe("Procurement domain rules (Bagian A-F)", () => {
     expect(kakBuf[0]).toBe(0x50);
     expect(kakBuf[1]).toBe(0x4b);
     expect(kakBuf.length).toBeGreaterThan(5000);
+  });
+
+  it("memvalidasi komposisi bobot Admin/Teknis/Harga (total 100%) dan membentuk Matriks Evaluasi Gabungan", () => {
+    expect(validateWeightComposition({ adminWeight: 20, techWeight: 50, priceWeight: 30 })).toEqual([]);
+    expect(validateWeightComposition({ adminWeight: 0, techWeight: 70, priceWeight: 30 })).toEqual([]);
+    expect(validateWeightComposition({ adminWeight: 20, techWeight: 50, priceWeight: 20 }).length).toBeGreaterThan(0);
+
+    const adminM = buildEvaluationMatrix({
+      scaleMin: 0,
+      scaleMax: 100,
+      criteria: [
+        { id: "a1", name: "Legalitas", description: "", weight: 60, subCriteria: [] },
+        { id: "a2", name: "Pengalaman", description: "", weight: 40, subCriteria: [] },
+      ],
+    });
+    const techM = buildEvaluationMatrix({
+      scaleMin: 0,
+      scaleMax: 100,
+      criteria: [
+        { id: "t1", name: "Spesifikasi", description: "", weight: 70, subCriteria: [] },
+        { id: "t2", name: "Jadwal", description: "", weight: 30, subCriteria: [] },
+      ],
+    });
+
+    const combined = buildCombinedEvaluationMatrix({
+      weightComposition: { adminWeight: 20, techWeight: 50, priceWeight: 30 },
+      adminMatrix: adminM,
+      techMatrix: techM,
+    });
+    expect(combined).toHaveLength(5);
+    expect(combined.find((r) => r.category === "HARGA")?.effectiveWeight).toBe(30);
+    expect(combined.find((r) => r.criterionName === "Legalitas")?.effectiveWeight).toBe(12);
+    expect(combined.find((r) => r.criterionName === "Spesifikasi")?.effectiveWeight).toBe(35);
+    const total = Math.round(combined.reduce((s, r) => s + r.effectiveWeight, 0) * 100) / 100;
+    expect(total).toBe(100);
   });
 });

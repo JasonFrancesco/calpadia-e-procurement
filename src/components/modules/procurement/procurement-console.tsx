@@ -17,6 +17,8 @@ import {
   WarningCircle,
 } from "@phosphor-icons/react";
 import {
+  buildCombinedEvaluationMatrix,
+  DEFAULT_WEIGHT_COMPOSITION,
   PREQUAL_REQUIREMENT_PRESETS,
   PROCUREMENT_STATUS_LABEL,
   getProcurementSection,
@@ -212,9 +214,12 @@ export function ProcurementConsole() {
   const [evalDrafts, setEvalDrafts] = useState<Record<string, { result: "LOLOS" | "GUGUR"; notes: string }>>({});
   const [repeatReason, setRepeatReason] = useState("");
 
-  // Bagian B state (Admin & Teknis masing-masing 100%)
+  // Bagian B state (Komposisi Bobot Admin/Teknis/Harga + Formulasi Admin & Teknis masing-masing 100%)
   const [rksFile, setRksFile] = useState<File | null>(null);
   const [kakFile, setKakFile] = useState<File | null>(null);
+  const [weightAdminPct, setWeightAdminPct] = useState<number>(DEFAULT_WEIGHT_COMPOSITION.adminWeight);
+  const [weightTechPct, setWeightTechPct] = useState<number>(DEFAULT_WEIGHT_COMPOSITION.techWeight);
+  const [weightPricePct, setWeightPricePct] = useState<number>(DEFAULT_WEIGHT_COMPOSITION.priceWeight);
   const [adminScaleMin, setAdminScaleMin] = useState(0);
   const [adminScaleMax, setAdminScaleMax] = useState(100);
   const [adminCriteria, setAdminCriteria] = useState<ProcurementCriterionRecord[]>([]);
@@ -317,10 +322,14 @@ export function ProcurementConsole() {
     setUploadDeadline(defaultTomorrowLocalInput());
     setRepeatReason("");
 
-    // Bagian B defaults (Admin & Teknis)
+    // Bagian B defaults (Komposisi Bobot + Admin & Teknis)
     setRksFile(null);
     setKakFile(null);
     setFormChangeNotes("");
+    const wc = activePkg.weightComposition ?? DEFAULT_WEIGHT_COMPOSITION;
+    setWeightAdminPct(wc.adminWeight);
+    setWeightTechPct(wc.techWeight);
+    setWeightPricePct(wc.priceWeight);
     if (activePkg.adminFormulation) {
       setAdminScaleMin(activePkg.adminFormulation.scaleMin);
       setAdminScaleMax(activePkg.adminFormulation.scaleMax);
@@ -496,6 +505,14 @@ export function ProcurementConsole() {
       fd.set("saveDraft", String(saveDraft));
       fd.set("changeNotes", formChangeNotes);
       fd.set(
+        "weightComposition",
+        JSON.stringify({
+          adminWeight: weightAdminPct,
+          techWeight: weightTechPct,
+          priceWeight: weightPricePct,
+        }),
+      );
+      fd.set(
         "adminFormulation",
         JSON.stringify({
           criteria: adminCriteria,
@@ -535,6 +552,14 @@ export function ProcurementConsole() {
       fd.set("action", "SUBMIT_FINALIZATION");
       fd.set("saveDraft", String(saveDraft));
       fd.set("changeNotes", finalChangeNotes);
+      fd.set(
+        "weightComposition",
+        JSON.stringify({
+          adminWeight: weightAdminPct,
+          techWeight: weightTechPct,
+          priceWeight: weightPricePct,
+        }),
+      );
       fd.set("adminEvaluationMatrix", JSON.stringify(adminEvalMatrix));
       fd.set("minAdminScore", minAdminScore);
       fd.set("evaluationMatrix", JSON.stringify(evalMatrix));
@@ -561,7 +586,64 @@ export function ProcurementConsole() {
     }
   };
 
-  // --- Criteria helpers (Bagian B: Admin & Teknis) ---
+  // --- Criteria helpers (Bagian B: Komposisi Bobot + Admin & Teknis) ---
+  const totalCompositionWeight = useMemo(
+    () =>
+      Math.round(
+        ((Number(weightAdminPct) || 0) +
+          (Number(weightTechPct) || 0) +
+          (Number(weightPricePct) || 0)) *
+          100,
+      ) / 100,
+    [weightAdminPct, weightTechPct, weightPricePct],
+  );
+
+  const bagianBCombinedMatrix = useMemo(() => {
+    const adminM = clientBuildMatrix({
+      criteria: adminCriteria,
+      scaleMin: adminScaleMin,
+      scaleMax: adminScaleMax,
+    });
+    const techM = clientBuildMatrix({
+      criteria,
+      scaleMin,
+      scaleMax,
+    });
+    return buildCombinedEvaluationMatrix({
+      weightComposition: {
+        adminWeight: Number(weightAdminPct) || 0,
+        techWeight: Number(weightTechPct) || 0,
+        priceWeight: Number(weightPricePct) || 0,
+      },
+      adminMatrix: adminM,
+      techMatrix: techM,
+    });
+  }, [
+    adminCriteria,
+    adminScaleMin,
+    adminScaleMax,
+    criteria,
+    scaleMin,
+    scaleMax,
+    weightAdminPct,
+    weightTechPct,
+    weightPricePct,
+  ]);
+
+  const bagianCCombinedMatrix = useMemo(
+    () =>
+      buildCombinedEvaluationMatrix({
+        weightComposition: {
+          adminWeight: Number(weightAdminPct) || 0,
+          techWeight: Number(weightTechPct) || 0,
+          priceWeight: Number(weightPricePct) || 0,
+        },
+        adminMatrix: adminEvalMatrix,
+        techMatrix: evalMatrix,
+      }),
+    [weightAdminPct, weightTechPct, weightPricePct, adminEvalMatrix, evalMatrix],
+  );
+
   const totalAdminWeight = useMemo(
     () => Math.round(adminCriteria.reduce((s, c) => s + (Number(c.weight) || 0), 0) * 100) / 100,
     [adminCriteria],
@@ -1827,6 +1909,105 @@ export function ProcurementConsole() {
                           </div>
                         </div>
 
+                        {/* Komposisi Bobot Utama: Administrasi, Teknis & Harga (Total = 100%) */}
+                        <div className="space-y-3 rounded-[6px] border border-brand/30 bg-brand-subtle/20 p-4">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <h3 className="text-sm font-semibold text-ink">
+                                2. Komposisi Bobot Evaluasi (Administrasi, Teknis &amp; Harga)
+                              </h3>
+                              <p className="text-[11px] text-ink-secondary">
+                                Tentukan porsi bobot masing-masing komponen (total harus 100%) yang otomatis dikonversi menjadi Matriks Evaluasi Gabungan.
+                              </p>
+                            </div>
+                            <span
+                              className={`rounded-[4px] px-2.5 py-1 font-mono text-[11px] font-semibold ${
+                                Math.abs(totalCompositionWeight - 100) < 0.001
+                                  ? "bg-success-bg text-success"
+                                  : "bg-danger-bg text-danger"
+                              }`}
+                            >
+                              Total Komposisi: {totalCompositionWeight}% / 100%
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                            <div>
+                              <label htmlFor="b-weight-admin" className="field-label">
+                                Bobot Administrasi (%)
+                              </label>
+                              <input
+                                id="b-weight-admin"
+                                type="number"
+                                min={0}
+                                max={100}
+                                step="1"
+                                disabled={!canEditBagianB}
+                                value={weightAdminPct}
+                                onChange={(e) => setWeightAdminPct(Number(e.target.value))}
+                                className="field-control-sm font-mono font-semibold"
+                              />
+                            </div>
+                            <div>
+                              <label htmlFor="b-weight-tech" className="field-label">
+                                Bobot Teknis (%)
+                              </label>
+                              <input
+                                id="b-weight-tech"
+                                type="number"
+                                min={0}
+                                max={100}
+                                step="1"
+                                disabled={!canEditBagianB}
+                                value={weightTechPct}
+                                onChange={(e) => setWeightTechPct(Number(e.target.value))}
+                                className="field-control-sm font-mono font-semibold"
+                              />
+                            </div>
+                            <div>
+                              <label htmlFor="b-weight-price" className="field-label">
+                                Bobot Harga (%)
+                              </label>
+                              <input
+                                id="b-weight-price"
+                                type="number"
+                                min={0}
+                                max={100}
+                                step="1"
+                                disabled={!canEditBagianB}
+                                value={weightPricePct}
+                                onChange={(e) => setWeightPricePct(Number(e.target.value))}
+                                className="field-control-sm font-mono font-semibold"
+                              />
+                            </div>
+                          </div>
+
+                          {canEditBagianB && (
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                              <span className="text-ink-muted">Preset cepat:</span>
+                              {[
+                                { label: "20 / 50 / 30", a: 20, t: 50, p: 30 },
+                                { label: "10 / 60 / 30", a: 10, t: 60, p: 30 },
+                                { label: "0 (Gugur) / 70 / 30", a: 0, t: 70, p: 30 },
+                                { label: "15 / 55 / 30", a: 15, t: 55, p: 30 },
+                              ].map((pr) => (
+                                <button
+                                  key={pr.label}
+                                  type="button"
+                                  onClick={() => {
+                                    setWeightAdminPct(pr.a);
+                                    setWeightTechPct(pr.t);
+                                    setWeightPricePct(pr.p);
+                                  }}
+                                  className="rounded-[4px] border border-border bg-panel px-2 py-0.5 font-mono text-[11px] font-medium text-ink-secondary hover:border-brand hover:text-brand"
+                                >
+                                  {pr.label}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
                         {/* Parameter Skoring Administrasi (Step 17 & 19: Total Bobot Admin 100%) */}
                         <div className="space-y-3 rounded-[6px] border border-border p-4">
                           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2117,6 +2298,69 @@ export function ProcurementConsole() {
                             })}
                           </div>
 
+                          {/* Pratinjau Matriks Evaluasi Gabungan (Administrasi + Teknis + Harga) */}
+                          <div className="space-y-2 rounded-[6px] border border-border bg-subtle/25 p-3.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="text-xs font-semibold text-ink">
+                                Pratinjau Matriks Evaluasi Gabungan (Admin {weightAdminPct}% · Teknis {weightTechPct}% · Harga {weightPricePct}%)
+                              </p>
+                              <span className="font-mono text-[11px] font-semibold text-brand">
+                                Total Bobot Efektif:{" "}
+                                {Math.round(
+                                  bagianBCombinedMatrix.reduce((s, r) => s + r.effectiveWeight, 0) * 100,
+                                ) / 100}
+                                %
+                              </span>
+                            </div>
+                            <div className="overflow-x-auto rounded-[6px] border border-border bg-panel">
+                              <table className="w-full border-collapse text-left text-xs">
+                                <thead>
+                                  <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                                    <th className="px-3 py-2">Kategori</th>
+                                    <th className="px-3 py-2">Kriteria &amp; Sub-Kriteria</th>
+                                    <th className="px-3 py-2 text-right">Bobot Internal</th>
+                                    <th className="px-3 py-2 text-right">Bobot Efektif</th>
+                                    <th className="px-3 py-2 text-right">Skala</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-border">
+                                  {bagianBCombinedMatrix.map((row) => (
+                                    <tr key={row.id}>
+                                      <td className="px-3 py-1.5 whitespace-nowrap">
+                                        <span
+                                          className={
+                                            row.category === "ADMIN"
+                                              ? "rounded-[4px] bg-warning-bg px-1.5 py-0.5 font-mono text-[10px] font-semibold text-warning"
+                                              : row.category === "TEKNIS"
+                                                ? "rounded-[4px] bg-brand-subtle px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand"
+                                                : "rounded-[4px] bg-success-bg px-1.5 py-0.5 font-mono text-[10px] font-semibold text-success"
+                                          }
+                                        >
+                                          {row.category} ({row.categoryWeight}%)
+                                        </span>
+                                      </td>
+                                      <td className="px-3 py-1.5 text-ink">
+                                        <span className="font-medium">{row.criterionName}</span>
+                                        {row.subCriterionName && (
+                                          <span className="text-ink-secondary"> · {row.subCriterionName}</span>
+                                        )}
+                                      </td>
+                                      <td className="px-3 py-1.5 text-right font-mono text-ink-secondary">
+                                        {row.internalWeight}%
+                                      </td>
+                                      <td className="px-3 py-1.5 text-right font-mono font-semibold text-ink tabular-nums-strict">
+                                        {row.effectiveWeight}%
+                                      </td>
+                                      <td className="px-3 py-1.5 text-right font-mono text-ink-secondary">
+                                        {row.scaleMin}–{row.scaleMax}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+
                           {canEditBagianB && (
                             <div className="space-y-3 pt-1">
                               <button
@@ -2351,6 +2595,155 @@ export function ProcurementConsole() {
                                     className="mt-1 block w-full text-[11px]"
                                   />
                                 )}
+                              </div>
+                            </div>
+
+                            {/* Komposisi Bobot (Admin / Teknis / Harga) & Matriks Evaluasi Gabungan */}
+                            <div className="space-y-3 rounded-[6px] border border-brand/30 bg-brand-subtle/20 p-3.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                  <p className="font-semibold text-ink">
+                                    Komposisi Bobot Penilaian (Administrasi, Teknis &amp; Harga)
+                                  </p>
+                                  <p className="text-[11px] text-ink-secondary">
+                                    Bobot utama ini langsung dikonversi menjadi Matriks Evaluasi Gabungan (Total 100%).
+                                  </p>
+                                </div>
+                                <span
+                                  className={`rounded-[4px] px-2.5 py-1 font-mono text-[11px] font-semibold ${
+                                    Math.abs(totalCompositionWeight - 100) < 0.001
+                                      ? "bg-success-bg text-success"
+                                      : "bg-danger-bg text-danger"
+                                  }`}
+                                >
+                                  Total: {totalCompositionWeight}% / 100%
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                                <div>
+                                  <label htmlFor="c-weight-admin" className="field-label">
+                                    Bobot Administrasi (%)
+                                  </label>
+                                  <input
+                                    id="c-weight-admin"
+                                    type="number"
+                                    min={0}
+                                    max={100}
+                                    step="1"
+                                    disabled={!canEditBagianC}
+                                    value={weightAdminPct}
+                                    onChange={(e) => setWeightAdminPct(Number(e.target.value))}
+                                    className="field-control-sm font-mono font-semibold"
+                                  />
+                                </div>
+                                <div>
+                                  <label htmlFor="c-weight-tech" className="field-label">
+                                    Bobot Teknis (%)
+                                  </label>
+                                  <input
+                                    id="c-weight-tech"
+                                    type="number"
+                                    min={0}
+                                    max={100}
+                                    step="1"
+                                    disabled={!canEditBagianC}
+                                    value={weightTechPct}
+                                    onChange={(e) => setWeightTechPct(Number(e.target.value))}
+                                    className="field-control-sm font-mono font-semibold"
+                                  />
+                                </div>
+                                <div>
+                                  <label htmlFor="c-weight-price" className="field-label">
+                                    Bobot Harga (%)
+                                  </label>
+                                  <input
+                                    id="c-weight-price"
+                                    type="number"
+                                    min={0}
+                                    max={100}
+                                    step="1"
+                                    disabled={!canEditBagianC}
+                                    value={weightPricePct}
+                                    onChange={(e) => setWeightPricePct(Number(e.target.value))}
+                                    className="field-control-sm font-mono font-semibold"
+                                  />
+                                </div>
+                              </div>
+
+                              {/* Tabel Matriks Evaluasi Gabungan Final */}
+                              <div className="space-y-1.5 pt-1">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <p className="font-semibold text-ink">
+                                    Matriks Evaluasi Gabungan (Administrasi + Teknis + Harga)
+                                  </p>
+                                  <span className="font-mono text-[11px] font-semibold text-brand">
+                                    Admin {weightAdminPct}% + Teknis {weightTechPct}% + Harga {weightPricePct}% = {totalCompositionWeight}%
+                                  </span>
+                                </div>
+                                <div className="overflow-x-auto rounded-[6px] border border-border bg-panel">
+                                  <table className="w-full border-collapse text-left text-xs">
+                                    <thead>
+                                      <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                                        <th className="px-3 py-2">Kategori</th>
+                                        <th className="px-3 py-2">Kriteria</th>
+                                        <th className="px-3 py-2">Sub-Kriteria</th>
+                                        <th className="px-3 py-2 text-right">Bobot Internal</th>
+                                        <th className="px-3 py-2 text-right">Bobot Efektif</th>
+                                        <th className="px-3 py-2 text-right">Skala</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-border">
+                                      {bagianCCombinedMatrix.map((row) => (
+                                        <tr key={row.id}>
+                                          <td className="px-3 py-2 whitespace-nowrap">
+                                            <span
+                                              className={
+                                                row.category === "ADMIN"
+                                                  ? "rounded-[4px] bg-warning-bg px-1.5 py-0.5 font-mono text-[10px] font-semibold text-warning"
+                                                  : row.category === "TEKNIS"
+                                                    ? "rounded-[4px] bg-brand-subtle px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand"
+                                                    : "rounded-[4px] bg-success-bg px-1.5 py-0.5 font-mono text-[10px] font-semibold text-success"
+                                              }
+                                            >
+                                              {row.category} ({row.categoryWeight}%)
+                                            </span>
+                                          </td>
+                                          <td className="px-3 py-2 font-medium text-ink">
+                                            {row.criterionName}
+                                          </td>
+                                          <td className="px-3 py-2 text-ink-secondary">
+                                            {row.subCriterionName ?? "-"}
+                                          </td>
+                                          <td className="px-3 py-2 text-right font-mono text-ink-secondary">
+                                            {row.internalWeight}%
+                                          </td>
+                                          <td className="px-3 py-2 text-right font-mono font-semibold text-ink tabular-nums-strict">
+                                            {row.effectiveWeight}%
+                                          </td>
+                                          <td className="px-3 py-2 text-right font-mono text-ink-secondary">
+                                            {row.scaleMin}–{row.scaleMax}
+                                          </td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                    <tfoot>
+                                      <tr className="border-t border-border bg-subtle/70 font-semibold text-ink">
+                                        <td colSpan={4} className="px-3 py-2 text-right">
+                                          Total Bobot Matriks Evaluasi Gabungan
+                                        </td>
+                                        <td className="px-3 py-2 text-right font-mono text-brand tabular-nums-strict">
+                                          {Math.round(
+                                            bagianCCombinedMatrix.reduce((s, r) => s + r.effectiveWeight, 0) * 100,
+                                          ) / 100}
+                                          %
+                                        </td>
+                                        <td className="px-3 py-2 text-right font-mono text-ink-secondary">
+                                          0–100
+                                        </td>
+                                      </tr>
+                                    </tfoot>
+                                  </table>
+                                </div>
                               </div>
                             </div>
 

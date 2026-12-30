@@ -297,10 +297,26 @@ interface ApprovalItem {
     procurementOfficerName?: string | null;
     rksFile?: ProcurementFileSnap | null;
     kakFile?: ProcurementFileSnap | null;
+    weightComposition?: {
+      adminWeight: number;
+      techWeight: number;
+      priceWeight: number;
+    } | null;
     adminFormulation?: ProcurementFormulationSnap | null;
     formulation?: ProcurementFormulationSnap | null;
     adminEvaluationMatrix?: ProcurementEvalMatrixSnap[];
     evaluationMatrix?: ProcurementEvalMatrixSnap[];
+    combinedEvaluationMatrix?: {
+      id: string;
+      category: "ADMIN" | "TEKNIS" | "HARGA";
+      categoryWeight: number;
+      criterionName: string;
+      subCriterionName: string | null;
+      internalWeight: number;
+      effectiveWeight: number;
+      scaleMin: number;
+      scaleMax: number;
+    }[];
     minAdminScore?: number | null;
     minShortlistScore?: number | null;
     addendumVersion?: number;
@@ -1543,6 +1559,97 @@ export function ApprovalConsole() {
                         )}
                       </div>
                     )}
+
+                    {activeSelected.detail.weightComposition && (
+                      <div className="grid grid-cols-3 gap-2.5 rounded-[6px] border border-brand/30 bg-brand-subtle/25 p-3 text-xs">
+                        <div>
+                          <p className="text-[11px] font-semibold text-ink-muted">Bobot Administrasi</p>
+                          <p className="mt-0.5 font-mono text-base font-bold text-warning">
+                            {activeSelected.detail.weightComposition.adminWeight}%
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[11px] font-semibold text-ink-muted">Bobot Teknis</p>
+                          <p className="mt-0.5 font-mono text-base font-bold text-brand">
+                            {activeSelected.detail.weightComposition.techWeight}%
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[11px] font-semibold text-ink-muted">Bobot Harga</p>
+                          <p className="mt-0.5 font-mono text-base font-bold text-success">
+                            {activeSelected.detail.weightComposition.priceWeight}%
+                          </p>
+                        </div>
+                      </div>
+                    )}
+
+                    {activeSelected.detail.combinedEvaluationMatrix &&
+                      activeSelected.detail.combinedEvaluationMatrix.length > 0 && (
+                        <div className="space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="font-semibold text-ink">
+                              Matriks Evaluasi Gabungan (Administrasi + Teknis + Harga)
+                            </p>
+                            <span className="rounded-[4px] bg-brand-subtle px-2 py-0.5 font-mono text-[11px] font-semibold text-brand">
+                              Total:{" "}
+                              {Math.round(
+                                activeSelected.detail.combinedEvaluationMatrix.reduce(
+                                  (s, r) => s + r.effectiveWeight,
+                                  0,
+                                ) * 100,
+                              ) / 100}
+                              %
+                            </span>
+                          </div>
+                          <div className="overflow-x-auto rounded-[6px] border border-border">
+                            <table className="w-full border-collapse text-left text-xs">
+                              <thead>
+                                <tr className="border-b border-border bg-subtle font-semibold text-ink-secondary">
+                                  <th className="px-3 py-2">Kategori</th>
+                                  <th className="px-3 py-2">Kriteria &amp; Sub-Kriteria</th>
+                                  <th className="px-3 py-2 text-right">Bobot Internal</th>
+                                  <th className="px-3 py-2 text-right">Bobot Efektif</th>
+                                  <th className="px-3 py-2 text-right">Skala</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-border">
+                                {activeSelected.detail.combinedEvaluationMatrix.map((row) => (
+                                  <tr key={row.id}>
+                                    <td className="px-3 py-2 whitespace-nowrap">
+                                      <span
+                                        className={
+                                          row.category === "ADMIN"
+                                            ? "rounded-[4px] bg-warning-bg px-1.5 py-0.5 font-mono text-[10px] font-semibold text-warning"
+                                            : row.category === "TEKNIS"
+                                              ? "rounded-[4px] bg-brand-subtle px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand"
+                                              : "rounded-[4px] bg-success-bg px-1.5 py-0.5 font-mono text-[10px] font-semibold text-success"
+                                        }
+                                      >
+                                        {row.category} ({row.categoryWeight}%)
+                                      </span>
+                                    </td>
+                                    <td className="px-3 py-2 text-ink">
+                                      <span className="font-medium">{row.criterionName}</span>
+                                      {row.subCriterionName && (
+                                        <span className="text-ink-secondary"> · {row.subCriterionName}</span>
+                                      )}
+                                    </td>
+                                    <td className="px-3 py-2 text-right font-mono text-ink-secondary">
+                                      {row.internalWeight}%
+                                    </td>
+                                    <td className="px-3 py-2 text-right font-mono font-semibold text-ink tabular-nums-strict">
+                                      {row.effectiveWeight}%
+                                    </td>
+                                    <td className="px-3 py-2 text-right font-mono text-ink-secondary">
+                                      {row.scaleMin}–{row.scaleMax}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
 
                     {activeSelected.detail.minAdminScore !== null &&
                       activeSelected.detail.minAdminScore !== undefined && (

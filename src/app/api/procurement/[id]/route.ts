@@ -1,6 +1,12 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import {
+  buildCombinedEvaluationMatrix,
+  DEFAULT_WEIGHT_COMPOSITION,
+  normalizeWeightComposition,
+  validateWeightComposition,
+} from "@/lib/domain/procurement-shared";
+import {
   addProcurementHistory,
   applyDeadlineClosure,
   buildEvaluationMatrix,
@@ -188,8 +194,17 @@ export async function POST(
 
       const rksEntry = form.get("rksFile");
       const kakEntry = form.get("kakFile");
+      const rawWeightComp = String(form.get("weightComposition") ?? "");
       const rawAdminFormulation = String(form.get("adminFormulation") ?? "");
       const rawFormulation = String(form.get("formulation") ?? "");
+      let parsedWeightComp = existingPkg.weightComposition ?? { ...DEFAULT_WEIGHT_COMPOSITION };
+      if (rawWeightComp) {
+        try {
+          parsedWeightComp = normalizeWeightComposition(JSON.parse(rawWeightComp));
+        } catch {
+          return NextResponse.json({ ok: false, error: "Format JSON komposisi bobot (Admin/Teknis/Harga) tidak valid." }, { status: 400 });
+        }
+      }
       let parsedAdminFormulation = existingPkg.adminFormulation ?? null;
       let parsedFormulation = existingPkg.formulation;
       if (rawAdminFormulation) {
@@ -230,6 +245,7 @@ export async function POST(
         const fieldErrors: string[] = [];
         if (!effectiveRks) fieldErrors.push("Dokumen RKS wajib diunggah.");
         if (!effectiveKak) fieldErrors.push("Dokumen KAK wajib diunggah.");
+        fieldErrors.push(...validateWeightComposition(parsedWeightComp));
         fieldErrors.push(...validateFormulation(parsedAdminFormulation, "administrasi"));
         fieldErrors.push(...validateFormulation(parsedFormulation, "teknis"));
         if (fieldErrors.length > 0) {
@@ -251,8 +267,14 @@ export async function POST(
         const now = new Date().toISOString();
         if (uploadedRks) pkg.rksFile = uploadedRks;
         if (uploadedKak) pkg.kakFile = uploadedKak;
+        pkg.weightComposition = parsedWeightComp;
         pkg.adminFormulation = parsedAdminFormulation;
         pkg.formulation = parsedFormulation;
+        pkg.combinedEvaluationMatrix = buildCombinedEvaluationMatrix({
+          weightComposition: parsedWeightComp,
+          adminMatrix: parsedAdminFormulation ? buildEvaluationMatrix(parsedAdminFormulation) : [],
+          techMatrix: parsedFormulation ? buildEvaluationMatrix(parsedFormulation) : [],
+        });
 
         if (saveDraft) {
           addProcurementHistory(pkg, session.fullName, "SIMPAN_DRAFT_FORMULASI", "Menyimpan draft RKS, KAK & formulasi admin/teknis.", now);
@@ -349,8 +371,17 @@ export async function POST(
 
       const finalRksEntry = form.get("finalRksFile");
       const finalKakEntry = form.get("finalKakFile");
+      const rawWeightComp = String(form.get("weightComposition") ?? "");
       const rawAdminMatrix = String(form.get("adminEvaluationMatrix") ?? "");
       const rawMatrix = String(form.get("evaluationMatrix") ?? "");
+      let parsedWeightComp = existingPkg.weightComposition ?? { ...DEFAULT_WEIGHT_COMPOSITION };
+      if (rawWeightComp) {
+        try {
+          parsedWeightComp = normalizeWeightComposition(JSON.parse(rawWeightComp));
+        } catch {
+          return NextResponse.json({ ok: false, error: "Format JSON komposisi bobot (Admin/Teknis/Harga) tidak valid." }, { status: 400 });
+        }
+      }
       const rawMinAdminScore = form.get("minAdminScore");
       const rawMinScore = form.get("minShortlistScore");
       const minAdminScore =
@@ -407,20 +438,19 @@ export async function POST(
         const fieldErrors: string[] = [];
         if (!effectiveFinalRks) fieldErrors.push("Dokumen RKS final wajib tersedia.");
         if (!effectiveFinalKak) fieldErrors.push("Dokumen KAK final wajib tersedia.");
+        fieldErrors.push(...validateWeightComposition(parsedWeightComp));
         if (existingPkg.adminFormulation) {
           if (!isMatrixConsistent(parsedAdminMatrix, existingPkg.adminFormulation)) {
             fieldErrors.push("Matriks evaluasi administrasi belum dikonversi atau tidak sesuai formulasi.");
           }
-          const aMin = existingPkg.adminFormulation.scaleMin ?? 0;
-          const aMax = existingPkg.adminFormulation.scaleMax ?? 100;
           if (
             minAdminScore === null ||
             !Number.isFinite(minAdminScore) ||
-            minAdminScore < aMin ||
-            minAdminScore > aMax
+            minAdminScore < 0 ||
+            minAdminScore > 100
           ) {
             fieldErrors.push(
-              `Nilai minimum administrasi harus berada pada rentang skala ${aMin} sampai ${aMax}.`,
+              "Nilai minimum administrasi harus berada pada rentang skala 0 sampai 100.",
             );
           }
         } else if (minAdminScore !== null && (!Number.isFinite(minAdminScore) || minAdminScore < 0 || minAdminScore > 100)) {
@@ -429,16 +459,14 @@ export async function POST(
         if (!existingPkg.formulation || !isMatrixConsistent(parsedMatrix, existingPkg.formulation)) {
           fieldErrors.push("Matriks evaluasi teknis belum dikonversi atau tidak sesuai dengan formulasi yang disetujui.");
         }
-        const scaleMin = existingPkg.formulation?.scaleMin ?? 0;
-        const scaleMax = existingPkg.formulation?.scaleMax ?? 100;
         if (
           minShortlistScore === null ||
           !Number.isFinite(minShortlistScore) ||
-          minShortlistScore < scaleMin ||
-          minShortlistScore > scaleMax
+          minShortlistScore < 0 ||
+          minShortlistScore > 100
         ) {
           fieldErrors.push(
-            `Nilai minimum teknis lolos shortlist harus berada pada rentang skala ${scaleMin} sampai ${scaleMax}.`,
+            "Nilai minimum teknis lolos shortlist harus berada pada rentang skala 0 sampai 100.",
           );
         }
         if (fieldErrors.length > 0) {
@@ -469,8 +497,14 @@ export async function POST(
         if (uploadedFinalKak) pkg.finalKakFile = uploadedFinalKak;
         else if (!pkg.finalKakFile && pkg.kakFile) pkg.finalKakFile = pkg.kakFile;
 
+        pkg.weightComposition = parsedWeightComp;
         pkg.adminEvaluationMatrix = parsedAdminMatrix;
         pkg.evaluationMatrix = parsedMatrix;
+        pkg.combinedEvaluationMatrix = buildCombinedEvaluationMatrix({
+          weightComposition: parsedWeightComp,
+          adminMatrix: parsedAdminMatrix,
+          techMatrix: parsedMatrix,
+        });
         pkg.minAdminScore = minAdminScore;
         pkg.minShortlistScore = minShortlistScore;
 
@@ -1535,6 +1569,14 @@ export async function POST(
       if (pkg.evaluationMatrix.length === 0 && pkg.formulation) {
         pkg.evaluationMatrix = buildEvaluationMatrix(pkg.formulation);
       }
+      if (!pkg.weightComposition) {
+        pkg.weightComposition = { ...DEFAULT_WEIGHT_COMPOSITION };
+      }
+      pkg.combinedEvaluationMatrix = buildCombinedEvaluationMatrix({
+        weightComposition: pkg.weightComposition,
+        adminMatrix: pkg.adminEvaluationMatrix ?? [],
+        techMatrix: pkg.evaluationMatrix,
+      });
 
       addProcurementHistory(
         pkg,
@@ -1836,15 +1878,13 @@ export async function POST(
       }
 
       const adminScore = Number(body.adminScore);
-      const aMin = pkg.adminFormulation?.scaleMin ?? 0;
-      const aMax = pkg.adminFormulation?.scaleMax ?? 100;
-      if (!Number.isFinite(adminScore) || adminScore < aMin || adminScore > aMax) {
+      if (!Number.isFinite(adminScore) || adminScore < 0 || adminScore > 100) {
         return {
           status: 400 as const,
-          body: { ok: false, error: `Skor administrasi harus berada pada rentang ${aMin} sampai ${aMax}.` },
+          body: { ok: false, error: "Skor administrasi harus berada pada rentang 0 sampai 100." },
         };
       }
-      const minAdminThreshold = pkg.minAdminScore ?? aMin;
+      const minAdminThreshold = pkg.minAdminScore ?? 0;
       const notes = String(body.notes ?? "").trim().slice(0, 1000);
       const failAction = String(body.failAction ?? ""); // "KLARIFIKASI" | "GUGUR"
 

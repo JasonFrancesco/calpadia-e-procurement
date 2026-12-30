@@ -964,6 +964,24 @@ export interface ProcurementUserReviewRecord {
   notes: string | null;
 }
 
+export interface ProcurementWeightComposition {
+  adminWeight: number;
+  techWeight: number;
+  priceWeight: number;
+}
+
+export interface ProcurementCombinedMatrixRowRecord {
+  id: string;
+  category: "ADMIN" | "TEKNIS" | "HARGA";
+  categoryWeight: number;
+  criterionName: string;
+  subCriterionName: string | null;
+  internalWeight: number;
+  effectiveWeight: number;
+  scaleMin: number;
+  scaleMax: number;
+}
+
 export interface ProcurementPackageRecord {
   id: string;
   packageNo: string;
@@ -990,6 +1008,7 @@ export interface ProcurementPackageRecord {
   // Bagian B: Penyusunan RKS, KAK & Formulasi Admin & Teknis
   rksFile: ProcurementFileRecord | null;
   kakFile: ProcurementFileRecord | null;
+  weightComposition?: ProcurementWeightComposition | null;
   adminFormulation?: ProcurementFormulationRecord | null;
   formulation: ProcurementFormulationRecord | null;
   formulationVersion: number;
@@ -1005,6 +1024,7 @@ export interface ProcurementPackageRecord {
   finalKakFile: ProcurementFileRecord | null;
   adminEvaluationMatrix?: ProcurementEvalMatrixRowRecord[];
   evaluationMatrix: ProcurementEvalMatrixRowRecord[];
+  combinedEvaluationMatrix?: ProcurementCombinedMatrixRowRecord[];
   minAdminScore?: number | null;
   minShortlistScore: number | null;
   finalVersion: number;
@@ -1913,6 +1933,61 @@ async function normalizeLoadedStore(
     }
   }
 
+  // Standarisasi skala penilaian & matriks pengadaan ke 0-100 untuk seluruh paket eksisting (idempoten)
+  let normalizedProcurementScales = false;
+  for (const pkg of normalized.procurementPackages) {
+    if (pkg.adminFormulation && (pkg.adminFormulation.scaleMin !== 0 || pkg.adminFormulation.scaleMax !== 100)) {
+      pkg.adminFormulation.scaleMin = 0;
+      pkg.adminFormulation.scaleMax = 100;
+      normalizedProcurementScales = true;
+    }
+    if (pkg.formulation && (pkg.formulation.scaleMin !== 0 || pkg.formulation.scaleMax !== 100)) {
+      pkg.formulation.scaleMin = 0;
+      pkg.formulation.scaleMax = 100;
+      normalizedProcurementScales = true;
+    }
+    for (const row of pkg.adminEvaluationMatrix ?? []) {
+      if (row.scaleMin !== 0 || row.scaleMax !== 100) {
+        row.scaleMin = 0;
+        row.scaleMax = 100;
+        normalizedProcurementScales = true;
+      }
+    }
+    for (const row of pkg.evaluationMatrix ?? []) {
+      if (row.scaleMin !== 0 || row.scaleMax !== 100) {
+        row.scaleMin = 0;
+        row.scaleMax = 100;
+        normalizedProcurementScales = true;
+      }
+    }
+    for (const ver of pkg.docVersions ?? []) {
+      if (ver.adminFormulation && (ver.adminFormulation.scaleMin !== 0 || ver.adminFormulation.scaleMax !== 100)) {
+        ver.adminFormulation.scaleMin = 0;
+        ver.adminFormulation.scaleMax = 100;
+        normalizedProcurementScales = true;
+      }
+      if (ver.formulation && (ver.formulation.scaleMin !== 0 || ver.formulation.scaleMax !== 100)) {
+        ver.formulation.scaleMin = 0;
+        ver.formulation.scaleMax = 100;
+        normalizedProcurementScales = true;
+      }
+      for (const row of ver.adminEvaluationMatrix ?? []) {
+        if (row.scaleMin !== 0 || row.scaleMax !== 100) {
+          row.scaleMin = 0;
+          row.scaleMax = 100;
+          normalizedProcurementScales = true;
+        }
+      }
+      for (const row of ver.evaluationMatrix ?? []) {
+        if (row.scaleMin !== 0 || row.scaleMax !== 100) {
+          row.scaleMin = 0;
+          row.scaleMax = 100;
+          normalizedProcurementScales = true;
+        }
+      }
+    }
+  }
+
   return {
     normalized,
     changed:
@@ -1920,7 +1995,8 @@ async function normalizeLoadedStore(
       addedDemoVendors ||
       removedLegacyUsers ||
       migratedAllocationsOrPagu ||
-      addedProcurementParams,
+      addedProcurementParams ||
+      normalizedProcurementScales,
   };
 }
 
