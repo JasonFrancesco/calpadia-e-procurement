@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ArrowsLeftRight,
   CaretDown,
@@ -235,7 +235,8 @@ interface SearchableCcOption {
   id: string;
   code: string;
   name: string;
-  levelType: CostCenterLevelType;
+  levelType?: CostCenterLevelType;
+  badgeLabel?: string;
   sublabel?: string;
 }
 
@@ -244,16 +245,39 @@ function SearchableCostCenterSelect({
   options,
   onChange,
   placeholder = "Pilih Cost Center...",
-  emptyMessage = "Tidak ada Cost Center yang sesuai.",
+  searchPlaceholder = "Cari kode atau nama...",
+  emptyMessage = "Tidak ada data yang sesuai.",
+  disabled = false,
 }: {
   value: string;
   options: SearchableCcOption[];
   onChange: (id: string) => void;
   placeholder?: string;
+  searchPlaceholder?: string;
   emptyMessage?: string;
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onOutsideClick = (event: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onOutsideClick);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onOutsideClick);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
 
   const selected = options.find((o) => o.id === value);
   const q = query.trim().toLowerCase();
@@ -262,16 +286,20 @@ function SearchableCostCenterSelect({
         (o) =>
           o.code.toLowerCase().includes(q) ||
           o.name.toLowerCase().includes(q) ||
-          (o.sublabel ?? "").toLowerCase().includes(q),
+          (o.sublabel ?? "").toLowerCase().includes(q) ||
+          (o.badgeLabel ?? "").toLowerCase().includes(q),
       )
     : options;
 
   return (
-    <div className="relative">
+    <div ref={containerRef} className="relative">
       <button
         type="button"
-        onClick={() => setOpen((prev) => !prev)}
-        className="flex min-h-[2.375rem] w-full items-center justify-between gap-2 rounded-[8px] border border-border-strong bg-subtle px-3 py-1.5 text-left text-[0.8125rem] text-ink"
+        disabled={disabled}
+        onClick={() => {
+          if (!disabled) setOpen((prev) => !prev);
+        }}
+        className="flex min-h-[2.375rem] w-full items-center justify-between gap-2 rounded-[8px] border border-border-strong bg-panel px-3 py-1.5 text-left text-[0.8125rem] text-ink disabled:cursor-not-allowed disabled:bg-subtle disabled:text-ink-muted"
       >
         <span className="min-w-0 whitespace-normal break-words leading-snug">
           {selected ? (
@@ -288,24 +316,26 @@ function SearchableCostCenterSelect({
         <CaretDown size={13} className="shrink-0 text-ink-secondary" aria-hidden="true" />
       </button>
 
-      {open && (
-        <div className="absolute left-0 right-0 z-30 mt-1 overflow-hidden rounded-[6px] border border-border-strong bg-panel shadow-lg">
+      {open && !disabled && (
+        <div className="absolute left-0 right-0 z-40 mt-1 overflow-hidden rounded-[6px] border border-border-strong bg-panel shadow-xl">
           <div className="border-b border-border bg-subtle/60 p-2">
             <input
               type="text"
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Cari kode atau nama Cost Center..."
+              placeholder={searchPlaceholder}
               className="h-8 w-full rounded-[5px] border border-border-strong bg-panel px-2.5 text-xs text-ink focus:border-brand focus:outline-none"
             />
           </div>
-          <div className="max-h-52 overflow-y-auto divide-y divide-border/50">
+          <div className="max-h-60 overflow-y-auto divide-y divide-border/50">
             {filtered.length === 0 ? (
               <div className="px-3 py-3 text-center text-xs text-ink-muted">{emptyMessage}</div>
             ) : (
               filtered.map((opt) => {
                 const isSelected = opt.id === value;
+                const badgeText =
+                  opt.badgeLabel ?? (opt.levelType ? LEVEL_BADGE[opt.levelType] : null);
                 return (
                   <button
                     key={opt.id}
@@ -327,9 +357,11 @@ function SearchableCostCenterSelect({
                         <p className="mt-0.5 text-[11px] font-mono text-ink-secondary">{opt.sublabel}</p>
                       )}
                     </div>
-                    <span className="mt-0.5 shrink-0 rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-semibold text-ink-secondary">
-                      {LEVEL_BADGE[opt.levelType]}
-                    </span>
+                    {badgeText && (
+                      <span className="mt-0.5 shrink-0 rounded-[4px] bg-subtle px-1.5 py-0.5 text-[10px] font-semibold text-ink-secondary">
+                        {badgeText}
+                      </span>
+                    )}
                   </button>
                 );
               })
@@ -2039,19 +2071,24 @@ export function BudgetingConsole() {
                   {/* Bar Filter Cost Center & Tahun */}
                   <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-12">
                     <div className="sm:col-span-8">
-                      <label htmlFor="mon-cc" className="field-label">Cost Center Aktif</label>
-                      <select
-                        id="mon-cc"
+                      <label className="field-label">Cost Center Aktif</label>
+                      <SearchableCostCenterSelect
                         value={selectedCcId}
-                        onChange={(e) => setSelectedCcId(e.target.value)}
-                        className="field-control-sm"
-                      >
-                        {usableCostCenters.map((cc) => (
-                          <option key={cc.id} value={cc.id}>
-                            {cc.code} — {cc.name}
-                          </option>
-                        ))}
-                      </select>
+                        options={usableCostCenters.map((cc) => ({
+                          id: cc.id,
+                          code: cc.code,
+                          name: cc.name,
+                          levelType: cc.levelType,
+                        }))}
+                        onChange={(nextId) => {
+                          setSelectedCcId(nextId);
+                          setSelectedAllocId("");
+                          setPlanAdhocAmount("");
+                        }}
+                        placeholder="Pilih Cost Center Aktif..."
+                        searchPlaceholder="Cari kode atau nama Cost Center..."
+                        emptyMessage="Cost Center tidak ditemukan."
+                      />
                     </div>
                     <div className="sm:col-span-4">
                       <label htmlFor="mon-year" className="field-label">Tahun Fiskal</label>
@@ -2284,28 +2321,27 @@ export function BudgetingConsole() {
                 </div>
                 <form onSubmit={handleSubmitPlan} className="mt-4 space-y-4">
                   <div>
-                    <label htmlFor="bp-alloc" className="field-label">
+                    <label className="field-label">
                       Nama Anggaran (dari Tabel Excel) <span className="text-danger">*</span>
                     </label>
-                    <select
-                      id="bp-alloc"
+                    <SearchableCostCenterSelect
                       value={effectiveAllocId}
-                      onChange={(e) => setSelectedAllocId(e.target.value)}
-                      className="field-control"
                       disabled={activeRegularAllocs.length === 0}
-                    >
-                      {activeRegularAllocs.length === 0 && (
-                        <option value="">Belum ada mata anggaran aktif</option>
-                      )}
-                      {activeRegularAllocs.map((a) => {
+                      options={activeRegularAllocs.map((a) => {
                         const rem = Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount);
-                        return (
-                          <option key={a.id} value={a.id}>
-                            {a.budgetName} ({a.implementationQuarter ?? "Q1"}) — Sisa {formatIDR(rem)}
-                          </option>
-                        );
+                        return {
+                          id: a.id,
+                          code: a.uid ?? `${a.budgetType} · ${a.implementationQuarter ?? "Q1"}`,
+                          name: a.budgetName,
+                          badgeLabel: a.implementationQuarter ?? "Q1",
+                          sublabel: `Sisa ${formatIDR(rem)}`,
+                        };
                       })}
-                    </select>
+                      onChange={(nextId) => setSelectedAllocId(nextId)}
+                      placeholder="Belum ada mata anggaran aktif"
+                      searchPlaceholder="Cari nama anggaran, UID, atau kuartal..."
+                      emptyMessage="Mata anggaran tidak ditemukan."
+                    />
                   </div>
 
                   <div>
@@ -5947,10 +5983,29 @@ export function BudgetingConsole() {
 
                     <div className="sm:col-span-6">
                       <label className="field-label">Mata Anggaran Tujuan *</label>
-                      <select
+                      <SearchableCostCenterSelect
                         value={budgetReallocTargetAllocId}
-                        onChange={(e) => {
-                          const nextAllocId = e.target.value;
+                        options={[
+                          ...targetRegularAllocs.map((a) => ({
+                            id: a.id,
+                            code: `${a.budgetType} · ${a.implementationQuarter ?? "Q1"}`,
+                            name: a.budgetName,
+                            badgeLabel: a.uid ?? a.budgetType,
+                            sublabel: `Sisa ${formatIDR(Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount))}`,
+                          })),
+                          ...(selectedTargetCc
+                            ? [
+                                {
+                                  id: targetAdhocOptionValue,
+                                  code: "AD-HOC",
+                                  name: "Ad-hoc",
+                                  badgeLabel: targetAdhocAlloc?.uid ?? "Baru",
+                                  sublabel: `Sisa ${formatIDR(targetAdhocRemaining)}`,
+                                },
+                              ]
+                            : []),
+                        ]}
+                        onChange={(nextAllocId) => {
                           setBudgetReallocTargetAllocId(nextAllocId);
                           const nextIsAdhocTarget =
                             nextAllocId === "__TARGET_ADHOC__" ||
@@ -5973,22 +6028,10 @@ export function BudgetingConsole() {
                             ),
                           );
                         }}
-                        className="field-control-sm"
-                        required
-                      >
-                        {targetRegularAllocs.map((a) => (
-                          <option key={a.id} value={a.id}>
-                            [{a.budgetType} · {a.implementationQuarter ?? "Q1"}] {a.budgetName} (Sisa{" "}
-                            {formatIDR(Math.max(0, a.allocatedAmount - a.realizedAmount - a.heldAmount))})
-                          </option>
-                        ))}
-                        {selectedTargetCc && (
-                          <option value={targetAdhocOptionValue}>
-                            [AD-HOC] Ad-hoc (Sisa {formatIDR(targetAdhocRemaining)}
-                            {targetAdhocAlloc ? "" : " · Baru"})
-                          </option>
-                        )}
-                      </select>
+                        placeholder="Pilih Mata Anggaran tujuan..."
+                        searchPlaceholder="Cari nama mata anggaran atau Ad-hoc..."
+                        emptyMessage="Mata anggaran tujuan tidak ditemukan."
+                      />
                     </div>
 
                     <div className="sm:col-span-12">

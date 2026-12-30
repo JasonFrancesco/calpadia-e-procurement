@@ -1263,6 +1263,70 @@ async function normalizeLoadedStore(
     }
   }
 
+  // Migrasi satu kali (idempoten): selaraskan plan yang sudah terlanjur di-submit sebelum aturan Ad-hoc real-time
+  // (memiliki plannedAdhocAmount > 0 namun adhocHoldAmount masih 0, mis. CC-01-DIT BPL-2026-0009)
+  for (const plan of normalized.budgetPlans) {
+    if (
+      plan.holdActivated !== true ||
+      (plan.status !== "USED_IN_PR" && plan.status !== "PR_APPROVED") ||
+      typeof plan.plannedAdhocAmount !== "number" ||
+      plan.plannedAdhocAmount <= 0 ||
+      (plan.adhocHoldAmount ?? 0) > 0 ||
+      (plan.regularHoldAmount ?? 0) <= 0
+    ) {
+      continue;
+    }
+
+    const regularAlloc = normalized.budgetAllocations.find(
+      (a) => a.id === plan.budgetAllocationId && a.budgetType !== "ADHOC",
+    );
+    const adhocAlloc =
+      (plan.adhocAllocationId
+        ? normalized.budgetAllocations.find(
+            (a) => a.id === plan.adhocAllocationId && a.budgetType === "ADHOC",
+          )
+        : undefined) ??
+      normalized.budgetAllocations.find(
+        (a) =>
+          a.costCenterId === plan.costCenterId &&
+          a.fiscalYear === plan.plannedYear &&
+          a.budgetType === "ADHOC",
+      );
+
+    if (!regularAlloc || !adhocAlloc) continue;
+
+    const adhocRem = Math.max(
+      0,
+      adhocAlloc.allocatedAmount - adhocAlloc.realizedAmount - adhocAlloc.heldAmount,
+    );
+    const shiftAmt = Math.min(plan.plannedAdhocAmount, plan.regularHoldAmount ?? 0, adhocRem);
+    if (shiftAmt <= 0) continue;
+
+    if (plan.status === "PR_APPROVED") {
+      const movable = Math.min(regularAlloc.realizedAmount, shiftAmt);
+      if (movable <= 0) continue;
+      regularAlloc.realizedAmount = Math.max(0, regularAlloc.realizedAmount - movable);
+      adhocAlloc.realizedAmount += movable;
+      plan.regularHoldAmount = Math.max(0, (plan.regularHoldAmount ?? 0) - movable);
+      plan.adhocHoldAmount = movable;
+      plan.adhocAllocationId = adhocAlloc.id;
+      plan.adhocHoldBreakdown = [{ allocationId: adhocAlloc.id, amount: movable }];
+      plan.usesAdhoc = true;
+      migratedAllocationsOrPagu = true;
+    } else {
+      const movable = Math.min(regularAlloc.heldAmount, shiftAmt);
+      if (movable <= 0) continue;
+      regularAlloc.heldAmount = Math.max(0, regularAlloc.heldAmount - movable);
+      adhocAlloc.heldAmount += movable;
+      plan.regularHoldAmount = Math.max(0, (plan.regularHoldAmount ?? 0) - movable);
+      plan.adhocHoldAmount = movable;
+      plan.adhocAllocationId = adhocAlloc.id;
+      plan.adhocHoldBreakdown = [{ allocationId: adhocAlloc.id, amount: movable }];
+      plan.usesAdhoc = true;
+      migratedAllocationsOrPagu = true;
+    }
+  }
+
   return {
     normalized,
     changed: addedRoleAccounts || removedLegacyUsers || migratedAllocationsOrPagu,
