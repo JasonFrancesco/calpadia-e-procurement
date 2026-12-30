@@ -194,15 +194,10 @@ export function settleBudgetHoldOnPrApproved(params: {
     };
   }
 
-  // Realisasi mengikuti nominal PR: jika Requestor mengajukan Nominal Ad-hoc, pertahankan pemakaian Ad-hoc yang sudah di-hold dulu
-  const preferAdhocFirst =
-    typeof plan.plannedAdhocAmount === "number" && plan.plannedAdhocAmount > 0 && heldAdhocTotal > 0;
-  const realizedAdhocTarget = preferAdhocFirst
-    ? Math.min(heldAdhocTotal, finalPrAmount)
-    : Math.max(0, finalPrAmount - Math.min(heldRegular, finalPrAmount));
-  const realizedRegular = preferAdhocFirst
-    ? Math.max(0, finalPrAmount - realizedAdhocTarget)
-    : Math.min(heldRegular, finalPrAmount);
+  // Realisasi mengikuti nominal PR: utamakan Mata Anggaran reguler (CapEx/OpEx) terlebih dahulu,
+  // Ad-hoc hanya dipakai untuk kekurangan di atas sisa Reguler (jika masih muat di Reguler, Ad-hoc tetap utuh).
+  const realizedRegular = Math.min(heldRegular, finalPrAmount);
+  const realizedAdhocTarget = Math.max(0, finalPrAmount - realizedRegular);
   const surplusRegular = Math.max(0, heldRegular - realizedRegular);
   const surplusAdhocTotal = Math.max(0, heldAdhocTotal - realizedAdhocTarget);
   const releasedSurplus = surplusRegular + surplusAdhocTotal;
@@ -433,16 +428,10 @@ export function applyOrUpdateBudgetHoldOnPrSubmit(params: {
   }
 
   // 2) Kunci hold baru tepat sebesar targetAmount.
-  // Jika Requestor mengisi Nominal Ad-hoc pada form Ajukan Budget, Ad-hoc tersebut dipakai & dikurangi real-time lebih dulu,
-  // lalu sisanya mengambil dari Mata Anggaran reguler (sehingga saldo Ad-hoc langsung berkurang real-time saat Submit PR).
-  const requestedAdhocToUse =
-    typeof plan.plannedAdhocAmount === "number" && plan.plannedAdhocAmount > 0
-      ? Math.min(usableAdhoc, targetAmount)
-      : 0;
-  const needRegular = Math.min(
-    effectiveRegularAvail,
-    Math.max(0, targetAmount - requestedAdhocToUse),
-  );
+  // Prioritas pemakaian: habiskan Mata Anggaran reguler (CapEx/OpEx) lebih dulu,
+  // BARU kekurangannya mengambil dari Ad-hoc secara real-time (maksimal sebesar Nominal Ad-hoc yang diajukan).
+  // Jika nilai PR masih tercukupi oleh Mata Anggaran reguler, saldo Ad-hoc tidak terpotong (tetap utuh).
+  const needRegular = Math.min(effectiveRegularAvail, targetAmount);
   const needAdhoc = Math.max(0, targetAmount - needRegular);
 
   if (regularAlloc && needRegular > 0) {

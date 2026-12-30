@@ -1095,8 +1095,9 @@ describe("Repository Budgeting Updated Rules (RepoBudget.drawio.png)", () => {
     expect(regularAlloc.heldAmount).toBe(0);
     expect(adhocAlloc.heldAmount).toBe(0);
 
-    // 2. Requestor Submit PR sebesar Rp 450.000 (meski reguler Rp 1.000.000 masih cukup, karena Requestor minta Ad-hoc Rp 300.000 -> Ad-hoc langsung terpotong Rp 300.000 real-time + reguler Rp 150.000)
-    const submitRes = applyOrUpdateBudgetHoldOnPrSubmit({
+    // 2. Requestor Submit PR sebesar Rp 450.000 (masih muat di Reguler Rp 1.000.000) ->
+    // Utamakan Mata Anggaran reguler dulu (Rp 450.000), Ad-hoc tidak terpakai (Rp 0) meski plafon Ad-hoc Rp 300.000 diajukan
+    const submitFitRes = applyOrUpdateBudgetHoldOnPrSubmit({
       data: store,
       plan,
       prEstimatedAmount: 450_000,
@@ -1104,14 +1105,30 @@ describe("Repository Budgeting Updated Rules (RepoBudget.drawio.png)", () => {
       actorUsername: "requestor.it",
       now,
     });
-    expect(submitRes.ok).toBe(true);
-    expect(adhocAlloc.heldAmount).toBe(300_000);
-    expect(regularAlloc.heldAmount).toBe(150_000);
-    expect(plan.adhocHoldAmount).toBe(300_000);
-    expect(plan.regularHoldAmount).toBe(150_000);
+    expect(submitFitRes.ok).toBe(true);
+    expect(regularAlloc.heldAmount).toBe(450_000);
+    expect(adhocAlloc.heldAmount).toBe(0);
+    expect(plan.regularHoldAmount).toBe(450_000);
+    expect(plan.adhocHoldAmount).toBe(0);
     expect(plan.holdActivated).toBe(true);
 
-    // 3. Jika PR dibatalkan / ditolak -> reguler kembali ke reguler (Rp 150.000), Ad-hoc kembali ke Ad-hoc (Rp 300.000)
+    // 3. Re-submit PR naik menjadi Rp 1.150.000 (melebihi Reguler Rp 1.000.000) ->
+    // Reguler habis Rp 1.000.000 dulu, BARU kekurangannya Rp 150.000 dipotong real-time dari Ad-hoc
+    const submitOverflowRes = applyOrUpdateBudgetHoldOnPrSubmit({
+      data: store,
+      plan,
+      prEstimatedAmount: 1_150_000,
+      prNumber: "PR-2026-0100",
+      actorUsername: "requestor.it",
+      now,
+    });
+    expect(submitOverflowRes.ok).toBe(true);
+    expect(regularAlloc.heldAmount).toBe(1_000_000);
+    expect(adhocAlloc.heldAmount).toBe(150_000);
+    expect(plan.regularHoldAmount).toBe(1_000_000);
+    expect(plan.adhocHoldAmount).toBe(150_000);
+
+    // 4. Jika PR dibatalkan / ditolak -> reguler kembali ke reguler (Rp 1.000.000), Ad-hoc kembali ke Ad-hoc (Rp 150.000)
     const rel = releaseBudgetHold({
       data: store,
       plan,
@@ -1121,7 +1138,7 @@ describe("Repository Budgeting Updated Rules (RepoBudget.drawio.png)", () => {
       actorUsername: "approver.mgr",
       now,
     });
-    expect(rel.releasedTotal).toBe(450_000);
+    expect(rel.releasedTotal).toBe(1_150_000);
     expect(regularAlloc.heldAmount).toBe(0);
     expect(adhocAlloc.heldAmount).toBe(0);
     expect(plan.regularHoldAmount).toBe(0);
