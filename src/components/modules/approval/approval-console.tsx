@@ -394,7 +394,7 @@ export function ApprovalConsole() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
+    <div className="w-full space-y-5">
       <div className="border-b border-border pb-4">
         <h1 className="text-2xl font-semibold tracking-tight text-ink">
           List Approval Terpusat

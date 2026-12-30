@@ -150,7 +150,7 @@ export default async function DashboardPage() {
     }));
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="w-full space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
         <div>
           <span className="page-eyebrow mb-2">Workspace Internal</span>

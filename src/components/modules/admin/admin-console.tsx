@@ -496,7 +496,7 @@ export function AdminConsole() {
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-6xl space-y-4">
+      <div className="w-full space-y-4">
         <p className="text-sm text-ink-secondary">Memuat data Administrasi Sistem...</p>
       </div>
     );
@@ -546,7 +546,7 @@ export function AdminConsole() {
   ];
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="w-full space-y-6">
       <div className="border-b border-border pb-5">
         <h1 className="text-2xl font-semibold tracking-tight text-ink">
           Administrasi Sistem &amp; Audit Trail

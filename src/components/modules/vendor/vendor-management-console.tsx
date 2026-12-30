@@ -236,7 +236,7 @@ export function VendorManagementConsole() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="w-full space-y-6">
       <div className="border-b border-border pb-5">
         <h1 className="text-2xl font-semibold tracking-tight text-ink">
           Vendor Management &amp; Validasi Registrasi
