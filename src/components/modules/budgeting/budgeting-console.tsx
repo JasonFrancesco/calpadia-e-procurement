@@ -3231,7 +3231,7 @@ export function BudgetingConsole() {
                                   </p>
                                   {(alloc.heldAmount > 0 || alloc.realizedAmount > 0) && (
                                     <p className="font-mono text-[10px] text-ink-muted tabular-nums-strict">
-                                      Sisa pos: {formatIDR(remaining)}
+                                      Sisa Anggaran: {formatIDR(remaining)}
                                     </p>
                                   )}
                                 </td>
@@ -3376,7 +3376,7 @@ export function BudgetingConsole() {
                                     </p>
                                     {(singleAlloc.heldAmount > 0 || singleAlloc.realizedAmount > 0) && (
                                       <p className="font-mono text-[10px] text-ink-muted tabular-nums-strict">
-                                        Sisa pos: {formatIDR(singleRemaining)}
+                                        Sisa Anggaran: {formatIDR(singleRemaining)}
                                       </p>
                                     )}
                                   </td>
