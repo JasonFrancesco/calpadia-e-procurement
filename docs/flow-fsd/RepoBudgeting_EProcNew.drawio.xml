@@ -1,0 +1,600 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net">
+  <diagram name="Page-1" id="repo-budgeting-eproc-new">
+    <mxGraphModel dx="1600" dy="1200" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="2" parent="1" style="text;html=1;align=center;verticalAlign=middle;fontStyle=1;fontSize=28;fontColor=#000000;" value="REPOSITORY BUDGETING" vertex="1">
+          <mxGeometry height="44" width="1480" x="40" y="20" as="geometry" />
+        </mxCell>
+        <mxCell id="3" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#E8E8E8;strokeColor=#000000;fontStyle=1;fontSize=12;fontColor=#000000;align=left;spacingLeft=10;" value="BAGIAN A | TAMBAH COST CENTER VIA IMPORT EXCEL (.XLSX) &amp; EKSPOR STRUKTUR (Tim Finance, menu Repository Budgeting, perlu approval Finance Head)" vertex="1">
+          <mxGeometry height="28" width="1480" x="40" y="80" as="geometry" />
+        </mxCell>
+        <mxCell id="4" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="User (Requestor)" vertex="1">
+          <mxGeometry height="1212" width="260" x="40" y="108" as="geometry" />
+        </mxCell>
+        <mxCell id="5" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="Finance Head" vertex="1">
+          <mxGeometry height="1212" width="260" x="300" y="108" as="geometry" />
+        </mxCell>
+        <mxCell id="6" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="Tim Finance" vertex="1">
+          <mxGeometry height="1212" width="260" x="560" y="108" as="geometry" />
+        </mxCell>
+        <mxCell id="7" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="System" vertex="1">
+          <mxGeometry height="1212" width="700" x="820" y="108" as="geometry" />
+        </mxCell>
+        <mxCell id="8" parent="6" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="START: Tim Finance sudah login" vertex="1">
+          <mxGeometry height="66" width="240" x="10" y="52" as="geometry" />
+        </mxCell>
+        <mxCell id="9" parent="6" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="1. Buka menu Repository Budgeting (tab Master Cost Center). Opsional: klik “Ekspor Struktur (.xlsx)” untuk mengunduh struktur hierarki CC saja. Untuk tambah massal, klik “Import Cost Center” → sistem menampilkan modal import &amp; link unduh template resmi (.xlsx, kolom: Unit wajib; Sub Unit &amp; Sub-sub Unit opsional; tanpa kolom kode/pagu/ad-hoc)" vertex="1">
+          <mxGeometry height="226" width="220" x="20" y="152" as="geometry" />
+        </mxCell>
+        <mxCell id="10" parent="6" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="2. Pilih file template (.xlsx) yang sudah diisi, lalu klik “Upload / Preview”" vertex="1">
+          <mxGeometry height="73" width="220" x="20" y="412" as="geometry" />
+        </mxCell>
+        <mxCell id="11" parent="7" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="3. Validasi file: format (.xlsx/.csv) &amp; ukuran (maks. 5 MB); kolom wajib “unit”; hierarki unit sesuai (induk otomatis di-expand bila belum ada); Smart Sync otomatis melewati CC yang sudah terdaftar (data lama tetap aman) &amp; cek duplikat di dalam file" vertex="1">
+          <mxGeometry height="141" width="300" x="25" y="519" as="geometry" />
+        </mxCell>
+        <mxCell id="12" parent="7" style="rhombus;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="4. File valid &amp; ada CC baru?" vertex="1">
+          <mxGeometry height="100" width="240" x="55" y="694" as="geometry" />
+        </mxCell>
+        <mxCell id="13" parent="7" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="4a. Tampilkan laporan error per baris / info Smart Sync (file tidak diproses)" vertex="1">
+          <mxGeometry height="73" width="280" x="410" y="708" as="geometry" />
+        </mxCell>
+        <mxCell id="14" parent="6" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="5. Review preview data import beserta simulasi kode CC hierarkis (belum tersimpan), lalu klik “Submit untuk Approval”" vertex="1">
+          <mxGeometry height="107" width="220" x="20" y="828" as="geometry" />
+        </mxCell>
+        <mxCell id="15" parent="7" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="6. Buat kode CC otomatis hierarkis (CC-01, CC-01-DIT, dst.) dan simpan batch Cost Center baru (status “Menunggu Approval”, belum bisa dipakai). Catat audit trail, kirim notifikasi ke Finance Head" vertex="1">
+          <mxGeometry height="107" width="300" x="25" y="969" as="geometry" />
+        </mxCell>
+        <mxCell id="16" parent="7" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="END (lanjut ke Bagian Approval)" vertex="1">
+          <mxGeometry height="66" width="260" x="45" y="1110" as="geometry" />
+        </mxCell>
+        <mxCell id="17" edge="1" parent="1" source="8" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="9" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="18" edge="1" parent="1" source="9" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="10" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="19" edge="1" parent="1" source="10" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="11" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="20" edge="1" parent="1" source="11" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="12" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="21" edge="1" parent="1" source="12" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="13" value="Tidak">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="22" edge="1" parent="1" source="12" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" target="14" value="Ya">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="23" edge="1" parent="1" source="14" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="15" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="24" edge="1" parent="1" source="15" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="16" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="25" edge="1" parent="1" source="13" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#CC0000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=1;entryY=0.3;entryDx=0;entryDy=0;" target="10" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="26" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#E8E8E8;strokeColor=#000000;fontStyle=1;fontSize=12;fontColor=#000000;align=left;spacingLeft=10;" value="BAGIAN A2 | TAMBAH COST CENTER VIA FORM (Tim Finance, menu Repository Budgeting, perlu approval Finance Head)" vertex="1">
+          <mxGeometry height="28" width="1480" x="40" y="1336" as="geometry" />
+        </mxCell>
+        <mxCell id="27" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="User (Requestor)" vertex="1">
+          <mxGeometry height="1093" width="260" x="40" y="1364" as="geometry" />
+        </mxCell>
+        <mxCell id="28" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="Finance Head" vertex="1">
+          <mxGeometry height="1093" width="260" x="300" y="1364" as="geometry" />
+        </mxCell>
+        <mxCell id="29" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="Tim Finance" vertex="1">
+          <mxGeometry height="1093" width="260" x="560" y="1364" as="geometry" />
+        </mxCell>
+        <mxCell id="30" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="System" vertex="1">
+          <mxGeometry height="1093" width="700" x="820" y="1364" as="geometry" />
+        </mxCell>
+        <mxCell id="31" parent="29" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="START: Tim Finance sudah login" vertex="1">
+          <mxGeometry height="66" width="240" x="10" y="52" as="geometry" />
+        </mxCell>
+        <mxCell id="32" parent="29" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="7. Buka menu Repository Budgeting (tab Master Cost Center), klik “Tambah Cost Center” → sistem menampilkan form struktur: Kode CC (otomatis, read-only), Unit (wajib), tombol “+ Sub-unit” (opsional)" vertex="1">
+          <mxGeometry height="141" width="220" x="20" y="152" as="geometry" />
+        </mxCell>
+        <mxCell id="33" parent="29" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="8. Isi nama Unit. Opsional: klik “+ Sub-unit” / “+ Sub sub-unit” (bisa diulang) lalu isi namanya masing-masing (Pagu &amp; Ad-hoc dihitung otomatis bottom-up dari Data Anggaran, tidak diisi di Master CC)" vertex="1">
+          <mxGeometry height="141" width="220" x="20" y="327" as="geometry" />
+        </mxCell>
+        <mxCell id="34" parent="29" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="9. Klik “Submit untuk Approval”" vertex="1">
+          <mxGeometry height="56" width="220" x="20" y="502" as="geometry" />
+        </mxCell>
+        <mxCell id="35" parent="30" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="10. Validasi: Unit wajib terisi; nama Sub-unit / Sub sub-unit terisi; nama unik pada induk yang sama (Unit unik di level teratas); hierarki unit sesuai" vertex="1">
+          <mxGeometry height="90" width="300" x="25" y="592" as="geometry" />
+        </mxCell>
+        <mxCell id="36" parent="30" style="rhombus;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="11. Data valid?" vertex="1">
+          <mxGeometry height="100" width="240" x="55" y="716" as="geometry" />
+        </mxCell>
+        <mxCell id="37" parent="30" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="11a. Tampilkan pesan error pada field yang salah (isian form tidak hilang)" vertex="1">
+          <mxGeometry height="56" width="280" x="410" y="738" as="geometry" />
+        </mxCell>
+        <mxCell id="38" parent="30" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="12. Buat kode CC otomatis hierarkis untuk semua CC dalam batch dan simpan (status “Menunggu Approval”, belum bisa dipakai). Catat audit trail, kirim notifikasi ke Finance Head" vertex="1">
+          <mxGeometry height="107" width="300" x="25" y="850" as="geometry" />
+        </mxCell>
+        <mxCell id="39" parent="30" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="END (lanjut ke Bagian Approval)" vertex="1">
+          <mxGeometry height="66" width="260" x="45" y="991" as="geometry" />
+        </mxCell>
+        <mxCell id="40" edge="1" parent="1" source="31" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="32" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="41" edge="1" parent="1" source="32" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="33" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="42" edge="1" parent="1" source="33" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="34" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="43" edge="1" parent="1" source="34" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="35" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="44" edge="1" parent="1" source="35" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="36" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="45" edge="1" parent="1" source="36" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="37" value="Tidak">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="46" edge="1" parent="1" source="36" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="38" value="Ya">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="47" edge="1" parent="1" source="38" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="39" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="48" edge="1" parent="1" source="37" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#CC0000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=1;entryY=0.3;entryDx=0;entryDy=0;" target="33" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="49" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#E8E8E8;strokeColor=#000000;fontStyle=1;fontSize=12;fontColor=#000000;align=left;spacingLeft=10;" value="BAGIAN B | EDIT COST CENTER &amp; TAMBAH SUB-UNIT / SUB SUB-UNIT (Tim Finance, menu Repository Budgeting, perlu approval Finance Head)" vertex="1">
+          <mxGeometry height="28" width="1480" x="40" y="2473" as="geometry" />
+        </mxCell>
+        <mxCell id="50" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="User (Requestor)" vertex="1">
+          <mxGeometry height="1161" width="260" x="40" y="2501" as="geometry" />
+        </mxCell>
+        <mxCell id="51" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="Finance Head" vertex="1">
+          <mxGeometry height="1161" width="260" x="300" y="2501" as="geometry" />
+        </mxCell>
+        <mxCell id="52" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="Tim Finance" vertex="1">
+          <mxGeometry height="1161" width="260" x="560" y="2501" as="geometry" />
+        </mxCell>
+        <mxCell id="53" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="System" vertex="1">
+          <mxGeometry height="1161" width="700" x="820" y="2501" as="geometry" />
+        </mxCell>
+        <mxCell id="54" parent="52" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="START: Tim Finance sudah login" vertex="1">
+          <mxGeometry height="66" width="240" x="10" y="52" as="geometry" />
+        </mxCell>
+        <mxCell id="55" parent="52" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="13. Buka menu Repository Budgeting (tab Master Cost Center), klik “Edit” pada Cost Center berstatus “Aktif” tanpa usulan edit pending pada CC ini, induknya, maupun turunannya → sistem menampilkan form edit sesuai level CC (lihat Keterangan)" vertex="1">
+          <mxGeometry height="175" width="220" x="20" y="152" as="geometry" />
+        </mxCell>
+        <mxCell id="56" parent="52" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="14. Ubah nama dan/atau status aktif. Opsional: tambah Sub-unit / Sub sub-unit dengan tombol “+” (bisa diulang, hanya jika CC tetap aktif), lalu isi namanya" vertex="1">
+          <mxGeometry height="124" width="220" x="20" y="361" as="geometry" />
+        </mxCell>
+        <mxCell id="57" parent="52" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="15. Klik “Submit untuk Approval”" vertex="1">
+          <mxGeometry height="56" width="220" x="20" y="519" as="geometry" />
+        </mxCell>
+        <mxCell id="58" parent="53" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="16. Validasi: nama wajib terisi &amp; unik pada induk yang sama; tidak ada usulan edit pending pada CC ini, induk, maupun turunan; jika dinonaktifkan, cek tidak boleh menambah turunan baru &amp; tidak ada Budget Hold aktif di CC ini maupun seluruh CC turunannya" vertex="1">
+          <mxGeometry height="141" width="300" x="25" y="609" as="geometry" />
+        </mxCell>
+        <mxCell id="59" parent="53" style="rhombus;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="17. Data valid?" vertex="1">
+          <mxGeometry height="100" width="240" x="55" y="784" as="geometry" />
+        </mxCell>
+        <mxCell id="60" parent="53" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="17a. Tampilkan pesan error (mis. masih ada Budget Hold aktif atau usulan edit pending); isian form tidak hilang" vertex="1">
+          <mxGeometry height="73" width="280" x="410" y="798" as="geometry" />
+        </mxCell>
+        <mxCell id="61" parent="53" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="18. Simpan perubahan dan/atau CC turunan baru dalam 1 batch (status “Menunggu Approval”); data lama tetap berlaku sampai disetujui. Catat audit trail, kirim notifikasi ke Finance Head" vertex="1">
+          <mxGeometry height="107" width="300" x="25" y="918" as="geometry" />
+        </mxCell>
+        <mxCell id="62" parent="53" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="END (lanjut ke Bagian Approval)" vertex="1">
+          <mxGeometry height="66" width="260" x="45" y="1059" as="geometry" />
+        </mxCell>
+        <mxCell id="63" edge="1" parent="1" source="54" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="55" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="64" edge="1" parent="1" source="55" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="56" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="65" edge="1" parent="1" source="56" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="57" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="66" edge="1" parent="1" source="57" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="58" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="67" edge="1" parent="1" source="58" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="59" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="68" edge="1" parent="1" source="59" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="60" value="Tidak">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="69" edge="1" parent="1" source="59" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="61" value="Ya">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="70" edge="1" parent="1" source="61" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="62" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="71" edge="1" parent="1" source="60" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#CC0000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=1;entryY=0.3;entryDx=0;entryDy=0;" target="56" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="72" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#E8E8E8;strokeColor=#000000;fontStyle=1;fontSize=12;fontColor=#000000;align=left;spacingLeft=10;" value="BAGIAN C | IMPORT DATA ANGGARAN &amp; UPDATE DATA ANGGARAN TERPUSAT (.XLSX) (Tim Finance, menu Repository Budgeting, perlu approval Finance Head)" vertex="1">
+          <mxGeometry height="28" width="1480" x="40" y="3678" as="geometry" />
+        </mxCell>
+        <mxCell id="73" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="User (Requestor)" vertex="1">
+          <mxGeometry height="1331" width="260" x="40" y="3706" as="geometry" />
+        </mxCell>
+        <mxCell id="74" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="Finance Head" vertex="1">
+          <mxGeometry height="1331" width="260" x="300" y="3706" as="geometry" />
+        </mxCell>
+        <mxCell id="75" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="Tim Finance" vertex="1">
+          <mxGeometry height="1331" width="260" x="560" y="3706" as="geometry" />
+        </mxCell>
+        <mxCell id="76" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="System" vertex="1">
+          <mxGeometry height="1331" width="700" x="820" y="3706" as="geometry" />
+        </mxCell>
+        <mxCell id="77" parent="75" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="START: Tim Finance sudah login" vertex="1">
+          <mxGeometry height="66" width="240" x="10" y="52" as="geometry" />
+        </mxCell>
+        <mxCell id="78" parent="75" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="19. Buka tab “Import Data Anggaran”, pilih Tahun Anggaran, lalu pilih: (a) “Import Data Anggaran” → klik “Download Template (.xlsx)” (kolom Kode Unit &amp; Nama Unit berwarna khusus / read-only), atau (b) “Update Data Anggaran” → klik “Ekspor Data (.xlsx)” (mencakup data aktif + unit nonaktif agar tim finance tahu)" vertex="1">
+          <mxGeometry height="209" width="220" x="20" y="152" as="geometry" />
+        </mxCell>
+        <mxCell id="79" parent="75" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="20. Isi / perbarui 6 kolom wajib pada file .xlsx (Kode Unit, Nama Unit, Nilai Mata Anggaran, Nama Anggaran, Tipe Anggaran: CapEx/OpEx/Adhoc, Kuartal: Q1–Q4 atau “-” untuk Adhoc), lalu klik “Upload / Preview”" vertex="1">
+          <mxGeometry height="158" width="220" x="20" y="395" as="geometry" />
+        </mxCell>
+        <mxCell id="80" parent="76" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="21. Validasi file: format (.xlsx/.csv) &amp; ukuran (maks. 5 MB); 6 kolom wajib; CC terdaftar &amp; Aktif (unit nonaktif dilewati dengan info); Nama Anggaran wajib untuk CapEx/OpEx; Ad-hoc 1 pool per CC (Tipe “Adhoc”, Nama “Ad-hoc”, Kuartal “-”); tidak duplikat; HARD BLOCK bila Nilai Mata Anggaran &lt; (Anggaran Terpakai + Budget On Hold)" vertex="1">
+          <mxGeometry height="175" width="300" x="25" y="587" as="geometry" />
+        </mxCell>
+        <mxCell id="81" parent="76" style="rhombus;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="22. File valid?" vertex="1">
+          <mxGeometry height="100" width="240" x="55" y="796" as="geometry" />
+        </mxCell>
+        <mxCell id="82" parent="76" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="22a. Tampilkan laporan error per baris / HARD BLOCK pemotongan di bawah dana terpakai &amp; on hold (file tidak diproses)" vertex="1">
+          <mxGeometry height="90" width="280" x="410" y="801" as="geometry" />
+        </mxCell>
+        <mxCell id="83" parent="75" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="23. Review preview data import/update beserta total Nilai Mata Anggaran per CC &amp; Pagu Sendiri, lalu klik “Submit untuk Approval”" vertex="1">
+          <mxGeometry height="107" width="220" x="20" y="930" as="geometry" />
+        </mxCell>
+        <mxCell id="84" parent="76" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="24. Simpan batch Import/Update Anggaran (status “Menunggu Approval”). Kunci sementara aksi Edit/Delete/Tambah/Realokasi mata anggaran pada tahun fiskal tersebut sampai diputuskan Finance Head. Catat audit trail, kirim notifikasi ke Finance Head" vertex="1">
+          <mxGeometry height="124" width="300" x="25" y="1071" as="geometry" />
+        </mxCell>
+        <mxCell id="85" parent="76" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="END (lanjut ke Bagian Approval)" vertex="1">
+          <mxGeometry height="66" width="260" x="45" y="1229" as="geometry" />
+        </mxCell>
+        <mxCell id="86" edge="1" parent="1" source="77" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="78" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="87" edge="1" parent="1" source="78" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="79" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="88" edge="1" parent="1" source="79" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="80" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="89" edge="1" parent="1" source="80" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="81" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="90" edge="1" parent="1" source="81" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="82" value="Tidak">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="91" edge="1" parent="1" source="81" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" target="83" value="Ya">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="92" edge="1" parent="1" source="83" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="84" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="93" edge="1" parent="1" source="84" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="85" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="94" edge="1" parent="1" source="82" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#CC0000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=1;entryY=0.3;entryDx=0;entryDy=0;" target="79" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="95" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#E8E8E8;strokeColor=#000000;fontStyle=1;fontSize=12;fontColor=#000000;align=left;spacingLeft=10;" value="BAGIAN C2 | TAMBAH ANGGARAN BARU — ZERO-SUM (Tim Finance, menu Repository Budgeting, perlu approval Finance Head)" vertex="1">
+          <mxGeometry height="28" width="1480" x="40" y="5053" as="geometry" />
+        </mxCell>
+        <mxCell id="96" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="User (Requestor)" vertex="1">
+          <mxGeometry height="1190" width="260" x="40" y="5081" as="geometry" />
+        </mxCell>
+        <mxCell id="97" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="Finance Head" vertex="1">
+          <mxGeometry height="1190" width="260" x="300" y="5081" as="geometry" />
+        </mxCell>
+        <mxCell id="98" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="Tim Finance" vertex="1">
+          <mxGeometry height="1190" width="260" x="560" y="5081" as="geometry" />
+        </mxCell>
+        <mxCell id="99" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="System" vertex="1">
+          <mxGeometry height="1190" width="700" x="820" y="5081" as="geometry" />
+        </mxCell>
+        <mxCell id="100" parent="98" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="START: Tim Finance sudah login" vertex="1">
+          <mxGeometry height="66" width="240" x="10" y="52" as="geometry" />
+        </mxCell>
+        <mxCell id="101" parent="98" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="25. Buka tab “Import Data Anggaran” (pastikan tidak ada batch Import/Update pending di tahun fiskal tersebut), lalu klik “Tambah Anggaran Baru” → sistem menampilkan form pos baru (nilai awal selalu Rp 0, didanai dari pemotongan sisa pos lain dalam 1 lingkup Unit)" vertex="1">
+          <mxGeometry height="192" width="220" x="20" y="152" as="geometry" />
+        </mxCell>
+        <mxCell id="102" parent="98" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="26. Pilih Cost Center Tujuan (Aktif, tanpa usulan penonaktifan), Tipe (CapEx/OpEx), Nama Anggaran (wajib, bukan Ad-hoc), Kuartal (Q1–Q4), lalu pilih sumber pendanaan (prioritas #1 Ad-hoc milik CC sendiri dulu, baru sisa pos lain dalam 1 lingkup) &amp; nominal pemotongan, lalu klik “Submit untuk Approval”" vertex="1">
+          <mxGeometry height="209" width="220" x="20" y="378" as="geometry" />
+        </mxCell>
+        <mxCell id="103" parent="99" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="27. Validasi: tidak ada batch Import/Update pending; CC tujuan aktif; nama pos baru unik di CC &amp; tahun fiskal; sumber berada dalam 1 lingkup Unit &amp; memprioritaskan Ad-hoc sendiri; nominal pemotongan ≤ Sisa Tersedia (dikurangi realokasi pending) sehingga Total Pagu 1 Perusahaan tetap (Zero-Sum)" vertex="1">
+          <mxGeometry height="158" width="300" x="25" y="621" as="geometry" />
+        </mxCell>
+        <mxCell id="104" parent="99" style="rhombus;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="28. Data valid?" vertex="1">
+          <mxGeometry height="100" width="240" x="55" y="813" as="geometry" />
+        </mxCell>
+        <mxCell id="105" parent="99" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="28a. Tampilkan pesan error validasi sumber / duplikasi / terkunci batch pending (isian form tidak hilang)" vertex="1">
+          <mxGeometry height="73" width="280" x="410" y="827" as="geometry" />
+        </mxCell>
+        <mxCell id="106" parent="99" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="29. Simpan pengajuan Tambah Anggaran Baru dengan kode REAL-YYYY-XXXX (status “Menunggu Approval”, pos baru belum aktif). Catat audit trail, kirim notifikasi ke Finance Head" vertex="1">
+          <mxGeometry height="107" width="300" x="25" y="947" as="geometry" />
+        </mxCell>
+        <mxCell id="107" parent="99" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="END (lanjut ke Bagian Approval)" vertex="1">
+          <mxGeometry height="66" width="260" x="45" y="1088" as="geometry" />
+        </mxCell>
+        <mxCell id="108" edge="1" parent="1" source="100" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="101" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="109" edge="1" parent="1" source="101" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="102" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="110" edge="1" parent="1" source="102" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="103" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="111" edge="1" parent="1" source="103" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="104" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="112" edge="1" parent="1" source="104" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="105" value="Tidak">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="113" edge="1" parent="1" source="104" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="106" value="Ya">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="114" edge="1" parent="1" source="106" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="107" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="115" edge="1" parent="1" source="105" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#CC0000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=1;entryY=0.3;entryDx=0;entryDy=0;" target="102" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="116" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#E8E8E8;strokeColor=#000000;fontStyle=1;fontSize=12;fontColor=#000000;align=left;spacingLeft=10;" value="BAGIAN C3 | REALOKASI ANGGARAN — ZERO-SUM &amp; KELOLA MATA ANGGARAN (⋮) (Tim Finance, menu Repository Budgeting, perlu approval Finance Head)" vertex="1">
+          <mxGeometry height="28" width="1480" x="40" y="6287" as="geometry" />
+        </mxCell>
+        <mxCell id="117" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="User (Requestor)" vertex="1">
+          <mxGeometry height="1207" width="260" x="40" y="6315" as="geometry" />
+        </mxCell>
+        <mxCell id="118" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="Finance Head" vertex="1">
+          <mxGeometry height="1207" width="260" x="300" y="6315" as="geometry" />
+        </mxCell>
+        <mxCell id="119" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="Tim Finance" vertex="1">
+          <mxGeometry height="1207" width="260" x="560" y="6315" as="geometry" />
+        </mxCell>
+        <mxCell id="120" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="System" vertex="1">
+          <mxGeometry height="1207" width="700" x="820" y="6315" as="geometry" />
+        </mxCell>
+        <mxCell id="121" parent="119" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="START: Tim Finance sudah login" vertex="1">
+          <mxGeometry height="66" width="240" x="10" y="52" as="geometry" />
+        </mxCell>
+        <mxCell id="122" parent="119" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="30. Buka tab “Import Data Anggaran” (tabel ringkas: Kode CC, Nama Unit, Pagu Sendiri, Total dari Bawahan, Total Pagu, Sisa Tersedia, Detail), lalu klik “Realokasi Anggaran” (catatan: klik “Detail” → menu “⋮” juga tersedia untuk Lihat Detail UID, Edit Nama/Kuartal, atau Delete pos CapEx/OpEx yang memindahkan dananya ke Ad-hoc CC tersebut)" vertex="1">
+          <mxGeometry height="226" width="220" x="20" y="152" as="geometry" />
+        </mxCell>
+        <mxCell id="123" parent="119" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="31. Pilih Tahun Anggaran, pilih 1 atau lebih sumber dana dalam 1 lingkup Unit (prioritas #1 Ad-hoc sendiri/sumber dulu, baru Mata Anggaran CapEx/OpEx) beserta nominal, lalu pilih Mata Anggaran Tujuan (pos CapEx/OpEx eksisting atau Ad-hoc tujuan), isi catatan, klik “Submit untuk Approval”" vertex="1">
+          <mxGeometry height="192" width="220" x="20" y="412" as="geometry" />
+        </mxCell>
+        <mxCell id="124" parent="120" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="32. Validasi: tidak ada batch Import/Update pending; CC sumber &amp; tujuan aktif (tanpa usulan penonaktifan) &amp; dalam 1 lingkup Unit; tidak memindahkan dana yang sedang On Hold / Terpakai; akumulasi pemotongan tiap sumber ≤ Sisa Tersedia (dikurangi realokasi pending); Total Pagu 1 Perusahaan tetap (Zero-Sum)" vertex="1">
+          <mxGeometry height="158" width="300" x="25" y="638" as="geometry" />
+        </mxCell>
+        <mxCell id="125" parent="120" style="rhombus;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="33. Data valid?" vertex="1">
+          <mxGeometry height="100" width="240" x="55" y="830" as="geometry" />
+        </mxCell>
+        <mxCell id="126" parent="120" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="33a. Tampilkan pesan error (saldo tidak cukup, lintas lingkup Unit, atau sedang terkunci pending); isian form tidak hilang" vertex="1">
+          <mxGeometry height="90" width="280" x="410" y="835" as="geometry" />
+        </mxCell>
+        <mxCell id="127" parent="120" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="34. Simpan pengajuan Realokasi Anggaran dengan kode REAL-YYYY-XXXX (status “Menunggu Approval”, saldo belum berpindah). Catat audit trail, kirim notifikasi ke Finance Head" vertex="1">
+          <mxGeometry height="107" width="300" x="25" y="964" as="geometry" />
+        </mxCell>
+        <mxCell id="128" parent="120" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="END (lanjut ke Bagian Approval)" vertex="1">
+          <mxGeometry height="66" width="260" x="45" y="1105" as="geometry" />
+        </mxCell>
+        <mxCell id="129" edge="1" parent="1" source="121" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="122" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="130" edge="1" parent="1" source="122" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="123" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="131" edge="1" parent="1" source="123" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="124" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="132" edge="1" parent="1" source="124" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="125" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="133" edge="1" parent="1" source="125" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="126" value="Tidak">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="134" edge="1" parent="1" source="125" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="127" value="Ya">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="135" edge="1" parent="1" source="127" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="128" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="136" edge="1" parent="1" source="126" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#CC0000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=1;entryY=0.3;entryDx=0;entryDy=0;" target="123" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="137" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#E8E8E8;strokeColor=#000000;fontStyle=1;fontSize=12;fontColor=#000000;align=left;spacingLeft=10;" value="BAGIAN APPROVAL | PROSES APPROVAL FINANCE HEAD (Mencakup Bagian A, A2, B, C, C2, dan C3)" vertex="1">
+          <mxGeometry height="28" width="1480" x="40" y="7538" as="geometry" />
+        </mxCell>
+        <mxCell id="138" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="User (Requestor)" vertex="1">
+          <mxGeometry height="893" width="260" x="40" y="7566" as="geometry" />
+        </mxCell>
+        <mxCell id="139" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="Finance Head" vertex="1">
+          <mxGeometry height="893" width="260" x="300" y="7566" as="geometry" />
+        </mxCell>
+        <mxCell id="140" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="Tim Finance" vertex="1">
+          <mxGeometry height="893" width="260" x="560" y="7566" as="geometry" />
+        </mxCell>
+        <mxCell id="141" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="System" vertex="1">
+          <mxGeometry height="893" width="700" x="820" y="7566" as="geometry" />
+        </mxCell>
+        <mxCell id="142" parent="139" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="START: Terima notifikasi ada pengajuan menunggu approval" vertex="1">
+          <mxGeometry height="66" width="240" x="10" y="52" as="geometry" />
+        </mxCell>
+        <mxCell id="143" parent="139" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="35. Buka menu “List Approval”, pilih item pengajuan (Import/Form CC, Edit CC, Import/Update Anggaran, Tambah Anggaran Baru, atau Realokasi Anggaran), lalu tinjau detail pada tabel scrollable + pencarian cepat" vertex="1">
+          <mxGeometry height="158" width="220" x="20" y="152" as="geometry" />
+        </mxCell>
+        <mxCell id="144" parent="139" style="rhombus;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="36. Approve?
+(bar keputusan sticky)" vertex="1">
+          <mxGeometry height="100" width="220" x="20" y="344" as="geometry" />
+        </mxCell>
+        <mxCell id="145" parent="141" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="37. Re-validasi final &amp; terapkan perubahan: (A/A2) aktifkan CC; (B) terapkan edit &amp; cascade nonaktif ke turunan; (C) aktifkan/update Nilai Mata Anggaran &amp; generate UID otomatis (MA-YYYY-XXXX), buka lock tahun fiskal; (C2/C3) kurangi sumber (REALLOCATE_OUT) &amp; tambah/buat tujuan + UID (REALLOCATE_IN), update Pagu Sendiri &amp; Total Pagu bottom-up (Total Perusahaan tetap). Catat audit trail lengkap (UID, sebelum→sesudah, pelaku) &amp; kirim notifikasi" vertex="1">
+          <mxGeometry height="226" width="280" x="410" y="416" as="geometry" />
+        </mxCell>
+        <mxCell id="146" parent="141" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="END (Data Aktif / Ter-update)" vertex="1">
+          <mxGeometry height="66" width="260" x="420" y="678" as="geometry" />
+        </mxCell>
+        <mxCell id="147" parent="139" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="38. Isi alasan penolakan (wajib min. 10 karakter) pada Catatan Keputusan, lalu klik “Reject”" vertex="1">
+          <mxGeometry height="90" width="220" x="20" y="488" as="geometry" />
+        </mxCell>
+        <mxCell id="148" parent="141" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="39. Ubah status pengajuan menjadi “Rejected” (CC baru ditolak disembunyikan dari Master CC &amp; Import; perubahan/anggaran tidak diterapkan; buka lock tahun fiskal jika batch C ditolak). Catat audit trail beserta alasan &amp; pelaku, kirim notifikasi ke Tim Finance" vertex="1">
+          <mxGeometry height="141" width="300" x="25" y="614" as="geometry" />
+        </mxCell>
+        <mxCell id="149" parent="141" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="END (Pengajuan Ditolak)" vertex="1">
+          <mxGeometry height="66" width="260" x="45" y="791" as="geometry" />
+        </mxCell>
+        <mxCell id="150" edge="1" parent="1" source="142" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="143" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="151" edge="1" parent="1" source="143" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="144" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="152" edge="1" parent="1" source="144" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="145" value="Ya (Approve)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="153" edge="1" parent="1" source="144" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="147" value="Tidak (Reject)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="154" edge="1" parent="1" source="145" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="146" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="155" edge="1" parent="1" source="147" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="148" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="156" edge="1" parent="1" source="148" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="149" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="157" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#E8E8E8;strokeColor=#000000;fontStyle=1;fontSize=12;fontColor=#000000;align=left;spacingLeft=10;" value="BAGIAN D | BUAT RENCANA BELANJA &amp; REAL-TIME BUDGET ON HOLD (User Requestor, menu Repository Budgeting, tanpa approval di tahap ini)" vertex="1">
+          <mxGeometry height="28" width="1480" x="40" y="8475" as="geometry" />
+        </mxCell>
+        <mxCell id="158" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="User (Requestor)" vertex="1">
+          <mxGeometry height="1433" width="260" x="40" y="8503" as="geometry" />
+        </mxCell>
+        <mxCell id="159" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="Finance Head" vertex="1">
+          <mxGeometry height="1433" width="260" x="300" y="8503" as="geometry" />
+        </mxCell>
+        <mxCell id="160" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="Tim Finance" vertex="1">
+          <mxGeometry height="1433" width="260" x="560" y="8503" as="geometry" />
+        </mxCell>
+        <mxCell id="161" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="System" vertex="1">
+          <mxGeometry height="1433" width="700" x="820" y="8503" as="geometry" />
+        </mxCell>
+        <mxCell id="162" parent="158" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="START: User (Requestor) sudah login" vertex="1">
+          <mxGeometry height="66" width="240" x="10" y="52" as="geometry" />
+        </mxCell>
+        <mxCell id="163" parent="158" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="40. Buka menu Repository Budgeting (tab “Buat Rencana Belanja”), pilih Cost Center Aktif (tanpa usulan penonaktifan), Tahun Fiskal, dan Jenis Anggaran (OPEX / CAPEX) → sistem menampilkan Sisa Anggaran &amp; Sisa Ad-hoc gabungan (1 pool lintas OPEX &amp; CAPEX)" vertex="1">
+          <mxGeometry height="175" width="220" x="20" y="152" as="geometry" />
+        </mxCell>
+        <mxCell id="164" parent="158" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="41. Pilih Nama Anggaran (dropdown searchable; Ad-hoc tidak dapat dipilih langsung), isi Judul / Keterangan Pengajuan, Periode Rencana Mulai &amp; Selesai. Field “Sisa Anggaran” otomatis terisi penuh (read-only). Opsional: isi “Nominal Ad-hoc (Rp)” (maks. Sisa Ad-hoc 1 lingkup), lalu klik “Simpan”" vertex="1">
+          <mxGeometry height="209" width="220" x="20" y="361" as="geometry" />
+        </mxCell>
+        <mxCell id="165" parent="161" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="42. Cek kunci antrean 1-per-1 &amp; validasi saldo: pastikan tidak ada pengajuan berstatus Menunggu Submit PR pada Mata Anggaran ini; validasi Nominal Ad-hoc ≤ Sisa Ad-hoc 1 lingkup (prioritas: Ad-hoc CC sendiri → induk Sub-unit → induk Unit); pastikan total modal (Sisa Anggaran + Nominal Ad-hoc) &gt; 0" vertex="1">
+          <mxGeometry height="158" width="300" x="25" y="604" as="geometry" />
+        </mxCell>
+        <mxCell id="166" parent="161" style="rhombus;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="43. Lolos kunci antrean &amp; validasi?" vertex="1">
+          <mxGeometry height="100" width="240" x="55" y="796" as="geometry" />
+        </mxCell>
+        <mxCell id="167" parent="161" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="43a. Tampilkan pesan error / HARD BLOCK (Mata Anggaran sedang dikunci Budget On Hold oleh pengajuan lain yang menunggu Submit PR, atau Nominal Ad-hoc melebihi Sisa Ad-hoc)" vertex="1">
+          <mxGeometry height="107" width="280" x="410" y="793" as="geometry" />
+        </mxCell>
+        <mxCell id="168" parent="161" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="44. Simpan rencana belanja (kode BPL-YYYY-XXXX, status “Dalam Pengajuan Budget”). Langsung kunci Sisa Mata Anggaran + Nominal Ad-hoc ke “Budget On Hold” secara real-time (saldo OPEX/CAPEX &amp; Ad-hoc langsung berkurang) + kunci antrean 1-per-1 sampai Submit PR / Batal. Catat ledger HOLD &amp; audit trail, kirim notifikasi" vertex="1">
+          <mxGeometry height="158" width="300" x="25" y="930" as="geometry" />
+        </mxCell>
+        <mxCell id="169" parent="161" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="45. Integrasi saat Submit &amp; Approval PR: pemakaian memprioritaskan Mata Anggaran reguler (CapEx/OpEx) lebih dulu, baru Ad-hoc untuk kekurangannya. Selisih hold yang tidak terpakai otomatis dikembalikan ke pos masing-masing (reguler → reguler, Ad-hoc → Ad-hoc) &amp; kunci antrean dibuka; saat PR disetujui final status berubah menjadi “Anggaran Terpakai”" vertex="1">
+          <mxGeometry height="175" width="300" x="25" y="1122" as="geometry" />
+        </mxCell>
+        <mxCell id="170" parent="161" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="END (Budget On Hold Aktif / Lanjut ke UR &amp; PR)" vertex="1">
+          <mxGeometry height="66" width="260" x="45" y="1331" as="geometry" />
+        </mxCell>
+        <mxCell id="171" edge="1" parent="1" source="162" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="163" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="172" edge="1" parent="1" source="163" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="164" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="173" edge="1" parent="1" source="164" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="165" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="174" edge="1" parent="1" source="165" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="166" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="175" edge="1" parent="1" source="166" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="167" value="Tidak">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="176" edge="1" parent="1" source="166" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="168" value="Ya">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="177" edge="1" parent="1" source="168" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="169" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="178" edge="1" parent="1" source="169" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="170" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="179" edge="1" parent="1" source="167" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#CC0000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=1;entryY=0.3;entryDx=0;entryDy=0;" target="164" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="180" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#E8E8E8;strokeColor=#000000;fontStyle=1;fontSize=12;fontColor=#000000;align=left;spacingLeft=10;" value="BAGIAN E | PEMBATALAN RENCANA BELANJA &amp; RELEASE BUDGET HOLD (User Requestor, menu Repository Budgeting, tanpa approval)" vertex="1">
+          <mxGeometry height="28" width="1480" x="40" y="9952" as="geometry" />
+        </mxCell>
+        <mxCell id="181" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="User (Requestor)" vertex="1">
+          <mxGeometry height="869" width="260" x="40" y="9980" as="geometry" />
+        </mxCell>
+        <mxCell id="182" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="Finance Head" vertex="1">
+          <mxGeometry height="869" width="260" x="300" y="9980" as="geometry" />
+        </mxCell>
+        <mxCell id="183" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="Tim Finance" vertex="1">
+          <mxGeometry height="869" width="260" x="560" y="9980" as="geometry" />
+        </mxCell>
+        <mxCell id="184" parent="1" style="swimlane;html=1;startSize=28;fontStyle=0;fontSize=13;fillColor=#FFFFFF;swimlaneFillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;collapsible=0;" value="System" vertex="1">
+          <mxGeometry height="869" width="700" x="820" y="9980" as="geometry" />
+        </mxCell>
+        <mxCell id="185" parent="181" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="START: User (Requestor) sudah login" vertex="1">
+          <mxGeometry height="66" width="240" x="10" y="52" as="geometry" />
+        </mxCell>
+        <mxCell id="186" parent="181" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="46. Buka menu Repository Budgeting (tab “Budget Hold &amp; Pembatalan”) → sistem menampilkan daftar rencana belanja milik Requestor beserta rincian Reguler &amp; Ad-hoc" vertex="1">
+          <mxGeometry height="124" width="220" x="20" y="152" as="geometry" />
+        </mxCell>
+        <mxCell id="187" parent="181" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="47. Pilih rencana belanja berstatus “Dalam Pengajuan Budget” (belum masuk PR aktif), klik “Batalkan” → sistem menampilkan dialog konfirmasi pembatalan" vertex="1">
+          <mxGeometry height="124" width="220" x="20" y="310" as="geometry" />
+        </mxCell>
+        <mxCell id="188" parent="181" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="48. Isi alasan pembatalan (wajib min. 10 karakter), lalu klik “Konfirmasi Pembatalan”" vertex="1">
+          <mxGeometry height="73" width="220" x="20" y="468" as="geometry" />
+        </mxCell>
+        <mxCell id="189" parent="184" style="rounded=1;arcSize=14;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;" value="49. Lepaskan “Budget On Hold” secara terpisah ke pos masing-masing (porsi Reguler kembali ke Mata Anggaran asal; porsi Ad-hoc kembali ke pool Ad-hoc asal sesuai breakdown), buka kunci antrean 1-per-1, ubah status menjadi “Dibatalkan”. Catat ledger RELEASE_CANCEL &amp; audit trail, kirim notifikasi" vertex="1">
+          <mxGeometry height="158" width="300" x="25" y="575" as="geometry" />
+        </mxCell>
+        <mxCell id="190" parent="184" style="ellipse;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=12;" value="END (Budget Hold Dilepas)" vertex="1">
+          <mxGeometry height="66" width="260" x="45" y="767" as="geometry" />
+        </mxCell>
+        <mxCell id="191" edge="1" parent="1" source="185" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="186" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="192" edge="1" parent="1" source="186" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="187" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="193" edge="1" parent="1" source="187" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="188" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="194" edge="1" parent="1" source="188" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="189" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="195" edge="1" parent="1" source="189" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#000000;endArrow=classic;endFill=1;fontSize=11;fontColor=#000000;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="190" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="196" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#E8E8E8;strokeColor=#000000;fontStyle=1;fontSize=12;fontColor=#000000;align=left;spacingLeft=10;" value="KETERANGAN &amp; ATURAN BISNIS REPOSITORY BUDGETING (VERSI LIVE WEB E_PROC_NEW)" vertex="1">
+          <mxGeometry height="28" width="1480" x="40" y="10865" as="geometry" />
+        </mxCell>
+        <mxCell id="197" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#000000;fontColor=#000000;fontSize=11;align=left;verticalAlign=top;spacing=10;spacingLeft=12;spacingRight=12;" value="&lt;b&gt;1. Master Cost Center &amp;amp; Level Edit:&lt;/b&gt; Kode CC di-generate otomatis hierarkis (CC-01, CC-01-DIT, CC-01-DIT-TDC). Master CC hanya mengelola struktur tanpa input Pagu/Ad-hoc manual; tersedia tombol “Ekspor Struktur (.xlsx)” dan fitur Smart Sync saat import. Edit CC menyesuaikan level (Unit: edit Unit + tambah Sub-unit; Sub-unit: edit Sub-unit + tambah Sub sub-unit; Sub sub-unit: edit Sub sub-unit saja), diblokir bila ada usulan edit pending pada CC ini, induk, atau turunannya, serta penonaktifan di-cascade ke seluruh turunan (ditolak jika masih ada Budget Hold aktif).&lt;br/&gt;&lt;br/&gt;&lt;b&gt;2. Perhitungan Pagu Bottom-Up &amp;amp; Tabel Ringkas:&lt;/b&gt; Pagu Sendiri = total Nilai Mata Anggaran aktif CC tersebut (CapEx + OpEx + Ad-hoc); Total Pagu = Pagu Sendiri + Total dari Bawahan. Tabel Data Anggaran menampilkan 7 kolom ringkas (Kode CC, Nama Unit, Pagu Sendiri, Total dari Bawahan, Total Pagu, Sisa Tersedia, Detail).&lt;br/&gt;&lt;br/&gt;&lt;b&gt;3. Ad-hoc Gabungan (1 Pool per CC) &amp;amp; Prioritas Lingkup:&lt;/b&gt; Ad-hoc CapEx dan OpEx digabung menjadi 1 pool per Cost Center (Tipe = Adhoc, Nama = Ad-hoc, Kuartal = “-”) yang dipakai bersama lintas OPEX &amp;amp; CAPEX. Prioritas pemakaian/pemotongan Ad-hoc: (1) Ad-hoc CC sendiri terlebih dahulu → (2) induk Sub-unit → (3) induk Unit dalam 1 lingkup. Ad-hoc tidak dapat dipilih langsung sebagai sumber utama pengajuan Requestor.&lt;br/&gt;&lt;br/&gt;&lt;b&gt;4. Unique ID (UID), Lock Import, Hard Block &amp;amp; CRUD Menu (⋮):&lt;/b&gt; Setiap Nilai Mata Anggaran otomatis diberi UID sistem (MA-YYYY-XXXX, tidak perlu ditulis di Excel) dan tercatat di Audit Trail pada setiap operasi CRUD/mutasi (nilai sebelum→sesudah, pelaku). Pemotongan di Excel yang membuat Nilai Mata Anggaran &amp;lt; (Anggaran Terpakai + Budget On Hold) terkena &lt;b&gt;HARD BLOCK&lt;/b&gt;. Selama ada batch Import/Update “Menunggu Approval” pada tahun fiskal tersebut, aksi Edit/Delete/Tambah/Realokasi dikunci sementara. Pada menu “⋮” di Detail CC: “Lihat Detail” menampilkan UID, Budget On Hold + keterangan PR &amp;amp; pengaju, Anggaran Terpakai, Sisa Real-Time, tab Penggunaan PR &amp;amp; Riwayat Import/Mutasi; “Edit” hanya mengubah Nama/Kuartal (Nominal &amp;amp; Ad-hoc read-only); “Delete” (khusus CapEx/OpEx tanpa Hold/PR aktif) otomatis memindahkan nilainya ke Ad-hoc CC tersebut (Ad-hoc tidak dapat dihapus).&lt;br/&gt;&lt;br/&gt;&lt;b&gt;5. Prinsip Zero-Sum (Tambah Anggaran Baru &amp;amp; Realokasi Anggaran):&lt;/b&gt; Tambah Anggaran Baru selalu dimulai dari Rp 0 dan didanai dari pemotongan sisa pos dalam 1 lingkup Unit (prioritas #1 Ad-hoc sendiri). Realokasi Anggaran dapat memindahkan dana ke pos CapEx/OpEx eksisting maupun Ad-hoc tujuan; Pagu Sendiri CC sumber &amp;amp; tujuan otomatis ter-update sedangkan &lt;b&gt;Total Pagu 1 Perusahaan tetap (Zero-Sum)&lt;/b&gt;.&lt;br/&gt;&lt;br/&gt;&lt;b&gt;6. Real-Time Budget On Hold, Kunci Antrean 1-per-1 &amp;amp; Settlement PR:&lt;/b&gt; Saat Requestor klik “Simpan” di tab “Buat Rencana Belanja”, seluruh Sisa Anggaran (read-only) + Nominal Ad-hoc opsional langsung masuk “Budget On Hold” secara real-time dan mengunci antrean Mata Anggaran 1-per-1 hingga Submit PR atau Batal. Saat Submit PR, pemakaian memprioritaskan Mata Anggaran reguler lebih dulu baru Ad-hoc, selisih tak terpakai otomatis dikembalikan ke pos masing-masing (reguler → reguler, Ad-hoc → Ad-hoc), dan saat PR disetujui final status berubah menjadi “Anggaran Terpakai”." vertex="1">
+          <mxGeometry height="410" width="1480" x="40" y="10893" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

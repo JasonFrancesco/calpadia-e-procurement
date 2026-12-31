@@ -1,113 +1,64 @@
-# Analisa FSD Repository Budgeting (`repobudgeting.drawio` vs Web `E_Proc_New`)
+# Analisa & Dokumentasi FSD Repository Budgeting (`RepoBudgeting_EProcNew.drawio`)
 
-Dokumen ini merangkum struktur & gaya desain FSD awal (`repobudgeting.drawio`) serta hasil analisa kesesuaiannya dengan implementasi aktual modul **Repository Budgeting** pada aplikasi web `E_Proc_New`.
+Dokumen ini merangkum struktur, gaya desain monokrom FSD, serta pembaruan menyeluruh alur **Repository Budgeting** pada file [RepoBudgeting_EProcNew.drawio](file:///d:/BINUS%20SEMESTER%207/Calpadia%20Sistem%20Integrasi/E_Proc_New/docs/flow-fsd/RepoBudgeting_EProcNew.drawio) agar **100% sinkron dengan implementasi live web `E_Proc_New`**.
 
 ---
 
-## 1. Struktur & Design Style FSD (`repobudgeting.drawio`)
-
-Agar FSD baru tetap seragam dengan standar tim, berikut pola yang digunakan pada `repobudgeting.drawio`:
+## 1. Standar Gaya Desain FSD (`RepoBudgeting_EProcNew.drawio`)
 
 - **Judul Utama**: `REPOSITORY BUDGETING` (`fontStyle=1`, `fontSize=28`, `align=center`, lebar `1480px`).
 - **Header Bagian (Section Banner)**:
-  - Kotak abu-abu (`fillColor=#E8E8E8`, `strokeColor=#000000`, `fontStyle=1`, `fontSize=12`, rata kiri `spacingLeft=10`, tinggi `28px`, lebar `1480px`).
-  - Format judul: `BAGIAN <X> | <NAMA PROSES> (<Aktor>, <menu>, <keterangan approval>)`.
-- **Pemetaan Swimlane (4 Kolom Konsisten di Setiap Bagian)**:
-  1. `User (Requestor)` — lebar `260px`
-  2. `Finance Head` — lebar `260px`
-  3. `Tim Finance` — lebar `260px`
-  4. `System` — lebar `700px` (terbagi 2 jalur internal: jalur utama di sisi kiri `x=25` lebar `300px`, dan jalur error/cabang kanan di `x=410` lebar `280px`)
-- **Bentuk & Warna (Monokrom Hitam-Putih)**:
-  - **START / END**: `ellipse`, isi putih (`#FFFFFF`), garis hitam (`#000000`), `fontSize=12`, tinggi `66px`.
-  - **Proses / Aksi**: `rounded=1;arcSize=14`, isi putih, garis hitam, `fontSize=12`, teks rata tengah.
-  - **Decision**: `rhombus`, isi putih, garis hitam, `fontSize=12`, ukuran `240x100`.
-  - **Connector Normal**: `edgeStyle=orthogonalEdgeStyle;rounded=0`, hitam (`#000000`), panah klasik, label `Ya` / `Tidak` atau `Ya (Approve)` / `Tidak (Reject)`.
-  - **Connector Loop Error**: merah (`#CC0000`), mengarah balik dari kotak error ke langkah input/upload sebelumnya.
-- **Penomoran & Penulisan**:
-  - Penomoran langkah **berurutan kontinyu lintas bagian** (`1, 2, 3, ..., 39`).
-  - Cabang error / validasi gagal memakai **sufiks huruf `a`** (contoh: `4a`, `11a`, `17a`, `22a`, `34a`).
-  - Bahasa Indonesia ringkas & aktif, menyebut label tombol dengan tanda kutip (`“Import Cost Center”`, `“Submit untuk Approval”`), reaksi UI singkat memakai tanda panah `→`, serta rincian validasi, perubahan status, audit trail, dan notifikasi dicantumkan di swimlane `System`.
+  - Kotak abu-abu (`#E8E8E8`), garis hitam (`#000000`), tebal `12pt`, rata kiri, tinggi `28px`, lebar `1480px`.
+- **4 Swimlane Konsisten di Setiap Bagian (`1480px`)**:
+  1. `User (Requestor)` — `260px`
+  2. `Finance Head` — `260px`
+  3. `Tim Finance` — `260px`
+  4. `System` — `700px` (jalur utama kiri `x=25 w=300`, jalur error/cabang kanan `x=410 w=280`)
+- **Konvensi Visual**:
+  - Monokrom hitam-putih (`#FFFFFF` / `#000000`), panah error loop merah (`#CC0000`), penomoran langkah berurutan kontinyu (`1..49`) dengan sufiks `a` untuk cabang error (`4a`, `11a`, `17a`, `22a`, `28a`, `33a`, `43a`).
 
 ---
 
-## 2. Analisa Perbandingan: Relevan vs Berubah vs Kurang
+## 2. Daftar Bagian Flow Terbaru (Sesuai Live Web `E_Proc_New`)
 
-### A. Yang Masih Relevan
-
-| Bagian di FSD Lama | Status | Catatan Kesesuaian dengan `E_Proc_New` |
-|---|---|---|
-| **Bagian A — Tambah Cost Center via Import CSV/Excel** | Relevan | Upload template resmi tanpa kolom kode & nama (`unit`, `sub_unit`, `sub_sub_unit`), validasi format/ukuran/kolom wajib/hierarki/duplikat, preview sebelum submit, generate kode CC otomatis hierarkis (`CC-01`, `CC-01-IT`, dst.), status `Menunggu Approval`, catat audit trail & kirim notifikasi ke Finance Head. |
-| **Bagian A2 — Tambah Cost Center via Form** | Relevan | Input nama `Unit` (wajib) + tombol opsional `+ Sub-unit` / `+ Sub sub-unit` (bisa diulang), validasi nama unik pada induk yang sama, generate kode CC otomatis per batch, status `Menunggu Approval`. |
-| **Bagian B — Edit Cost Center & Tambah Sub-unit / Sub sub-unit** | Relevan *(perlu penyesuaian kecil)* | Edit nama & status aktif + tambah turunan dalam 1 batch, penonaktifan ditolak bila masih ada Budget Hold (termasuk di CC turunan), data lama tetap berlaku sampai disetujui. **Penyesuaian kecil:** CC juga tidak bisa diedit jika CC induknya sedang memiliki usulan edit pending, dan tidak boleh menambah turunan baru bersamaan dengan penonaktifan CC induk. |
-| **Bagian E — Pembatalan Pengajuan Budget & Release Budget Hold** | Relevan *(perlu penyesuaian kecil)* | Requestor memilih pengajuan berstatus `Dalam Pengajuan Budget`, mengisi alasan pembatalan (wajib min. 10 karakter), lalu sistem melepas Budget Hold kembali ke Sisa Anggaran dan mengubah status menjadi `Dibatalkan`. **Penyesuaian kecil:** pelepasan mencakup porsi **Pos Reguler** dan porsi **Ad-hoc** (bila pengajuan sebelumnya menggunakan kantong Ad-hoc). |
-
----
-
-### B. Yang Berubah / Perlu Diperbarui
-
-#### 1. Bagian C — Import Data Anggaran
-- **Di FSD Lama**: Tim Finance klik `Import Data Anggaran` *pada satu Cost Center berstatus Aktif*; kolom template hanya menyinggung `CapEx/OpEx`.
-- **Di Web `E_Proc_New`**:
-  - Import anggaran sudah **terpusat 1x untuk seluruh Cost Center Aktif** (tombol `Import Data Anggaran` berada di kanan atas tab `Import Data Anggaran`).
-  - Template Excel (`.xlsx`) / CSV (`.csv`) **auto-generated**: sistem otomatis mengisi `Kode CC` dan `Nama Unit` seluruh CC aktif.
-  - 6 kolom wajib: `Kode CC`, `Nama Unit`, `Tipe Anggaran` (`Capex`/`Opex`), `Nama Anggaran`, `Kuartal Implementasi` (`Q1`–`Q4`), dan `Nominal` (`> 0`).
-  - Baris template pre-generated yang tidak diisi anggarannya otomatis dilewati.
-  - 1 Cost Center boleh memiliki banyak pos `Nama Anggaran`; duplikat dicek per kombinasi `(Kode CC, Nama Anggaran, Tipe Anggaran, Kuartal)`.
-
-#### 2. Bagian Approval — Proses Approval Finance Head
-- **Di FSD Lama**: Hanya menangani Bagian `A`, `A2`, `B`, dan `C`.
-- **Di Web `E_Proc_New`**:
-  - Mencakup seluruh pengajuan budgeting: `A` (Import CC), `A2` (Form CC), `B` (Edit CC), `C` (Import Anggaran), **`C2` (Input Anggaran Manual)**, dan **`C3` (Realokasi Anggaran)**.
-  - **Alasan Reject**: wajib diisi minimal 10 karakter.
-  - **Saat Reject CC Baru**: Cost Center berstatus `Rejected` tidak lagi ditampilkan pada daftar Master Cost Center maupun Import Data Anggaran (riwayat tetap tersimpan di Audit Trail Global).
-  - **Saat Approve Import / Input Manual Anggaran**: Sistem memvalidasi agar alokasi baru tidak lebih kecil dari dana yang sudah terealisasi/di-hold, lalu mengaktifkan anggaran per pos `(CC, Tahun, Nama Anggaran, Tipe, Kuartal)`.
-  - **Saat Approve Realokasi Anggaran**: Sistem me-revalidasi Sisa Tersedia pada setiap pos sumber, lalu mengurangi pos sumber (`REALLOCATE_OUT`) dan menambah/membuat pos tujuan (`REALLOCATE_IN`) dengan prinsip **Zero-Sum (Total Anggaran Perusahaan tetap)**.
-
-#### 3. Bagian D — Pengajuan Penggunaan Budget (Requestor)
-- **Di FSD Lama**: Requestor hanya memilih `CapEx`/`OpEx`, mengisi periode rencana `(kuartal + tahun)`, dan langsung kena Hard Block bila estimasi nominal melebihi Sisa Anggaran.
-- **Di Web `E_Proc_New`**:
-  - Requestor memilih **Cost Center aktif** (tanpa usulan penonaktifan), **Jenis Anggaran** (`CapEx`/`OpEx`), dan **Pos Nama Anggaran** (Pos Reguler dari Excel/Manual **atau** mode **Ad-hoc Only** untuk belanja di luar daftar).
-  - Periode rencana menggunakan input tanggal **`Periode Rencana Mulai`** dan **`Periode Rencana Selesai`** (kuartal & tahun diturunkan otomatis dari tanggal mulai).
-  - **Evaluasi Saldo dengan Kantong Ad-hoc**:
-    1. **Mode Reguler & nominal ≤ sisa pos reguler**: Budget Hold penuh dari pos reguler.
-    2. **Mode Reguler & nominal > sisa pos reguler, tetapi selisih ≤ sisa Ad-hoc**: Hold seluruh sisa pos reguler + hold selisihnya dari **Ad-hoc** (ditandai memerlukan **approval Ad-hoc di tahap PR**).
-    3. **Mode Ad-hoc Only & nominal ≤ sisa Ad-hoc**: Hold penuh dari **Ad-hoc** (ditandai memerlukan **approval Ad-hoc di tahap PR**).
-    4. **Tidak mencukupi**: **Hard Block**, pengajuan tidak disimpan.
+| Bagian | Judul Proses | Aktor & Approval | Nomor Langkah |
+|---|---|---|---|
+| **BAGIAN A** | Tambah Cost Center via Import Excel (`.xlsx`) & Ekspor Struktur | Tim Finance → Approval Finance Head | `1 – 6` |
+| **BAGIAN A2** | Tambah Cost Center via Form | Tim Finance → Approval Finance Head | `7 – 12` |
+| **BAGIAN B** | Edit Cost Center & Tambah Sub-unit / Sub sub-unit | Tim Finance → Approval Finance Head | `13 – 18` |
+| **BAGIAN C** | Import Data Anggaran & Update Data Anggaran Terpusat (`.xlsx`) | Tim Finance → Approval Finance Head | `19 – 24` |
+| **BAGIAN C2** | Tambah Anggaran Baru — Zero-Sum | Tim Finance → Approval Finance Head | `25 – 29` |
+| **BAGIAN C3** | Realokasi Anggaran — Zero-Sum & Kelola Mata Anggaran (`⋮`) | Tim Finance → Approval Finance Head | `30 – 34` |
+| **BAGIAN APPROVAL** | Proses Approval Finance Head *(Mencakup A, A2, B, C, C2, dan C3)* | Finance Head (`List Approval`) | `35 – 39` |
+| **BAGIAN D** | Buat Rencana Belanja & Real-Time Budget On Hold | User (Requestor) *(tanpa approval di tahap ini)* | `40 – 45` |
+| **BAGIAN E** | Pembatalan Rencana Belanja & Release Budget Hold | User (Requestor) *(tanpa approval)* | `46 – 49` |
+| **KETERANGAN** | Keterangan & 6 Aturan Bisnis Inti Repository Budgeting | Referensi Sistem | — |
 
 ---
 
-### C. Yang Kurang / Belum Ada di `repobudgeting.drawio` (Fitur Baru di `E_Proc_New`)
+## 3. Ringkasan Pembaruan Utama dari Versi Lama ke Versi Live Web Sekarang
 
-1. **Bagian C2 — Input Anggaran Manual via Form** *(Tim Finance, perlu approval Finance Head)*
-   - Alternatif input anggaran tanpa upload file Excel/CSV.
-   - Tim Finance memilih `Tahun Anggaran`, lalu menambahkan 1 atau banyak baris (`Cost Center Aktif`, `Tipe CapEx/OpEx`, `Nama Anggaran`, `Kuartal Q1–Q4`, `Nominal > 0`).
-   - Sistem memvalidasi setiap baris dan menyimpan batch berstatus `Menunggu Approval` untuk diproses Finance Head di `List Approval`.
-
-2. **Bagian C3 — Realokasi / Transfer Anggaran (Zero-Sum)** *(Tim Finance, perlu approval Finance Head)*
-   - Memindahkan sisa anggaran tersedia dari **1 atau lebih pos sumber** ke **1 pos tujuan** (bisa lintas Cost Center, lintas CapEx/OpEx, pos baru maupun existing) tanpa mengubah **Total Anggaran Perusahaan**.
-   - Validasi: pos sumber tidak boleh duplikat, nominal pemotongan tidak boleh melebihi Sisa Tersedia (dana yang sedang di-hold atau terealisasi tidak dapat dipindahkan), dan Cost Center tujuan harus aktif (tanpa usulan penonaktifan).
-   - Pengajuan disimpan dengan kode `REAL-YYYY-XXXX` (status `Menunggu Approval`) dan dikirim ke Finance Head.
-
----
-
-## 3. Usulan Struktur FSD Baru (`RepoBudgeting_EProcNew.drawio`)
-
-Urutan bagian yang disarankan untuk FSD versi terbaru:
-
-1. **BAGIAN A** | Tambah Cost Center via Import CSV/Excel *(Tim Finance → Approval Finance Head)*
-2. **BAGIAN A2** | Tambah Cost Center via Form *(Tim Finance → Approval Finance Head)*
-3. **BAGIAN B** | Edit Cost Center & Tambah Sub-unit / Sub sub-unit *(Tim Finance → Approval Finance Head)*
-4. **BAGIAN C** | Import Data Anggaran Terpusat *(Tim Finance → Approval Finance Head)*
-5. **BAGIAN C2** | Input Anggaran Manual via Form *(Tim Finance → Approval Finance Head)*
-6. **BAGIAN C3** | Realokasi / Transfer Anggaran — Zero-Sum *(Tim Finance → Approval Finance Head)*
-7. **BAGIAN APPROVAL** | Proses Approval Finance Head *(Mencakup A, A2, B, C, C2, dan C3)*
-8. **BAGIAN D** | Pengajuan Penggunaan Budget & Mekanisme Ad-hoc *(User Requestor, tanpa approval di tahap ini)*
-9. **BAGIAN E** | Pembatalan Pengajuan Budget & Release Budget Hold *(User Requestor, tanpa approval)*
-
----
-
-## 4. Poin Konfirmasi Sebelum Pembuatan `.drawio`
-
-1. Apakah seluruh 9 bagian di atas disetujui untuk dimasukkan ke dalam FSD baru?
-2. Apakah perlu ditambahkan **kotak Keterangan** di bagian bawah diagram (misalnya aturan level edit Cost Center, mekanisme Ad-hoc, dan aturan Zero-Sum)?
-3. Nama file output `.drawio` yang diinginkan (default: `RepoBudgeting_EProcNew.drawio` di root project).
+1. **Master Cost Center (Bagian A, A2, B)**:
+   - **Set Pagu Anggaran Perusahaan** dan input manual `pagu_anggaran` / `adhoc` di Master CC **dihapus**. Master CC fokus pada struktur hierarki (`Unit`, `Sub Unit`, `Sub-sub Unit`) dengan format **`.xlsx`**.
+   - Ditambahkan tombol **`Ekspor Struktur (.xlsx)`** (hanya mengekspor struktur hierarki) dan mekanisme **Smart Sync** saat import (melewati CC yang sudah terdaftar agar data lama aman, otomatis expand induk bila belum ada).
+   - Validasi Edit CC memblokir bila ada usulan edit pending pada **CC ini, induknya, maupun turunannya**, serta memblokir penonaktifan bila ada **Budget Hold aktif** di CC ini atau seluruh turunannya.
+2. **Import & Update Data Anggaran `.xlsx` Terpusat (Bagian C)**:
+   - Dibagi menjadi 2 alur tombol: **`Import Data Anggaran`** (`Download Template (.xlsx)` dengan kolom `Kode Unit` & `Nama Unit` berwarna khusus / read-only) dan **`Update Data Anggaran`** (`Ekspor Data (.xlsx)` mencakup data aktif + unit nonaktif sebagai referensi tim finance).
+   - 6 kolom wajib: `Kode Unit`, `Nama Unit`, `Nilai Mata Anggaran`, `Nama Anggaran`, `Tipe Anggaran` (`CapEx` / `OpEx` / `Adhoc`), `Kuartal` (`Q1`–`Q4`, `-` untuk Adhoc).
+   - **Ad-hoc digabung menjadi 1 pool per Cost Center** (tidak lagi dipisah Ad-hoc CapEx & Ad-hoc OpEx), dipakai bersama lintas OPEX & CAPEX.
+   - **Unique ID (`UID`, mis. `MA-2026-0001`)** dibuat otomatis oleh sistem (tidak perlu di Excel) dan tercatat di Audit Trail setiap ada operasi CRUD/mutasi.
+   - **HARD BLOCK** apabila pemotongan di Excel membuat `Nilai Mata Anggaran < (Anggaran Terpakai + Budget On Hold)`.
+   - **Lock Tahun Fiskal**: selama ada batch Import/Update berstatus `Menunggu Approval`, aksi Edit/Delete/Tambah/Realokasi mata anggaran pada tahun fiskal tersebut dikunci sementara.
+3. **Tabel Ringkas & Kelola Mata Anggaran (`⋮`) + Zero-Sum (Bagian C2 & C3)**:
+   - Tabel Data Anggaran diringkas menjadi 7 kolom (`Kode CC`, `Nama Unit`, `Pagu Sendiri`, `Total dari Bawahan`, `Total Pagu`, `Sisa Tersedia`, `Detail`) dengan perhitungan **bottom-up**.
+   - Menu **`⋮`** di dalam modal Detail CC menyediakan: `Lihat Detail` (UID, Budget On Hold + keterangan PR & pengaju, Anggaran Terpakai, Sisa Real-Time, tab `Penggunaan PR` & `Riwayat Import & Mutasi`), `Edit` (hanya Nama/Kuartal; Nominal & Ad-hoc read-only), dan `Delete` (khusus CapEx/OpEx tanpa Hold/PR aktif → **dananya otomatis dipindahkan ke Ad-hoc CC tersebut**; Ad-hoc tidak dapat dihapus).
+   - **Bagian C2 (`Tambah Anggaran Baru`)** menggantikan "Input Anggaran Manual": pos baru selalu dimulai dari `Rp 0` dan didanai dari pemotongan sisa pos dalam 1 lingkup Unit (**prioritas #1 Ad-hoc milik CC sendiri dulu**).
+   - **Bagian C3 (`Realokasi Anggaran`)** menggantikan "Realokasi Pagu": memindahkan Sisa Tersedia dari 1 atau lebih sumber dalam 1 lingkup (prioritas #1 Ad-hoc sendiri/sumber dulu) ke pos CapEx/OpEx eksisting maupun **Ad-hoc tujuan**. `Pagu Sendiri` ikut ter-update otomatis, sementara **Total Pagu 1 Perusahaan tetap (Zero-Sum)**.
+4. **Proses Approval Finance Head (Bagian Approval)**:
+   - Mencakup `A`, `A2`, `B`, `C`, `C2`, dan `C3` dengan tampilan tabel preview scrollable + pencarian cepat + bar sticky `Catatan Keputusan` & `Reject`/`Approve` (alasan Reject wajib min. 10 karakter).
+5. **Buat Rencana Belanja & Real-Time Budget On Hold (Bagian D & E)**:
+   - Tab diubah menjadi **`Buat Rencana Belanja`** dengan tombol **`Simpan`** dan dropdown Nama Anggaran searchable (Ad-hoc tidak dapat dipilih langsung sebagai pos utama).
+   - Field **`Sisa Anggaran`** terisi otomatis penuh (`read-only`), ditambah field opsional **`Nominal Ad-hoc (Rp)`** (maks. Sisa Ad-hoc 1 lingkup: Ad-hoc CC sendiri → induk Sub-unit → induk Unit).
+   - **Kunci Antrean 1-per-1 & Immediate Real-Time Hold**: begitu klik `Simpan`, seluruh Sisa Mata Anggaran + Nominal Ad-hoc langsung masuk **`Budget On Hold`** secara real-time (saldo OPEX/CAPEX & Ad-hoc langsung berkurang) dan Mata Anggaran dikunci hingga Requestor Submit PR atau membatalkan.
+   - **Settlement saat Submit & Approval PR**: pemakaian memprioritaskan Mata Anggaran reguler terlebih dahulu baru Ad-hoc; selisih hold yang tidak terpakai **otomatis dikembalikan ke pos masing-masing** (reguler → reguler, Ad-hoc → Ad-hoc) dan kunci antrean dibuka; saat PR disetujui final status menjadi **`Anggaran Terpakai`**.
+   - **Pembatalan (Bagian E)**: melepas porsi Reguler & Ad-hoc kembali ke pos masing-masing sesuai breakdown dan membuka kunci antrean 1-per-1.

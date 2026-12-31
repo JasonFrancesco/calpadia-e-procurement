@@ -1479,7 +1479,7 @@ export function BudgetingConsole() {
               ]
             : []),
           ...(isRequestor
-            ? [{ id: "monitoring" as const, label: "Ajukan Rencana Belanja" }]
+            ? [{ id: "monitoring" as const, label: "Buat Rencana Belanja" }]
             : []),
           ...(canViewHoldTab
             ? [
@@ -2366,7 +2366,7 @@ export function BudgetingConsole() {
               <section className="surface-card h-fit border-t-[3px] border-t-brand p-5 lg:col-span-5">
                 <div className="flex items-start justify-between gap-2 border-b border-border pb-3">
                   <div>
-                    <h2 className="text-base font-semibold text-ink">Ajukan Rencana Belanja</h2>
+                    <h2 className="text-base font-semibold text-ink">Buat Rencana Belanja</h2>
                     <p className="mt-0.5 text-xs text-ink-secondary">
                       Pilih Nama Anggaran yang tersedia. Nominal melebihi mata anggaran dapat mengambil Sisa Ad-hoc (approval di tahap PR).
                     </p>
@@ -2609,7 +2609,7 @@ export function BudgetingConsole() {
                 {data.budgetPlans.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-4 py-10 text-center text-sm text-ink-secondary">
-                      Belum ada pengajuan Budget Hold. Ajukan rencana belanja pada tab Ajukan Rencana Belanja.
+                      Belum ada pengajuan Budget Hold. Buat rencana belanja pada tab Buat Rencana Belanja.
                     </td>
                   </tr>
                 ) : (
