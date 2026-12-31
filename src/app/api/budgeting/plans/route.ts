@@ -176,7 +176,7 @@ export async function POST(request: Request) {
         body: {
           ok: false,
           code: "BUDGET_ON_HOLD_LOCKED",
-          error: `BUDGET ON HOLD: Mata Anggaran "${selectedRegularAlloc?.budgetName ?? "-"}" sedang dipakai oleh ${blockingPendingPlan.createdByName} (${blockingPendingPlan.planCode} — ${blockingPendingPlan.title}) dan menunggu Submit PR. Pengajuan baru dikunci sementara hingga PR tersebut di-submit atau dibatalkan.`,
+          error: `BUDGET ON HOLD: Mata Anggaran "${selectedRegularAlloc?.budgetName ?? "-"}" sedang dalam Pembuatan Rencana Belanja oleh ${blockingPendingPlan.createdByName} (${blockingPendingPlan.planCode} — ${blockingPendingPlan.title}). Pengajuan baru dikunci sementara hingga PR tersebut di-submit atau dibatalkan.`,
         },
       };
     }

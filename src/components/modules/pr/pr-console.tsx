@@ -1481,7 +1481,7 @@ export function PrConsole() {
                   Pilih Rencana Belanja (Budget Hold Aktif)
                 </h2>
                 <p className="text-xs text-ink-secondary">
-                  Hanya menampilkan Rencana Belanja berstatus Dalam Pengajuan Budget yang belum terikat pada PR lain (aturan 1:1).
+                  Hanya menampilkan Rencana Belanja berstatus Dalam Pembuatan Rencana Belanja yang belum terikat pada PR lain (aturan 1:1).
                 </p>
               </div>
               <button

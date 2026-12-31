@@ -379,7 +379,7 @@ export async function POST(request: Request) {
           status: 400 as const,
           body: {
             ok: false,
-            error: "Rencana Belanja harus berstatus Dalam Pengajuan Budget (Budget Hold aktif).",
+            error: "Rencana Belanja harus berstatus Dalam Pembuatan Rencana Belanja (Budget Hold aktif).",
           },
         };
       }

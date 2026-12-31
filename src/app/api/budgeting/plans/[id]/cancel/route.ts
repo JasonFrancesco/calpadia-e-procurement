@@ -47,7 +47,7 @@ export async function POST(
         status: 409 as const,
         body: {
           ok: false,
-          error: "Hanya pengajuan berstatus Dalam Pengajuan Budget (Budget Hold) yang dapat dibatalkan.",
+          error: "Hanya rencana belanja berstatus Dalam Pembuatan Rencana Belanja (Budget Hold) yang dapat dibatalkan.",
         },
       };
     }

@@ -2238,7 +2238,7 @@ export function BudgetingConsole() {
                                       )}
                                       {lockPlan && (
                                         <span className="rounded-[4px] border border-warning/40 bg-warning-bg px-1.5 py-0.5 text-[10px] font-semibold text-warning">
-                                          Budget On Hold · Menunggu Submit PR
+                                          Budget On Hold · Dalam Pembuatan Rencana Belanja
                                         </span>
                                       )}
                                     </div>
@@ -2390,7 +2390,7 @@ export function BudgetingConsole() {
                           name: a.budgetName,
                           badgeLabel: lockPlan ? "On Hold" : (a.implementationQuarter ?? "Q1"),
                           sublabel: lockPlan
-                            ? `Budget On Hold · Menunggu Submit PR (${lockPlan.createdByName ?? "Requestor"})`
+                            ? `Budget On Hold · Dalam Pembuatan Rencana Belanja (${lockPlan.createdByName ?? "Requestor"})`
                             : `Sisa ${formatIDR(rem)}`,
                         };
                       })}
@@ -2410,7 +2410,7 @@ export function BudgetingConsole() {
                         <WarningCircle size={16} weight="fill" className="mt-0.5 shrink-0" aria-hidden="true" />
                         <div className="space-y-1">
                           <p className="font-semibold text-ink">
-                            Budget On Hold · Dikunci Sementara (Menunggu Submit PR)
+                            Budget On Hold · Dalam Pembuatan Rencana Belanja
                           </p>
                           <p className="text-ink-secondary">
                             Mata Anggaran ini sedang dipakai oleh{" "}
@@ -2544,7 +2544,7 @@ export function BudgetingConsole() {
                     </div>
                     {blockingPendingPlan && (
                       <p className="mt-1.5 font-semibold">
-                        TERKUNCI: Menunggu Submit PR untuk {blockingPendingPlan.planCode} sebelum pengajuan baru dapat dibuat.
+                        TERKUNCI: Dalam Pembuatan Rencana Belanja untuk {blockingPendingPlan.planCode} sebelum pengajuan baru dapat dibuat.
                       </p>
                     )}
                     {!blockingPendingPlan && adhocExceedsAvail && (
@@ -2572,7 +2572,7 @@ export function BudgetingConsole() {
                     {submittingPlan
                       ? "Menyimpan..."
                       : blockingPendingPlan
-                        ? "Terkunci · Budget On Hold (Menunggu Submit PR)"
+                        ? "Terkunci · Dalam Pembuatan Rencana Belanja"
                         : "Simpan"}
                   </button>
                 </form>
@@ -2590,7 +2590,7 @@ export function BudgetingConsole() {
           <div className="border-b border-border px-5 py-3.5">
             <h2 className="text-base font-semibold text-ink">Daftar Pengajuan Budget Hold</h2>
             <p className="text-xs text-ink-secondary">
-              Tanpa approval: pengajuan berstatus &quot;Dalam Pengajuan Budget&quot; dapat dibatalkan untuk melepaskan Budget Hold ke Sisa Anggaran jenis yang sama (CapEx / OpEx).
+              Tanpa approval: rencana belanja berstatus &quot;Dalam Pembuatan Rencana Belanja&quot; dapat dibatalkan untuk melepaskan Budget Hold ke Sisa Anggaran jenis yang sama (CapEx / OpEx).
             </p>
           </div>
           <div className="overflow-x-auto">
@@ -2664,7 +2664,7 @@ export function BudgetingConsole() {
                             }
                           >
                             {plan.status === "HOLD_BUDGET_SUBMITTED"
-                              ? "Dalam Pengajuan Budget"
+                              ? "Dalam Pembuatan Rencana Belanja"
                               : plan.status === "USED_IN_PR"
                                 ? "Digunakan di PR"
                                 : plan.status === "PR_APPROVED"
@@ -4933,7 +4933,7 @@ export function BudgetingConsole() {
                                     <p className="font-medium text-ink">{namaAnggaran}</p>
                                     {pendingSubmitPlanByAllocId.has(alloc.id) && (
                                       <span className="inline-flex rounded-[4px] border border-warning/40 bg-warning-bg px-1.5 py-0.5 text-[10px] font-semibold text-warning">
-                                        Budget On Hold · Menunggu Submit PR
+                                        Budget On Hold · Dalam Pembuatan Rencana Belanja
                                       </span>
                                     )}
                                   </div>
@@ -5087,7 +5087,7 @@ export function BudgetingConsole() {
         };
 
         const getPrStageBadge = (prStatus?: string | null): string => {
-          if (!prStatus) return "Menunggu Submit PR";
+          if (!prStatus) return "Dalam Pembuatan Rencana Belanja";
           switch (prStatus) {
             case "DRAFT":
               return "Draft PR";
@@ -5193,7 +5193,7 @@ export function BudgetingConsole() {
                         <span>Budget On Hold</span>
                         <span className="rounded-full bg-warning-bg px-2 py-0.5 text-[10px] font-semibold text-warning">
                           {pendingDraftPlans.length > 0 && budgetDetailTarget.heldAmount === 0
-                            ? "Menunggu Submit PR (Terkunci)"
+                            ? "Dalam Pembuatan Rencana Belanja"
                             : "Sedang dipakai user"}
                         </span>
                       </dt>
@@ -5201,7 +5201,7 @@ export function BudgetingConsole() {
                         <div>{formatIDR(budgetDetailTarget.heldAmount)}</div>
                         {pendingDraftPlans.length > 0 && budgetDetailTarget.heldAmount === 0 && (
                           <div className="text-[10px] font-normal text-ink-muted">
-                            Menunggu Submit PR (belum potong saldo)
+                            Dalam Pembuatan Rencana Belanja
                           </div>
                         )}
                       </dd>
@@ -5263,7 +5263,7 @@ export function BudgetingConsole() {
                                       {p.planCode}
                                     </span>
                                     <span className="rounded-[4px] bg-warning-bg px-1.5 py-0.5 text-[10px] font-semibold text-warning">
-                                      Menunggu Submit PR · Terkunci
+                                      Dalam Pembuatan Rencana Belanja · Terkunci
                                     </span>
                                   </div>
                                   <p className="mt-1 font-semibold text-ink">
@@ -5583,9 +5583,14 @@ export function BudgetingConsole() {
                                                 {getPrStageBadge(p.linkedPr.status)}
                                               </p>
                                             )}
+                                            {isPlanOnHold && !p.linkedPr?.status && p.status === "HOLD_BUDGET_SUBMITTED" && (
+                                              <p className="mt-0.5 text-[10px] text-warning">
+                                                Dalam Pembuatan Rencana Belanja
+                                              </p>
+                                            )}
                                             {isDeferredOnly && (
                                               <p className="mt-0.5 text-[10px] text-warning">
-                                                Menunggu Submit PR (Terkunci)
+                                                Dalam Pembuatan Rencana Belanja
                                               </p>
                                             )}
                                           </td>
